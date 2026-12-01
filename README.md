@@ -30,6 +30,18 @@ docker          Dockerfiles de API y web · docker-compose.yml en la raíz
 - Node.js 22 y pnpm 10 (`corepack enable`)
 - PostgreSQL 16 (local o vía Docker)
 
+## Instalación rápida
+
+```bash
+node scripts/instalar.mjs
+```
+
+```bash
+node scripts/iniciar.mjs
+```
+
+Guía paso a paso para usuarios no técnicos: [`INSTALAR.md`](INSTALAR.md).
+
 ## Puesta en marcha (desarrollo)
 
 ```bash
