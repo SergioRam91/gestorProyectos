@@ -1,0 +1,429 @@
+import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { convertirAUsd, costoLinea } from '@erp/shared';
+import { Conflicto, NoEncontrado, ReglaNegocio } from '../../common/errores';
+import { planillaActiva } from '../../common/planilla-activa';
+import { PrismaService, Tx } from '../../prisma/prisma.service';
+import { AuditService } from '../audit/audit.service';
+import { CostosCatalogoService } from '../catalog/costos-catalogo.service';
+import { PermisosService } from '../security/permisos.service';
+import { CalculoService } from './calculo.service';
+import { SnapshotService } from './snapshot.service';
+
+export const INCLUDE_PLANILLA = {
+  proyecto: {
+    select: {
+      id: true,
+      codigoProyecto: true,
+      nombre: true,
+      estado: true,
+      empresa: { select: { id: true, razonSocial: true } },
+      venta: { select: { id: true, nombreProceso: true, montoReferencial: true, monedaMonto: true, tipoVenta: true, entidad: true } },
+    },
+  },
+  creador: { select: { id: true, nombre: true, apellido: true } },
+  aprobador: { select: { id: true, nombre: true, apellido: true } },
+  anulador: { select: { id: true, nombre: true, apellido: true } },
+  items: {
+    orderBy: { numeroItem: 'asc' },
+    include: {
+      componentes: {
+        orderBy: [{ orden: 'asc' }, { id: 'asc' }],
+        include: { recursos: { orderBy: { id: 'asc' } } },
+      },
+    },
+  },
+  costosAdmin: { orderBy: [{ categoria: 'asc' }, { orden: 'asc' }, { id: 'asc' }], include: { baseCalculo: true } },
+} satisfies Prisma.PlanillaCostoInclude;
+
+@Injectable()
+export class PlanillasService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly calculo: CalculoService,
+    private readonly snapshot: SnapshotService,
+    private readonly costos: CostosCatalogoService,
+    private readonly permisos: PermisosService,
+  ) {}
+
+  async cargarCompleta(tx: Tx | PrismaService, id: number) {
+    const p = await tx.planillaCosto.findUnique({ where: { id }, include: INCLUDE_PLANILLA });
+    if (!p) throw new NoEncontrado('Planilla', id);
+    const versiones = await tx.planillaCosto.findMany({
+      where: { idProyecto: p.idProyecto, codigoPlanilla: p.codigoPlanilla },
+      orderBy: { version: 'desc' },
+      select: { id: true, version: true, estado: true, costoTotal: true, fechaCreacion: true, fechaAprobacion: true, creador: { select: { nombre: true, apellido: true } } },
+    });
+    const costoBienes = p.items
+      .filter((i) => i.estado === 'ACTIVO')
+      .flatMap((i) => i.componentes)
+      .filter((c) => c.tipoSnapshot === 'BIEN')
+      .reduce((a, c) => a.add(c.costoTotal), new Prisma.Decimal(0));
+    return {
+      ...p,
+      versiones,
+      esUltimaVersion: versiones[0]?.id === p.id,
+      costoBienes: costoBienes.toFixed(4),
+      costoServicios: p.costoComponentes.sub(costoBienes).toFixed(4),
+    };
+  }
+
+  async obtener(id: number, idUsuario: number) {
+    const p = await this.cargarCompleta(this.prisma, id);
+    return { ...p, permisos: await this.permisos.listaEnProyecto(idUsuario, p.idProyecto) };
+  }
+
+  /** Pantalla 1: resumen de costos del proyecto. */
+  async resumenProyecto(idProyecto: number) {
+    const proyecto = await this.prisma.proyecto.findUnique({
+      where: { id: idProyecto },
+      select: { id: true, codigoProyecto: true, nombre: true, estado: true, empresa: { select: { id: true, razonSocial: true } } },
+    });
+    if (!proyecto) throw new NoEncontrado('Proyecto', idProyecto);
+    const planillas = await this.prisma.planillaCosto.findMany({
+      where: { idProyecto },
+      orderBy: [{ codigoPlanilla: 'asc' }, { version: 'desc' }],
+      include: { creador: { select: { nombre: true, apellido: true } }, _count: { select: { items: true } } },
+    });
+    const series = new Map<string, typeof planillas>();
+    for (const p of planillas) series.set(p.codigoPlanilla, [...(series.get(p.codigoPlanilla) ?? []), p]);
+    return {
+      proyecto,
+      activa: planillaActiva(planillas),
+      series: [...series.entries()].map(([codigo, versiones]) => ({
+        codigo,
+        nombre: versiones[0].nombre,
+        ultimaVersion: versiones[0],
+        aprobada: versiones.find((v) => v.estado === 'APROBADA') ?? null,
+        versiones,
+      })),
+    };
+  }
+
+  private async siguienteCodigo(tx: Tx, idProyecto: number) {
+    const codigos = await tx.planillaCosto.findMany({ where: { idProyecto }, distinct: ['codigoPlanilla'], select: { codigoPlanilla: true } });
+    const max = Math.max(0, ...codigos.map((c) => Number(c.codigoPlanilla.replace(/\D/g, '')) || 0));
+    return `PC-${String(max + 1).padStart(3, '0')}`;
+  }
+
+  private async tipoCambioInicial(tx: Tx, tc?: string) {
+    if (tc) return { valor: tc, fecha: new Date() };
+    const ref = await this.costos.tipoCambioReferencia(tx);
+    if (!ref) {
+      throw new ReglaNegocio(
+        'No hay tipo de cambio de referencia registrado: indique el tipo de cambio de la planilla o regístrelo en Catálogo › Tipos de cambio',
+        'TC_REQUERIDO',
+      );
+    }
+    return ref;
+  }
+
+  async crear(idProyecto: number, d: { nombre: string; tipoCambio?: string; observaciones: string | null }, idUsuario: number) {
+    const proyecto = await this.prisma.proyecto.findUnique({ where: { id: idProyecto } });
+    if (!proyecto) throw new NoEncontrado('Proyecto', idProyecto);
+    if (['CERRADO', 'CANCELADO', 'PERDIDO'].includes(proyecto.estado)) {
+      throw new ReglaNegocio('No se pueden crear planillas en un proyecto cerrado, perdido o cancelado');
+    }
+    return this.prisma.tx(async (tx) => {
+      // Serializa la generación de códigos dentro del proyecto
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('planillas-proyecto:' || ${idProyecto}::text))`;
+      const tc = await this.tipoCambioInicial(tx, d.tipoCambio);
+      const p = await tx.planillaCosto.create({
+        data: {
+          idProyecto,
+          codigoPlanilla: await this.siguienteCodigo(tx, idProyecto),
+          nombre: d.nombre,
+          tipoCambio: tc.valor,
+          fechaTipoCambio: tc.fecha,
+          observaciones: d.observaciones,
+          creadoPor: idUsuario,
+        },
+      });
+      await this.audit.registrar(tx, { entidad: 'PLANILLA_COSTO', idRegistro: p.id, idProyecto, accion: 'CREAR', despues: p });
+      return this.cargarCompleta(tx, p.id);
+    });
+  }
+
+  /** Edita cabecera. Si cambia el tipo de cambio, reconvierte a USD todas las líneas cotizadas en PYG. */
+  async editar(id: number, d: { nombre?: string; tipoCambio?: string; fechaTipoCambio?: string | null; observaciones?: string | null; revision?: number }) {
+    return this.prisma.tx(async (tx) => {
+      await this.calculo.bloquear(tx, id);
+      const antes = await tx.planillaCosto.findUniqueOrThrow({ where: { id } });
+      if (d.revision !== undefined && d.revision !== antes.revision) {
+        throw new Conflicto('La planilla fue modificada por otro usuario; recargue antes de guardar', 'REVISION_DESACTUALIZADA');
+      }
+      const cambiaTc = d.tipoCambio !== undefined && !antes.tipoCambio.equals(d.tipoCambio);
+      await tx.planillaCosto.update({
+        where: { id },
+        data: {
+          nombre: d.nombre,
+          observaciones: d.observaciones,
+          ...(cambiaTc ? { tipoCambio: d.tipoCambio, fechaTipoCambio: d.fechaTipoCambio ? new Date(d.fechaTipoCambio) : new Date() } : {}),
+        },
+      });
+      if (cambiaTc) await this.reconvertir(tx, id, d.tipoCambio!);
+      const r = await this.calculo.recalcular(tx, id);
+      await this.audit.registrar(tx, {
+        entidad: 'PLANILLA_COSTO',
+        idRegistro: id,
+        idProyecto: antes.idProyecto,
+        accion: cambiaTc ? 'CAMBIO_TIPO_CAMBIO' : 'EDITAR',
+        antes: { nombre: antes.nombre, tipoCambio: antes.tipoCambio, observaciones: antes.observaciones, costoTotal: antes.costoTotal },
+        despues: { nombre: r.nombre, tipoCambio: r.tipoCambio, observaciones: r.observaciones, costoTotal: r.costoTotal },
+      });
+      return this.cargarCompleta(tx, id);
+    });
+  }
+
+  private async reconvertir(tx: Tx, idPlanilla: number, tc: string) {
+    const recursos = await tx.itemComponenteRecurso.findMany({
+      where: { itemComponente: { item: { idPlanilla } }, monedaOriginal: { not: 'USD' } },
+    });
+    const serviciosAfectados = new Set<number>();
+    for (const r of recursos) {
+      const usd = convertirAUsd(r.costoUnitarioOriginal.toString(), r.monedaOriginal, tc);
+      await tx.itemComponenteRecurso.update({ where: { id: r.id }, data: { costoUnitarioUsd: usd, costoTotalUsd: costoLinea(r.cantidad.toString(), usd) } });
+      serviciosAfectados.add(r.idItemComponente);
+    }
+    for (const idLinea of serviciosAfectados) {
+      const l = await tx.itemComponente.findUniqueOrThrow({ where: { id: idLinea }, include: { recursos: true } });
+      const unit = this.snapshot.sumarRecursos(l.recursos);
+      await tx.itemComponente.update({
+        where: { id: idLinea },
+        data: { costoUnitarioOriginal: unit, costoUnitarioSnapshot: unit, costoTotal: costoLinea(l.cantidad.toString(), unit) },
+      });
+    }
+    const lineas = await tx.itemComponente.findMany({ where: { item: { idPlanilla }, monedaOriginal: { not: 'USD' } } });
+    for (const l of lineas) {
+      const usd = convertirAUsd(l.costoUnitarioOriginal.toString(), l.monedaOriginal, tc);
+      await tx.itemComponente.update({ where: { id: l.id }, data: { costoUnitarioSnapshot: usd, costoTotal: costoLinea(l.cantidad.toString(), usd) } });
+    }
+  }
+
+  /** Vuelve a tomar del catálogo el costo vigente de todas las líneas no modificadas manualmente. */
+  async refrescarCostos(id: number) {
+    return this.prisma.tx(async (tx) => {
+      await this.calculo.bloquear(tx, id);
+      const p = await tx.planillaCosto.findUniqueOrThrow({ where: { id }, include: { items: { include: { componentes: true } } } });
+      const antes = p.costoTotal;
+      let actualizadas = 0;
+      for (const l of p.items.flatMap((i) => i.componentes)) {
+        if (l.costoModificado) continue;
+        const snap = await this.snapshot.construir(tx, l.idComponente, l.idDistribuidor, p.tipoCambio.toString()).catch(() => null);
+        if (!snap) continue;
+        const { idComponente: _i, ...datos } = snap.linea;
+        await tx.itemComponenteRecurso.deleteMany({ where: { idItemComponente: l.id } });
+        await tx.itemComponente.update({
+          where: { id: l.id },
+          data: { ...datos, costoTotal: costoLinea(l.cantidad.toString(), String(snap.linea.costoUnitarioSnapshot)) },
+        });
+        if (snap.recursos.length) await tx.itemComponenteRecurso.createMany({ data: snap.recursos.map((r) => ({ ...r, idItemComponente: l.id })) });
+        actualizadas++;
+      }
+      const r = await this.calculo.recalcular(tx, id);
+      await this.audit.registrar(tx, {
+        entidad: 'PLANILLA_COSTO',
+        idRegistro: id,
+        idProyecto: p.idProyecto,
+        accion: 'COSTOS_ACTUALIZADOS_DESDE_CATALOGO',
+        antes: { costoTotal: antes },
+        despues: { costoTotal: r.costoTotal, lineasActualizadas: actualizadas },
+      });
+      return this.cargarCompleta(tx, id);
+    });
+  }
+
+  // ------------------------------------------------------------- transiciones
+  private async transicion(
+    id: number,
+    accion: string,
+    validar: (p: Prisma.PlanillaCostoGetPayload<{ include: { items: { include: { componentes: true } } } }>) => void,
+    data: (tx: Tx, p: { idProyecto: number; codigoPlanilla: string }) => Promise<Prisma.PlanillaCostoUncheckedUpdateInput>,
+  ) {
+    return this.prisma.tx(async (tx) => {
+      await this.calculo.bloquear(tx, id, false);
+      const p = await tx.planillaCosto.findUniqueOrThrow({ where: { id }, include: { items: { include: { componentes: true } } } });
+      validar(p);
+      const upd = await data(tx, p);
+      const r = await tx.planillaCosto.update({ where: { id }, data: upd });
+      await this.audit.registrar(tx, {
+        entidad: 'PLANILLA_COSTO',
+        idRegistro: id,
+        idProyecto: p.idProyecto,
+        accion,
+        antes: { estado: p.estado },
+        despues: { estado: r.estado, costoTotal: r.costoTotal, motivo: r.motivoAnulacion ?? undefined },
+      });
+      return this.cargarCompleta(tx, id);
+    });
+  }
+
+  enviarRevision(id: number) {
+    return this.transicion(
+      id,
+      'ENVIAR_REVISION',
+      (p) => {
+        if (p.estado !== 'BORRADOR') throw new ReglaNegocio('Solo un borrador puede enviarse a revisión');
+        if (!p.items.some((i) => i.estado === 'ACTIVO' && i.componentes.length)) {
+          throw new ReglaNegocio('La planilla debe tener al menos un ítem activo con componentes');
+        }
+      },
+      async () => ({ estado: 'EN_REVISION', enviadoRevisionEn: new Date() }),
+    );
+  }
+
+  devolver(id: number) {
+    return this.transicion(
+      id,
+      'DEVOLVER_BORRADOR',
+      (p) => {
+        if (p.estado !== 'EN_REVISION') throw new ReglaNegocio('Solo una planilla en revisión puede devolverse a borrador');
+      },
+      async () => ({ estado: 'BORRADOR', enviadoRevisionEn: null }),
+    );
+  }
+
+  aprobar(id: number, idUsuario: number) {
+    return this.transicion(
+      id,
+      'APROBAR',
+      (p) => {
+        if (p.estado !== 'EN_REVISION') throw new ReglaNegocio('Solo una planilla en revisión puede aprobarse');
+      },
+      async (tx, p) => {
+        // La versión aprobada anterior de la misma serie pasa a REEMPLAZADA (misma transacción)
+        const previas = await tx.planillaCosto.findMany({
+          where: { idProyecto: p.idProyecto, codigoPlanilla: p.codigoPlanilla, estado: 'APROBADA', id: { not: id } },
+        });
+        for (const prev of previas) {
+          await tx.planillaCosto.update({ where: { id: prev.id }, data: { estado: 'REEMPLAZADA' } });
+          await this.audit.registrar(tx, {
+            entidad: 'PLANILLA_COSTO',
+            idRegistro: prev.id,
+            idProyecto: p.idProyecto,
+            accion: 'REEMPLAZADA',
+            antes: { estado: 'APROBADA' },
+            despues: { estado: 'REEMPLAZADA', reemplazadaPor: id },
+          });
+        }
+        return { estado: 'APROBADA', aprobadoPor: idUsuario, fechaAprobacion: new Date() };
+      },
+    );
+  }
+
+  anular(id: number, motivo: string, idUsuario: number) {
+    return this.transicion(
+      id,
+      'ANULAR',
+      (p) => {
+        if (!['BORRADOR', 'EN_REVISION', 'APROBADA'].includes(p.estado)) {
+          throw new ReglaNegocio(`Una planilla ${p.estado.toLowerCase()} no puede anularse`);
+        }
+      },
+      async () => ({ estado: 'ANULADA', anuladoPor: idUsuario, fechaAnulacion: new Date(), motivoAnulacion: motivo }),
+    );
+  }
+
+  // ------------------------------------------------------ versiones y copias
+  /** Copia ítems, componentes (con snapshots), desglose de servicios y costos administrativos. */
+  private async copiarContenido(tx: Tx, idOrigen: number, idDestino: number) {
+    const o = await tx.planillaCosto.findUniqueOrThrow({ where: { id: idOrigen }, include: INCLUDE_PLANILLA });
+    for (const item of o.items) {
+      const { id: _i, idPlanilla: _p, componentes, ...datosItem } = item;
+      const nuevo = await tx.costoItem.create({ data: { ...datosItem, idPlanilla: idDestino } });
+      for (const c of componentes) {
+        const { id: _c, idItem: _it, recursos, ...datosLinea } = c;
+        const linea = await tx.itemComponente.create({ data: { ...datosLinea, idItem: nuevo.id } });
+        if (recursos.length) {
+          await tx.itemComponenteRecurso.createMany({
+            data: recursos.map(({ id: _r, idItemComponente: _x, ...r }) => ({ ...r, idItemComponente: linea.id })),
+          });
+        }
+      }
+    }
+    for (const a of o.costosAdmin) {
+      const { id: _a, idPlanilla: _p, baseCalculo: _b, ...datos } = a;
+      await tx.costoAdministrativo.create({ data: { ...datos, idPlanilla: idDestino } });
+    }
+  }
+
+  async nuevaVersion(id: number, idUsuario: number) {
+    return this.prisma.tx(async (tx) => {
+      const o = await tx.planillaCosto.findUnique({ where: { id } });
+      if (!o) throw new NoEncontrado('Planilla', id);
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('planilla:' || ${o.idProyecto}::text || ':' || ${o.codigoPlanilla}))`;
+      const ultima = await tx.planillaCosto.findFirstOrThrow({
+        where: { idProyecto: o.idProyecto, codigoPlanilla: o.codigoPlanilla },
+        orderBy: { version: 'desc' },
+      });
+      if (ultima.id !== o.id) throw new ReglaNegocio(`Solo puede versionarse la última versión (v${ultima.version})`);
+      if (['BORRADOR', 'EN_REVISION'].includes(o.estado)) {
+        throw new Conflicto('Ya hay una versión abierta de esta planilla; edítela directamente', 'VERSION_ABIERTA');
+      }
+      const nueva = await tx.planillaCosto.create({
+        data: {
+          idProyecto: o.idProyecto,
+          codigoPlanilla: o.codigoPlanilla,
+          nombre: o.nombre,
+          version: o.version + 1,
+          idVersionAnterior: o.id,
+          tipoCambio: o.tipoCambio,
+          fechaTipoCambio: o.fechaTipoCambio,
+          observaciones: o.observaciones,
+          creadoPor: idUsuario,
+        },
+      });
+      await this.copiarContenido(tx, o.id, nueva.id);
+      const r = await this.calculo.recalcular(tx, nueva.id);
+      if (!r.costoTotal.equals(o.costoTotal)) {
+        throw new Error(`Inconsistencia al versionar: ${r.costoTotal} ≠ ${o.costoTotal}`);
+      }
+      await this.audit.registrar(tx, {
+        entidad: 'PLANILLA_COSTO',
+        idRegistro: nueva.id,
+        idProyecto: o.idProyecto,
+        accion: 'NUEVA_VERSION',
+        antes: { id: o.id, version: o.version, estado: o.estado },
+        despues: { id: nueva.id, version: nueva.version },
+      });
+      return this.cargarCompleta(tx, nueva.id);
+    });
+  }
+
+  async duplicar(id: number, d: { idProyectoDestino?: number; nombre?: string }, idUsuario: number) {
+    const o = await this.prisma.planillaCosto.findUnique({ where: { id } });
+    if (!o) throw new NoEncontrado('Planilla', id);
+    const idProyecto = d.idProyectoDestino ?? o.idProyecto;
+    if (!(await this.prisma.proyecto.findUnique({ where: { id: idProyecto } }))) throw new NoEncontrado('Proyecto destino', idProyecto);
+    return this.prisma.tx(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('planillas-proyecto:' || ${idProyecto}::text))`;
+      const nueva = await tx.planillaCosto.create({
+        data: {
+          idProyecto,
+          codigoPlanilla: await this.siguienteCodigo(tx, idProyecto),
+          nombre: d.nombre ?? `${o.nombre} (copia)`,
+          tipoCambio: o.tipoCambio,
+          fechaTipoCambio: o.fechaTipoCambio,
+          observaciones: o.observaciones,
+          creadoPor: idUsuario,
+        },
+      });
+      await this.copiarContenido(tx, o.id, nueva.id);
+      await this.calculo.recalcular(tx, nueva.id);
+      await this.audit.registrar(tx, {
+        entidad: 'PLANILLA_COSTO',
+        idRegistro: nueva.id,
+        idProyecto,
+        accion: 'DUPLICAR',
+        antes: { origen: `${o.codigoPlanilla} v${o.version}`, idOrigen: o.id },
+        despues: { codigo: nueva.codigoPlanilla },
+      });
+      return this.cargarCompleta(tx, nueva.id);
+    });
+  }
+
+  basesCalculo() {
+    return this.prisma.baseCalculo.findMany({ where: { estado: 'ACTIVO' }, orderBy: { id: 'asc' } });
+  }
+}

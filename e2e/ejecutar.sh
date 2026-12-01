@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Ejecuta la prueba de aceptación completa: recrea la BD E2E, levanta API + web (build de producción) y corre el recorrido.
+set -euo pipefail
+RAIZ="$(cd "$(dirname "$0")/.." && pwd)"
+: "${ADMIN_PASSWORD:?Defina ADMIN_PASSWORD (contraseña del admin de la BD E2E)}"
+: "${E2E_DATABASE_URL:?Defina E2E_DATABASE_URL (ej. postgresql://usuario:clave@localhost:5432/erp_e2e)}"
+export ADMIN_PASSWORD E2E_DATABASE_URL
+LOGS="${LOGS:-$RAIZ/e2e/test-results}"
+mkdir -p "$LOGS"
+pkill -f "^node dist/main.js$" 2>/dev/null || true
+pkill -f "^next-server" 2>/dev/null || true
+"$RAIZ/e2e/preparar-bd.sh"
+(cd "$RAIZ/apps/api" && DATABASE_URL="$E2E_DATABASE_URL" NODE_ENV=production nohup node dist/main.js > "$LOGS/api.log" 2>&1 < /dev/null &)
+(cd "$RAIZ/apps/web" && nohup npx next start -p 3000 > "$LOGS/web.log" 2>&1 < /dev/null &)
+for _ in $(seq 1 30); do curl -sf http://localhost:3000/api/salud >/dev/null && break; sleep 1; done
+rm -rf "$RAIZ/e2e/capturas"
+node "$RAIZ/e2e/aceptacion.mjs"

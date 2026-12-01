@@ -1,0 +1,216 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  ParseIntPipe,
+  Patch,
+  Post,
+  Put,
+  Query,
+  Res,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ApiConsumes, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
+import { z } from 'zod';
+import {
+  componenteEditarSchema,
+  componenteFiltroSchema,
+  componenteSchema,
+  distribuidorSchema,
+  historialCostosFiltroSchema,
+  marcaSchema,
+  paisSchema,
+  precioDistribuidorSchema,
+  recursosServicioSchema,
+  tipoCambioSchema,
+  unidadSchema,
+} from '@erp/shared';
+import { ReglaNegocio } from '../../common/errores';
+import { DocCuerpo, zod } from '../../common/zod';
+import { RequierePermiso, UsuarioActual, UsuarioSesion } from '../security/permisos.decorator';
+import { ComponentesService } from './componentes.service';
+import { ImportExportService } from './import-export.service';
+import { MaestrosService, TipoMaestro } from './maestros.service';
+import { TrazabilidadService } from './trazabilidad.service';
+
+const ESQUEMAS: Record<TipoMaestro, z.ZodTypeAny> = {
+  marcas: marcaSchema,
+  unidades: unidadSchema,
+  distribuidores: distribuidorSchema,
+  paises: paisSchema,
+};
+const tipoMaestro = z.enum(['marcas', 'unidades', 'distribuidores', 'paises']);
+const importarQuery = z.object({
+  confirmar: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+  crearFaltantes: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+});
+const exportarQuery = componenteFiltroSchema.omit({ page: true, pageSize: true }).extend({ formato: z.enum(['xlsx', 'csv']).default('xlsx') });
+
+@ApiTags('Catálogo de componentes')
+@Controller('componentes')
+export class ComponentesController {
+  constructor(
+    private readonly svc: ComponentesService,
+    private readonly traza: TrazabilidadService,
+    private readonly io: ImportExportService,
+  ) {}
+
+  @Get()
+  @RequierePermiso('catalogo.componente.ver')
+  listar(@Query(zod(componenteFiltroSchema)) f: z.infer<typeof componenteFiltroSchema>) {
+    return this.svc.listar(f);
+  }
+
+  @Get('exportar')
+  @RequierePermiso('catalogo.componente.exportar')
+  async exportar(@Query(zod(exportarQuery)) f: z.infer<typeof exportarQuery>, @Res() res: Response) {
+    const buf = await this.io.exportar(f, f.formato);
+    const fecha = new Date().toISOString().slice(0, 10);
+    res.setHeader('Content-Disposition', `attachment; filename="catalogo-componentes-${fecha}.${f.formato}"`);
+    res.type(f.formato === 'csv' ? 'text/csv' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.send(buf);
+  }
+
+  @Get('plantilla-importacion')
+  @RequierePermiso('catalogo.componente.importar')
+  async plantilla(@Res() res: Response) {
+    res.setHeader('Content-Disposition', 'attachment; filename="plantilla-componentes.xlsx"');
+    res.type('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.send(await this.io.plantilla());
+  }
+
+  @Post('importar')
+  @RequierePermiso('catalogo.componente.importar')
+  @ApiConsumes('multipart/form-data')
+  @UseInterceptors(FileInterceptor('archivo', { limits: { fileSize: 10 * 1024 * 1024 } }))
+  importar(
+    @UploadedFile() archivo: Express.Multer.File | undefined,
+    @Query(zod(importarQuery)) q: z.infer<typeof importarQuery>,
+    @UsuarioActual() u: UsuarioSesion,
+  ) {
+    if (!archivo) throw new ReglaNegocio('Adjunte un archivo .xlsx o .csv en el campo "archivo"');
+    if (!/\.(xlsx|csv)$/i.test(archivo.originalname)) throw new ReglaNegocio('Formato no soportado: use .xlsx o .csv');
+    return this.io.importar(archivo.buffer, archivo.originalname, q.confirmar, q.crearFaltantes, u.id);
+  }
+
+  @Get(':id')
+  @RequierePermiso('catalogo.componente.ver')
+  obtener(@Param('id', ParseIntPipe) id: number) {
+    return this.svc.obtener(id);
+  }
+
+  @Post()
+  @RequierePermiso('catalogo.componente.crear')
+  @DocCuerpo(componenteSchema)
+  crear(@Body(zod(componenteSchema)) b: z.infer<typeof componenteSchema>, @UsuarioActual() u: UsuarioSesion) {
+    return this.svc.crear(b, u.id);
+  }
+
+  @Patch(':id')
+  @RequierePermiso('catalogo.componente.editar')
+  @DocCuerpo(componenteEditarSchema)
+  editar(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(zod(componenteEditarSchema)) b: z.infer<typeof componenteEditarSchema>,
+    @UsuarioActual() u: UsuarioSesion,
+  ) {
+    return this.svc.editar(id, b, u.id);
+  }
+
+  @Put(':id/precios')
+  @RequierePermiso('catalogo.precio.editar')
+  @DocCuerpo(precioDistribuidorSchema)
+  precio(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(zod(precioDistribuidorSchema)) b: z.infer<typeof precioDistribuidorSchema>,
+    @UsuarioActual() u: UsuarioSesion,
+  ) {
+    return this.svc.guardarPrecio(id, b, u.id);
+  }
+
+  @Put(':id/recursos')
+  @RequierePermiso('catalogo.componente.editar')
+  @DocCuerpo(recursosServicioSchema)
+  recursos(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(zod(recursosServicioSchema)) b: z.infer<typeof recursosServicioSchema>,
+    @UsuarioActual() u: UsuarioSesion,
+  ) {
+    return this.svc.definirRecursos(id, b.recursos, u.id);
+  }
+
+  @Get(':id/historial-precios')
+  @RequierePermiso('catalogo.historial.ver')
+  historialPrecios(@Param('id', ParseIntPipe) id: number) {
+    return this.svc.historialPrecios(id);
+  }
+
+  /** Motor de trazabilidad: uso y costo histórico del componente en todos los proyectos. */
+  @Get(':id/trazabilidad')
+  @RequierePermiso('catalogo.historial.ver')
+  trazabilidad(@Param('id', ParseIntPipe) id: number, @Query(zod(historialCostosFiltroSchema)) f: z.infer<typeof historialCostosFiltroSchema>) {
+    return this.traza.historialComponente(id, f);
+  }
+}
+
+@ApiTags('Trazabilidad de costos')
+@Controller('trazabilidad')
+export class TrazabilidadController {
+  constructor(private readonly traza: TrazabilidadService) {}
+
+  @Get('componentes')
+  @RequierePermiso('catalogo.historial.ver')
+  buscar(@Query('q') q?: string) {
+    return this.traza.buscar(q?.slice(0, 100));
+  }
+}
+
+@ApiTags('Maestros del catálogo')
+@Controller()
+export class MaestrosController {
+  constructor(private readonly svc: MaestrosService) {}
+
+  @Get('maestros/:tipo')
+  @RequierePermiso('catalogo.componente.ver')
+  listar(@Param('tipo', zod(tipoMaestro)) tipo: TipoMaestro, @Query('q') q?: string) {
+    return this.svc.listar(tipo, q);
+  }
+
+  @Post('maestros/:tipo')
+  @RequierePermiso('catalogo.maestros.administrar')
+  crear(@Param('tipo', zod(tipoMaestro)) tipo: TipoMaestro, @Body() body: unknown) {
+    return this.svc.guardar(tipo, null, ESQUEMAS[tipo].parse(body));
+  }
+
+  @Patch('maestros/:tipo/:id')
+  @RequierePermiso('catalogo.maestros.administrar')
+  editar(@Param('tipo', zod(tipoMaestro)) tipo: TipoMaestro, @Param('id', ParseIntPipe) id: number, @Body() body: unknown) {
+    return this.svc.guardar(tipo, id, (ESQUEMAS[tipo] as z.AnyZodObject).partial().parse(body));
+  }
+
+  @Get('monedas')
+  monedas() {
+    return this.svc.monedas();
+  }
+
+  @Get('tipos-cambio')
+  tiposCambio() {
+    return this.svc.tiposCambio();
+  }
+
+  @Get('tipos-cambio/vigente')
+  vigente() {
+    return this.svc.vigente();
+  }
+
+  @Post('tipos-cambio')
+  @RequierePermiso('catalogo.maestros.administrar')
+  @DocCuerpo(tipoCambioSchema)
+  registrar(@Body(zod(tipoCambioSchema)) b: z.infer<typeof tipoCambioSchema>, @UsuarioActual() u: UsuarioSesion) {
+    return this.svc.registrarTipoCambio(b, u.id);
+  }
+}

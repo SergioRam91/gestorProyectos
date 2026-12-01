@@ -1,0 +1,14 @@
+{
+  "name": "erp-costeo",
+  "private": true,
+  "packageManager": "pnpm@10.28.0",
+  "scripts": {
+    "build:shared": "pnpm --filter @erp/shared build",
+    "build": "pnpm build:shared && pnpm --filter @erp/api build && pnpm --filter @erp/web build",
+    "dev:api": "pnpm --filter @erp/api dev",
+    "dev:web": "pnpm --filter @erp/web dev",
+    "test": "pnpm --filter @erp/shared test && pnpm --filter @erp/api test",
+    "db:migrate": "pnpm --filter @erp/api prisma:deploy",
+    "db:seed": "pnpm --filter @erp/api seed"
+  }
+}
