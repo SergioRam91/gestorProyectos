@@ -208,11 +208,19 @@ export class PlanillasService {
       const p = await tx.planillaCosto.findUniqueOrThrow({ where: { id }, include: { items: { include: { componentes: true } } } });
       const antes = p.costoTotal;
       let actualizadas = 0;
+      // DEF-026: las líneas que no pueden actualizarse se informan (antes se omitían en silencio)
+      const omitidas: { idLinea: number; codigo: string; motivo: string }[] = [];
       for (const l of p.items.flatMap((i) => i.componentes)) {
         if (l.costoModificado) continue;
-        const snap = await this.snapshot.construir(tx, l.idComponente, l.idDistribuidor, p.tipoCambio.toString()).catch(() => null);
-        if (!snap) continue;
-        const { idComponente: _i, ...datos } = snap.linea;
+        let snap;
+        try {
+          snap = await this.snapshot.construir(tx, l.idComponente, l.idDistribuidor, p.tipoCambio.toString(), l.idDistribuidor === null);
+        } catch (e) {
+          omitidas.push({ idLinea: l.id, codigo: l.codigoSnapshot, motivo: e instanceof Error ? e.message : String(e) });
+          continue;
+        }
+        // Se conserva el desglose tributario de la línea
+        const { idComponente: _i, rubroCosto: _r, condicionIva: _c, tasaIva: _t, porcentajeCreditoFiscal: _pc, ...datos } = snap.linea;
         await tx.itemComponenteRecurso.deleteMany({ where: { idItemComponente: l.id } });
         await tx.itemComponente.update({
           where: { id: l.id },
@@ -228,9 +236,9 @@ export class PlanillasService {
         idProyecto: p.idProyecto,
         accion: 'COSTOS_ACTUALIZADOS_DESDE_CATALOGO',
         antes: { costoTotal: antes },
-        despues: { costoTotal: r.costoTotal, lineasActualizadas: actualizadas },
+        despues: { costoTotal: r.costoTotal, lineasActualizadas: actualizadas, lineasOmitidas: omitidas },
       });
-      return this.cargarCompleta(tx, id);
+      return { ...(await this.cargarCompleta(tx, id)), actualizacion: { lineasActualizadas: actualizadas, lineasOmitidas: omitidas } };
     });
   }
 
@@ -326,7 +334,11 @@ export class PlanillasService {
   }
 
   // ------------------------------------------------------ versiones y copias
-  /** Copia ítems, componentes (con snapshots), desglose de servicios y costos administrativos. */
+  /**
+   * Copia ítems, componentes (con snapshots y desglose tributario) y desglose de servicios.
+   * Los costos administrativos del modelo anterior NO se copian: la nueva planilla es costo de
+   * ejecución y la administración/pólizas se calculan en el Análisis financiero. Devuelve cuántos se omitieron.
+   */
   private async copiarContenido(tx: Tx, idOrigen: number, idDestino: number) {
     const o = await tx.planillaCosto.findUniqueOrThrow({ where: { id: idOrigen }, include: INCLUDE_PLANILLA });
     for (const item of o.items) {
@@ -342,10 +354,9 @@ export class PlanillasService {
         }
       }
     }
-    for (const a of o.costosAdmin) {
-      const { id: _a, idPlanilla: _p, baseCalculo: _b, ...datos } = a;
-      await tx.costoAdministrativo.create({ data: { ...datos, idPlanilla: idDestino } });
-    }
+    const max = Math.max(o.ultimoCodigoItem, ...o.items.map((i) => Number(i.codigoItem) || 0));
+    await tx.planillaCosto.update({ where: { id: idDestino }, data: { ultimoCodigoItem: max } });
+    return { costosAdminNoCopiados: o.costosAdmin.length };
   }
 
   async nuevaVersion(id: number, idUsuario: number) {
@@ -374,20 +385,20 @@ export class PlanillasService {
           creadoPor: idUsuario,
         },
       });
-      await this.copiarContenido(tx, o.id, nueva.id);
-      const r = await this.calculo.recalcular(tx, nueva.id);
-      if (!r.costoTotal.equals(o.costoTotal)) {
-        throw new Error(`Inconsistencia al versionar: ${r.costoTotal} ≠ ${o.costoTotal}`);
-      }
+      const copia = await this.copiarContenido(tx, o.id, nueva.id);
+      const r = await this.calculo.recalcular(tx, nueva.id, idUsuario);
+      // El costo de ejecución de la copia debe coincidir con el de la versión de origen. Si no coincide
+      // (no debería), se registra la diferencia: nunca se responde con un error interno (DEF-006).
+      const diferencia = r.costoEjecucion.minus(o.costoEjecucion);
       await this.audit.registrar(tx, {
         entidad: 'PLANILLA_COSTO',
         idRegistro: nueva.id,
         idProyecto: o.idProyecto,
         accion: 'NUEVA_VERSION',
-        antes: { id: o.id, version: o.version, estado: o.estado },
-        despues: { id: nueva.id, version: nueva.version },
+        antes: { id: o.id, version: o.version, estado: o.estado, modelo: o.modeloCalculo, costoEjecucion: o.costoEjecucion },
+        despues: { id: nueva.id, version: nueva.version, costoEjecucion: r.costoEjecucion, diferencia: diferencia.toString(), ...copia },
       });
-      return this.cargarCompleta(tx, nueva.id);
+      return { ...(await this.cargarCompleta(tx, nueva.id)), avisos: this.avisosCopia(copia.costosAdminNoCopiados, diferencia.isZero() ? null : diferencia.toString()) };
     });
   }
 
@@ -409,18 +420,29 @@ export class PlanillasService {
           creadoPor: idUsuario,
         },
       });
-      await this.copiarContenido(tx, o.id, nueva.id);
-      await this.calculo.recalcular(tx, nueva.id);
+      const copia = await this.copiarContenido(tx, o.id, nueva.id);
+      await this.calculo.recalcular(tx, nueva.id, idUsuario);
       await this.audit.registrar(tx, {
         entidad: 'PLANILLA_COSTO',
         idRegistro: nueva.id,
         idProyecto,
         accion: 'DUPLICAR',
         antes: { origen: `${o.codigoPlanilla} v${o.version}`, idOrigen: o.id },
-        despues: { codigo: nueva.codigoPlanilla },
+        despues: { codigo: nueva.codigoPlanilla, ...copia },
       });
-      return this.cargarCompleta(tx, nueva.id);
+      return { ...(await this.cargarCompleta(tx, nueva.id)), avisos: this.avisosCopia(copia.costosAdminNoCopiados, null) };
     });
+  }
+
+  private avisosCopia(costosAdmin: number, diferencia: string | null) {
+    const avisos: string[] = [];
+    if (costosAdmin) {
+      avisos.push(
+        `La planilla de origen tenía ${costosAdmin} costo(s) administrativo(s) del modelo anterior; no se copiaron. Cárguelos en el Análisis financiero (administración sobre el precio de venta y pólizas).`,
+      );
+    }
+    if (diferencia) avisos.push(`El costo de ejecución recalculado difiere del de origen en ${diferencia} USD.`);
+    return avisos;
   }
 
   basesCalculo() {

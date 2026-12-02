@@ -1,23 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { basesPermitidas, convertirAUsd, costoLinea, type CategoriaCostoAdmin, type TipoCalculoAdmin } from '@erp/shared';
+import { convertirAUsd, costoLinea, type CondicionIva, type RubroCosto } from '@erp/shared';
 import { NoEncontrado, Prohibido, ReglaNegocio } from '../../common/errores';
 import { PrismaService, Tx } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { CalculoService } from './calculo.service';
 import { PlanillasService } from './planillas.service';
 import { SnapshotService } from './snapshot.service';
-
-export interface CostoAdminInput {
-  categoria: CategoriaCostoAdmin;
-  descripcion: string;
-  tipoCalculo: TipoCalculoAdmin;
-  porcentaje: string | null;
-  idBaseCalculo: number | null;
-  montoBase: string | null;
-  importe: string | null;
-  observaciones: string | null;
-}
 
 export interface LineaEditar {
   cantidad?: string;
@@ -27,6 +16,10 @@ export interface LineaEditar {
   monedaOriginal?: 'USD' | 'PYG';
   restaurarCosto?: boolean;
   idDistribuidor?: number | null;
+  rubroCosto?: RubroCosto;
+  condicionIva?: CondicionIva;
+  tasaIva?: string;
+  porcentajeCreditoFiscal?: string | null;
 }
 
 const codigo3 = (n: number) => String(n).padStart(3, '0');
@@ -81,13 +74,16 @@ export class DetalleService {
   crearItem(idPlanilla: number, d: { descripcion: string; observaciones: string | null }) {
     return this.operar(idPlanilla, 'ITEM_CREADO', async (tx) => {
       const agg = await tx.costoItem.aggregate({ where: { idPlanilla }, _max: { numeroItem: true } });
+      // DEF-019: el contador de la planilla nunca retrocede, así un código eliminado no se reutiliza
       const codigos = await tx.costoItem.findMany({ where: { idPlanilla }, select: { codigoItem: true } });
-      const maxCodigo = Math.max(0, ...codigos.map((c) => Number(c.codigoItem) || 0));
+      const { ultimoCodigoItem } = await tx.planillaCosto.findUniqueOrThrow({ where: { id: idPlanilla }, select: { ultimoCodigoItem: true } });
+      const siguiente = Math.max(ultimoCodigoItem, ...codigos.map((c) => Number(c.codigoItem) || 0)) + 1;
+      await tx.planillaCosto.update({ where: { id: idPlanilla }, data: { ultimoCodigoItem: siguiente } });
       const item = await tx.costoItem.create({
         data: {
           idPlanilla,
           numeroItem: (agg._max.numeroItem ?? 0) + 1,
-          codigoItem: codigo3(maxCodigo + 1),
+          codigoItem: codigo3(siguiente),
           descripcion: d.descripcion,
           observaciones: d.observaciones,
         },
@@ -174,15 +170,14 @@ export class DetalleService {
       let unitario = antes.costoUnitarioSnapshot.toString();
 
       if (d.restaurarCosto || d.idDistribuidor !== undefined) {
-        // Rehace el snapshot de costo desde el catálogo (distribuidor indicado o el actual)
-        const snap = await this.snapshot.construir(
-          tx,
-          antes.idComponente,
-          d.idDistribuidor !== undefined ? d.idDistribuidor : antes.costoModificado ? null : antes.idDistribuidor,
-          p.tipoCambio,
-        );
+        // Rehace el snapshot de costo desde el catálogo. DEF-016: al restaurar se respeta el distribuidor de
+        // la línea (o el costo de referencia si no tenía), nunca se cambia en silencio por el preferido.
+        const idDist = d.idDistribuidor !== undefined ? d.idDistribuidor : antes.idDistribuidor;
+        const snap = await this.snapshot.construir(tx, antes.idComponente, idDist, p.tipoCambio, idDist === null);
         Object.assign(data, snap.linea);
         delete (data as Record<string, unknown>).idComponente;
+        // El desglose tributario editado en la línea se conserva al restaurar el costo
+        for (const k of ['rubroCosto', 'condicionIva', 'tasaIva', 'porcentajeCreditoFiscal'] as const) delete (data as Record<string, unknown>)[k];
         unitario = String(snap.linea.costoUnitarioSnapshot);
         await tx.itemComponenteRecurso.deleteMany({ where: { idItemComponente: idLinea } });
         if (snap.recursos.length) {
@@ -207,6 +202,10 @@ export class DetalleService {
       if (d.registroOportunidad !== undefined) data.registroOportunidad = d.registroOportunidad;
       if (d.numeroRegistro !== undefined) data.numeroRegistro = d.numeroRegistro;
       if (d.registroOportunidad === false) data.numeroRegistro = null;
+      if (d.rubroCosto !== undefined) data.rubroCosto = d.rubroCosto;
+      if (d.condicionIva !== undefined) data.condicionIva = d.condicionIva;
+      if (d.tasaIva !== undefined) data.tasaIva = d.tasaIva;
+      if (d.porcentajeCreditoFiscal !== undefined) data.porcentajeCreditoFiscal = d.porcentajeCreditoFiscal;
       data.costoTotal = costoLinea(cantidad, unitario);
       const despues = await tx.itemComponente.update({ where: { id: idLinea }, data });
       return { entidad: 'ITEM_COMPONENTE', id: idLinea, antes, despues };
@@ -254,64 +253,16 @@ export class DetalleService {
     });
   }
 
-  // -------------------------------------------------------- costos administrativos
-  private async validarAdmin(tx: Tx, d: CostoAdminInput) {
-    if (d.tipoCalculo !== 'PORCENTAJE') return { idBaseCalculo: null, porcentaje: null, montoBase: null, importe: d.importe! };
-    const base = await tx.baseCalculo.findUnique({ where: { id: d.idBaseCalculo! } });
-    if (!base || base.estado !== 'ACTIVO') throw new ReglaNegocio('La base de cálculo no existe o está inactiva');
-    if (!basesPermitidas(d.categoria).includes(base.estrategia)) {
-      throw new ReglaNegocio(
-        `La base "${base.nombre}" no puede usarse en esta categoría (generaría una referencia circular)`,
-        'BASE_CIRCULAR',
-      );
-    }
-    if (base.estrategia === 'MONTO_MANUAL' && d.montoBase === null) throw new ReglaNegocio('Ingrese el monto base');
-    return {
-      idBaseCalculo: base.id,
-      porcentaje: d.porcentaje,
-      montoBase: base.estrategia === 'MONTO_MANUAL' ? d.montoBase : null,
-      importe: '0', // lo calcula el motor
-    };
-  }
-
-  crearCostoAdmin(idPlanilla: number, d: CostoAdminInput) {
-    return this.operar(idPlanilla, 'COSTO_ADMIN_CREADO', async (tx) => {
-      const v = await this.validarAdmin(tx, d);
-      const agg = await tx.costoAdministrativo.aggregate({ where: { idPlanilla, categoria: d.categoria }, _max: { orden: true } });
-      const ca = await tx.costoAdministrativo.create({
-        data: {
-          idPlanilla,
-          categoria: d.categoria,
-          orden: (agg._max.orden ?? 0) + 1,
-          descripcion: d.descripcion,
-          tipoCalculo: d.tipoCalculo,
-          observaciones: d.observaciones,
-          ...v,
-        },
-      });
-      return { entidad: 'COSTO_ADMINISTRATIVO', id: ca.id, despues: ca };
-    });
-  }
-
-  async editarCostoAdmin(id: number, d: CostoAdminInput) {
-    const actual = await this.prisma.costoAdministrativo.findUnique({ where: { id } });
-    if (!actual) throw new NoEncontrado('Costo administrativo', id);
-    return this.operar(actual.idPlanilla, 'COSTO_ADMIN_EDITADO', async (tx) => {
-      const v = await this.validarAdmin(tx, d);
-      const despues = await tx.costoAdministrativo.update({
-        where: { id },
-        data: { categoria: d.categoria, descripcion: d.descripcion, tipoCalculo: d.tipoCalculo, observaciones: d.observaciones, ...v },
-      });
-      return { entidad: 'COSTO_ADMINISTRATIVO', id, antes: actual, despues };
-    });
-  }
-
-  async eliminarCostoAdmin(id: number) {
-    const actual = await this.prisma.costoAdministrativo.findUnique({ where: { id } });
-    if (!actual) throw new NoEncontrado('Costo administrativo', id);
-    return this.operar(actual.idPlanilla, 'COSTO_ADMIN_ELIMINADO', async (tx) => {
-      await tx.costoAdministrativo.delete({ where: { id } });
-      return { entidad: 'COSTO_ADMINISTRATIVO', id, antes: actual };
-    });
+  // -------------------------------------------------------- costos administrativos (reemplazados)
+  /**
+   * Reingeniería 2026-12: la administración interna/externa y las pólizas ya no forman parte del costo
+   * de ejecución. Se calculan en el Análisis financiero sobre el precio de venta. Las filas históricas
+   * de planillas LEGACY_V1 se conservan en solo lectura.
+   */
+  costosAdminReemplazados(): never {
+    throw new ReglaNegocio(
+      'Los costos administrativos y las pólizas ya no se cargan en la planilla de costos: se calculan en el Análisis financiero del proyecto sobre el precio de venta (administración interna sobre el precio bruto, externa sobre el precio neto).',
+      'COSTOS_ADMIN_REEMPLAZADOS',
+    );
   }
 }

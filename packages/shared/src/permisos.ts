@@ -54,7 +54,12 @@ export const PERMISOS: DefinicionPermiso[] = [
   p('costeo.planilla.aprobar', 'Aprobar planillas', false),
   p('costeo.planilla.anular', 'Anular planillas', false),
   p('costeo.planilla.exportar', 'Exportar planillas a Excel y PDF', false),
-  p('costeo.bases.administrar', 'Administrar bases de cálculo de costos administrativos'),
+  p('costeo.bases.administrar', 'Administrar bases de cálculo de costos administrativos (modelo anterior)'),
+  // Análisis financiero
+  p('finanzas.analisis.ver', 'Consultar análisis financieros', false),
+  p('finanzas.analisis.editar', 'Crear y editar análisis financieros, pólizas y escenarios', false),
+  p('finanzas.analisis.aprobar', 'Aprobar y anular análisis financieros', false),
+  p('finanzas.configuracion.administrar', 'Administrar la configuración financiera predeterminada, parámetros fiscales y tipos de póliza'),
   // Transversales
   p('dashboard.ver', 'Ver el dashboard general', false),
   p('auditoria.ver', 'Consultar auditoría'),
@@ -86,6 +91,7 @@ const LECTURA = [
   'catalogo.historial.ver',
   'costeo.planilla.ver',
   'costeo.planilla.exportar',
+  'finanzas.analisis.ver',
   'dashboard.ver',
 ];
 
@@ -111,6 +117,9 @@ export const ROLES_INICIALES: DefinicionRol[] = [
       'core.venta.editar',
       'costeo.planilla.aprobar',
       'costeo.planilla.anular',
+      'finanzas.analisis.editar',
+      'finanzas.analisis.aprobar',
+      'finanzas.configuracion.administrar',
       'auditoria.ver',
     ],
   },
@@ -136,6 +145,8 @@ export const ROLES_INICIALES: DefinicionRol[] = [
       'costeo.planilla.modificar_costo',
       'costeo.planilla.enviar_revision',
       'costeo.planilla.aprobar',
+      'finanzas.analisis.editar',
+      'finanzas.analisis.aprobar',
     ],
   },
   {
@@ -152,6 +163,7 @@ export const ROLES_INICIALES: DefinicionRol[] = [
       'costeo.planilla.editar',
       'costeo.planilla.modificar_costo',
       'costeo.planilla.enviar_revision',
+      'finanzas.analisis.editar',
     ],
   },
   {
@@ -166,6 +178,7 @@ export const ROLES_INICIALES: DefinicionRol[] = [
       'core.proyecto.editar',
       'core.venta.crear',
       'core.venta.editar',
+      'finanzas.analisis.editar',
     ],
   },
 ];

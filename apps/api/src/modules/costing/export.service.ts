@@ -102,27 +102,44 @@ export class ExportService {
       }
     }
 
-    r++;
-    ws.getRow(r++).values = ['', '', 'COSTOS ADMINISTRATIVOS'];
-    ws.getRow(r - 1).font = { bold: true };
-    ws.getRow(r++).values = ['', '', 'Descripción', 'Categoría', 'Cálculo', 'Base', 'Porcentaje', '', '', 'Monto base', '', 'Importe USD'];
-    ws.getRow(r - 1).font = { bold: true };
-    for (const a of p.costosAdmin) {
-      const f = ws.getRow(r++);
-      f.values = ['', '', a.descripcion, etiqueta(a.categoria), etiqueta(a.tipoCalculo), a.baseCalculo?.nombre ?? '', a.porcentaje ? Number(a.porcentaje) / 100 : '', '', '', a.montoBase ? Number(a.montoBase) : '', '', Number(a.importe)];
-      f.getCell(7).numFmt = '0.00##%';
-      f.getCell(10).numFmt = fmtUsd;
-      f.getCell(12).numFmt = fmtUsd;
+    const legacy = p.modeloCalculo === 'LEGACY_V1';
+    if (legacy && p.costosAdmin.length) {
+      // Planilla del modelo anterior: se muestran sus costos administrativos históricos
+      r++;
+      ws.getRow(r++).values = ['', '', 'COSTOS ADMINISTRATIVOS (MODELO ANTERIOR, HISTÓRICO)'];
+      ws.getRow(r - 1).font = { bold: true };
+      ws.getRow(r++).values = ['', '', 'Descripción', 'Categoría', 'Cálculo', 'Base', 'Porcentaje', '', '', 'Monto base', '', 'Importe USD'];
+      ws.getRow(r - 1).font = { bold: true };
+      for (const a of p.costosAdmin) {
+        const f = ws.getRow(r++);
+        f.values = ['', '', a.descripcion, etiqueta(a.categoria), etiqueta(a.tipoCalculo), a.baseCalculo?.nombre ?? '', a.porcentaje ? Number(a.porcentaje) / 100 : '', '', '', a.montoBase ? Number(a.montoBase) : '', '', Number(a.importe)];
+        f.getCell(7).numFmt = '0.00##%';
+        f.getCell(10).numFmt = fmtUsd;
+        f.getCell(12).numFmt = fmtUsd;
+      }
     }
 
     r++;
-    const resumen: [string, unknown, boolean?][] = [
-      ['Costo de componentes', p.costoComponentes],
-      ['Gestiones administrativas', p.costoGestiones],
-      ['Administración externa', p.costoAdministrativoExterno],
-      ['Administración interna', p.costoAdministrativoInterno],
-      ['COSTO TOTAL (USD)', p.costoTotal, true],
-    ];
+    const resumen: [string, unknown, boolean?][] = legacy
+      ? [
+          ['Costo de componentes', p.costoComponentes],
+          ['Gestiones administrativas (modelo anterior)', p.costoGestiones],
+          ['Administración externa (modelo anterior)', p.costoAdministrativoExterno],
+          ['Administración interna (modelo anterior)', p.costoAdministrativoInterno],
+          ['COSTO TOTAL HISTÓRICO (USD)', p.costoTotal, true],
+          ['Costo de ejecución (USD, IVA incluido)', p.costoEjecucion],
+        ]
+      : [
+          ['Costo de componentes', p.costoGrupoComponentes],
+          ['Costo de servicios', p.costoGrupoServicios],
+          ['Otros costos de ejecución', p.costoGrupoOtros],
+          ['COSTO TOTAL DEL PROYECTO (USD, IVA incluido)', p.costoTotal, true],
+          ['  Base imponible', p.baseImponible],
+          ['  IVA incluido', p.ivaIncluido],
+          ['  Crédito fiscal recuperable', p.creditoFiscal],
+          ['  IVA no recuperable', p.ivaNoRecuperable],
+          ['Costo económico (costo − crédito fiscal)', p.costoEconomico, true],
+        ];
     for (const [k, v, negrita] of resumen) {
       const f = ws.getRow(r++);
       f.getCell(10).value = k;
@@ -135,7 +152,9 @@ export class ExportService {
     fl.getCell(12).value = Number(p.costoTotalLocal);
     fl.getCell(12).numFmt = '#,##0';
     r++;
-    ws.getCell(`C${r}`).value = '* Costo unitario modificado manualmente respecto del catálogo.';
+    ws.getCell(`C${r}`).value = legacy
+      ? '* Costo unitario modificado manualmente. Planilla del modelo anterior: su total incluía administración y pólizas calculadas sobre el costo.'
+      : '* Costo unitario modificado manualmente. Todos los costos incluyen IVA. La administración, las pólizas, los impuestos y la utilidad se calculan en el Análisis financiero.';
     ws.getCell(`C${r}`).font = { italic: true, size: 9 };
 
     [7, 14, 46, 14, 16, 22, 9, 7, 9, 14, 14, 15, 14].forEach((w, i) => (ws.getColumn(i + 1).width = w));
@@ -180,6 +199,7 @@ export class ExportService {
         ]);
       }
     }
+    const legacy = p.modeloCalculo === 'LEGACY_V1';
     const admin: TableCell[][] = [
       ['Descripción', 'Categoría', 'Cálculo', 'Importe USD'].map((t) => ({ text: t, style: 'th' })),
       ...p.costosAdmin.map((a) => [
@@ -189,12 +209,25 @@ export class ExportService {
         { text: usd(a.importe), alignment: 'right' as const },
       ]),
     ];
+    const fila = (k: string, v: unknown, bold = false): TableCell[] => [{ text: k, bold }, { text: usd(v), bold, alignment: 'right' }];
     const resumen: TableCell[][] = [
-      ['Costo de componentes', { text: usd(p.costoComponentes), alignment: 'right' }],
-      ['Gestiones administrativas', { text: usd(p.costoGestiones), alignment: 'right' }],
-      ['Administración externa', { text: usd(p.costoAdministrativoExterno), alignment: 'right' }],
-      ['Administración interna', { text: usd(p.costoAdministrativoInterno), alignment: 'right' }],
-      [{ text: 'COSTO TOTAL', bold: true }, { text: usd(p.costoTotal), bold: true, alignment: 'right' }],
+      ...(legacy
+        ? [
+            fila('Costo de componentes', p.costoComponentes),
+            fila('Gestiones (modelo anterior)', p.costoGestiones),
+            fila('Administración externa (modelo anterior)', p.costoAdministrativoExterno),
+            fila('Administración interna (modelo anterior)', p.costoAdministrativoInterno),
+            fila('COSTO TOTAL HISTÓRICO', p.costoTotal, true),
+          ]
+        : [
+            fila('Costo de componentes', p.costoGrupoComponentes),
+            fila('Costo de servicios', p.costoGrupoServicios),
+            fila('Otros costos de ejecución', p.costoGrupoOtros),
+            fila('COSTO TOTAL DEL PROYECTO (IVA incluido)', p.costoTotal, true),
+            fila('IVA incluido', p.ivaIncluido),
+            fila('Crédito fiscal recuperable', p.creditoFiscal),
+            fila('Costo económico', p.costoEconomico, true),
+          ]),
       [{ text: `Referencial en guaraníes (TC ${formatNumero(p.tipoCambio.toString(), 2)})`, color: '#64748b' }, { text: pyg(p.costoTotalLocal), alignment: 'right', color: '#64748b' }],
     ];
     const contenido: Content[] = [
@@ -209,13 +242,22 @@ export class ExportService {
         margin: [0, 6, 0, 10],
       },
       { table: { headerRows: 1, widths: [24, 60, '*', 70, 50, 62, 66], body: filas }, layout: 'lightHorizontalLines', fontSize: 8 },
-      { text: 'Costos administrativos', style: 'h3' },
-      p.costosAdmin.length
-        ? { table: { headerRows: 1, widths: ['*', 110, 170, 70], body: admin }, layout: 'lightHorizontalLines', fontSize: 8 }
-        : { text: 'Sin costos administrativos.', italics: true, fontSize: 8 },
+      ...(legacy && p.costosAdmin.length
+        ? [
+            { text: 'Costos administrativos (modelo anterior, histórico)', style: 'h3' } as Content,
+            { table: { headerRows: 1, widths: ['*', 110, 170, 70], body: admin }, layout: 'lightHorizontalLines', fontSize: 8 } as Content,
+          ]
+        : []),
       { text: 'Resumen', style: 'h3' },
       { table: { widths: ['*', 110], body: resumen }, layout: 'lightHorizontalLines', fontSize: 9, margin: [260, 0, 0, 0] },
-      { text: '* Costo unitario modificado manualmente respecto del catálogo.', fontSize: 7, italics: true, margin: [0, 10, 0, 0] },
+      {
+        text: legacy
+          ? '* Costo unitario modificado manualmente. Planilla del modelo anterior: su total incluía administración y pólizas calculadas sobre el costo.'
+          : '* Costo unitario modificado manualmente. Los costos incluyen IVA. Administración, pólizas, impuestos y utilidad: ver Análisis financiero.',
+        fontSize: 7,
+        italics: true,
+        margin: [0, 10, 0, 0],
+      },
     ];
     const doc: TDocumentDefinitions = {
       pageSize: 'A4',

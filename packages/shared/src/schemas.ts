@@ -5,8 +5,21 @@
  */
 import { z } from 'zod';
 import {
+  BaseRenta,
+  BaseRetencionDncp,
+  BaseRetencionIva,
   CategoriaCostoAdmin,
+  ClasificacionConcepto,
+  CondicionIva,
+  CriterioUtilidad,
   EstadoItem,
+  ModalidadConcepto,
+  ModalidadPoliza,
+  ModoAnalisis,
+  RubroCosto,
+  TipoEscenario,
+  TratamientoCredito,
+  TratamientoDncp,
   EstadoProyecto,
   EstadoRegistro,
   EstadoVenta,
@@ -57,6 +70,17 @@ const email = z.string().trim().toLowerCase().email('Correo inválido').max(150)
 const emailOpt = z.preprocess((v) => (v === '' ? null : v), email.nullable().optional());
 const ruc = z.string().trim().regex(/^[0-9]{3,12}(-[0-9])?$/, 'RUC inválido (ej. 80012345-6)');
 const moneda = z.enum(['USD', 'PYG']);
+
+/** Máximos alineados con la precisión de las columnas NUMERIC (evita "numeric field overflow"). */
+export const MAXIMOS = {
+  cantidad: 9_999_999_999, // NUMERIC(14,4)
+  costoUnitario: 999_999_999_999, // NUMERIC(18,6)
+  importe: 99_999_999_999_999, // NUMERIC(18,4)
+  importeFin: 9_999_999_999_999_999, // NUMERIC(20,4)
+  tipoCambio: 9_999_999_999, // NUMERIC(14,4)
+} as const;
+const pct100 = (escala = 6) => decimalStr({ min: 0, max: 100, escala });
+const pct100Opt = (escala = 6) => decimalOpt({ min: 0, max: 100, escala });
 
 // ---------- Paginación ----------
 export const paginacionSchema = z.object({
@@ -181,8 +205,13 @@ const componenteBase = z.object({
   descripcion: txt(500),
   tipoComponente: z.enum(TipoComponente),
   modoCosto: z.enum(ModoCostoServicio).nullable().optional(),
-  costoUnitarioReferencia: decimalStr({ min: 0, escala: 6 }).default('0'),
+  costoUnitarioReferencia: decimalStr({ min: 0, max: MAXIMOS.costoUnitario, escala: 6 }).default('0'),
   monedaReferencia: moneda.default('USD'),
+  // Datos tributarios: el costo se registra CON IVA incluido
+  rubroCosto: z.enum(RubroCosto).optional(),
+  condicionIva: z.enum(CondicionIva).default('GRAVADO'),
+  tasaIva: decimalStr({ min: 0, max: 100, escala: 2 }).default('10'),
+  porcentajeCreditoFiscal: pct100Opt(),
   idUnidadMedida: id,
   idMarca: idOpt,
   modelo: txtOpt(150),
@@ -203,7 +232,7 @@ export type ComponenteInput = z.infer<typeof componenteSchema>;
 export const precioDistribuidorSchema = z.object({
   idDistribuidor: id,
   codigoProveedor: txtOpt(60),
-  costoAdquisicion: decimalStr({ min: 0, escala: 6 }),
+  costoAdquisicion: decimalStr({ min: 0, max: MAXIMOS.costoUnitario, escala: 6 }),
   moneda,
   vigenteDesde: fechaOpt,
   vigenteHasta: fechaOpt,
@@ -212,7 +241,7 @@ export const precioDistribuidorSchema = z.object({
 });
 export const recursosServicioSchema = z.object({
   recursos: z
-    .array(z.object({ idRecurso: id, cantidad: decimalStr({ positivo: true, escala: 4 }) }))
+    .array(z.object({ idRecurso: id, cantidad: decimalStr({ positivo: true, max: MAXIMOS.cantidad, escala: 4 }) }))
     .max(200),
 });
 export const componenteFiltroSchema = paginacionSchema.extend({
@@ -226,12 +255,12 @@ export const componenteFiltroSchema = paginacionSchema.extend({
 // ---------- Costeo ----------
 export const planillaCrearSchema = z.object({
   nombre: txt(250),
-  tipoCambio: decimalStr({ positivo: true, escala: 4 }).optional(), // vacío = TC de referencia vigente
+  tipoCambio: decimalStr({ positivo: true, max: MAXIMOS.tipoCambio, escala: 4 }).optional(), // vacío = TC de referencia vigente
   observaciones: txtOpt(4000),
 });
 export const planillaEditarSchema = z.object({
   nombre: txt(250).optional(),
-  tipoCambio: decimalStr({ positivo: true, escala: 4 }).optional(),
+  tipoCambio: decimalStr({ positivo: true, max: MAXIMOS.tipoCambio, escala: 4 }).optional(),
   fechaTipoCambio: fechaOpt.optional(),
   observaciones: txtOpt(4000),
   revision: z.number().int().min(0).optional(),
@@ -252,22 +281,27 @@ export const itemComponenteCrearSchema = z.object({
   idDistribuidor: idOpt,
   /** true = usar el costo de referencia del catálogo aunque el distribuidor preferido tenga precio. */
   usarCostoReferencia: z.boolean().default(false),
-  cantidad: decimalStr({ positivo: true, escala: 4 }).default('1'),
+  cantidad: decimalStr({ positivo: true, max: MAXIMOS.cantidad, escala: 4 }).default('1'),
   registroOportunidad: z.boolean().default(false),
   numeroRegistro: txtOpt(80),
 });
 export const itemComponenteEditarSchema = z.object({
-  cantidad: decimalStr({ positivo: true, escala: 4 }).optional(),
+  cantidad: decimalStr({ positivo: true, max: MAXIMOS.cantidad, escala: 4 }).optional(),
   registroOportunidad: z.boolean().optional(),
   numeroRegistro: txtOpt(80),
   /** Override manual del costo unitario (en la moneda original). Requiere permiso modificar_costo. */
-  costoUnitarioOriginal: decimalStr({ min: 0, escala: 6 }).optional(),
+  costoUnitarioOriginal: decimalStr({ min: 0, max: MAXIMOS.costoUnitario, escala: 6 }).optional(),
   monedaOriginal: moneda.optional(),
   /** Volver al costo del catálogo/distribuidor (rehace el snapshot de costo). */
   restaurarCosto: z.boolean().optional(),
   idDistribuidor: idOpt.optional(),
+  // Desglose tributario de la línea (solo en borrador)
+  rubroCosto: z.enum(RubroCosto).optional(),
+  condicionIva: z.enum(CondicionIva).optional(),
+  tasaIva: decimalStr({ min: 0, max: 100, escala: 2 }).optional(),
+  porcentajeCreditoFiscal: pct100Opt().optional(),
 });
-export const recursoSnapshotEditarSchema = z.object({ cantidad: decimalStr({ positivo: true, escala: 4 }) });
+export const recursoSnapshotEditarSchema = z.object({ cantidad: decimalStr({ positivo: true, max: MAXIMOS.cantidad, escala: 4 }) });
 
 export const costoAdminSchema = z
   .object({
@@ -315,4 +349,172 @@ export const historialCostosFiltroSchema = z.object({
     .transform((v) => v === true || v === 'true')
     .default(false),
   fecha: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});
+
+// ---------- Análisis financiero ----------
+const importeFin = (positivo = false) => decimalStr({ min: 0, max: MAXIMOS.importeFin, escala: 4, positivo });
+const importeFinOpt = () => decimalOpt({ min: 0, max: MAXIMOS.importeFin, escala: 4 });
+
+export const configuracionFinancieraSchema = z
+  .object({
+    porcentajeAdminInterno: pct100(),
+    adminInternoActivo: z.boolean().default(true),
+    porcentajeAdminExterno: pct100(),
+    adminExternoActivo: z.boolean().default(true),
+    criterioUtilidad: z.enum(CriterioUtilidad).default('NETO_SOBRE_PRECIO_NETO'),
+    porcentajeUtilidadDeseada: decimalOpt({ min: 0, max: 100000, escala: 6 }),
+    utilidadAbsolutaDeseada: importeFinOpt(),
+    tasaIva: pct100(),
+    tratamientoCredito: z.enum(TratamientoCredito).default('SEGUN_COMPONENTES'),
+    porcentajeCreditoUniforme: pct100Opt(),
+    retencionIvaAplica: z.boolean().default(false),
+    porcentajeRetencionIva: pct100().default('0'),
+    baseRetencionIva: z.enum(BaseRetencionIva).default('IVA_DEBITO'),
+    montoBaseRetencionIva: importeFinOpt(),
+    condicionRetencionIva: txtOpt(250),
+    rentaAplica: z.boolean().default(true),
+    tasaRenta: pct100().default('0'),
+    baseRenta: z.enum(BaseRenta).default('RESULTADO_ANTES_IMPUESTOS'),
+    montoBaseRenta: decimalOpt({ min: -MAXIMOS.importeFin, max: MAXIMOS.importeFin, escala: 4 }),
+    ajusteFiscalRenta: decimalStr({ min: -MAXIMOS.importeFin, max: MAXIMOS.importeFin, escala: 4 }).default('0'),
+    retencionDncpAplica: z.boolean().default(false),
+    porcentajeRetencionDncp: pct100().default('0'),
+    baseRetencionDncp: z.enum(BaseRetencionDncp).default('PRECIO_VENTA_NETO'),
+    montoBaseRetencionDncp: importeFinOpt(),
+    tratamientoDncp: z.enum(TratamientoDncp).default('RETENCION_RECUPERABLE'),
+    observaciones: txtOpt(2000),
+  })
+  .superRefine((v, ctx) => {
+    if (v.criterioUtilidad === 'UTILIDAD_ABSOLUTA') {
+      if (v.utilidadAbsolutaDeseada === null) ctx.addIssue({ code: 'custom', path: ['utilidadAbsolutaDeseada'], message: 'Requerido' });
+    } else if (v.porcentajeUtilidadDeseada === null) {
+      ctx.addIssue({ code: 'custom', path: ['porcentajeUtilidadDeseada'], message: 'Requerido' });
+    } else if (v.criterioUtilidad !== 'SOBRE_COSTO_ECONOMICO' && Number(v.porcentajeUtilidadDeseada) >= 100) {
+      ctx.addIssue({ code: 'custom', path: ['porcentajeUtilidadDeseada'], message: 'Debe ser menor a 100 % del precio' });
+    }
+    if (v.tratamientoCredito === 'PORCENTAJE_UNIFORME' && v.porcentajeCreditoUniforme === null) {
+      ctx.addIssue({ code: 'custom', path: ['porcentajeCreditoUniforme'], message: 'Requerido' });
+    }
+    if (v.baseRetencionIva === 'MONTO_MANUAL' && v.montoBaseRetencionIva === null) ctx.addIssue({ code: 'custom', path: ['montoBaseRetencionIva'], message: 'Requerido' });
+    if (v.baseRenta === 'MONTO_MANUAL' && v.montoBaseRenta === null) ctx.addIssue({ code: 'custom', path: ['montoBaseRenta'], message: 'Requerido' });
+    if (v.baseRetencionDncp === 'MONTO_MANUAL' && v.montoBaseRetencionDncp === null) ctx.addIssue({ code: 'custom', path: ['montoBaseRetencionDncp'], message: 'Requerido' });
+  });
+export type ConfiguracionFinancieraInput = z.input<typeof configuracionFinancieraSchema>;
+
+export const analisisCrearSchema = z
+  .object({
+    idPlanilla: id,
+    nombreEscenario: txt(200),
+    tipoEscenario: z.enum(TipoEscenario).default('ESPERADO'),
+    modoCalculo: z.enum(ModoAnalisis).default('UTILIDAD_DESEADA'),
+    presupuestoCliente: decimalOpt({ min: 0, max: MAXIMOS.importeFin, escala: 4, positivo: true }),
+    presupuestoIncluyeIva: z.boolean().default(true),
+    moneda: moneda.default('PYG'),
+    /** vacío = tipo de cambio de la planilla */
+    tipoCambio: decimalOpt({ positivo: true, max: MAXIMOS.tipoCambio, escala: 4 }),
+    observaciones: txtOpt(4000),
+  })
+  .superRefine((v, ctx) => {
+    if (v.modoCalculo === 'PRESUPUESTO_CLIENTE' && v.presupuestoCliente === null) {
+      ctx.addIssue({ code: 'custom', path: ['presupuestoCliente'], message: 'Ingrese el presupuesto del cliente' });
+    }
+  });
+export type AnalisisCrearInput = z.input<typeof analisisCrearSchema>;
+
+export const analisisEditarSchema = z.object({
+  idPlanilla: id.optional(),
+  nombreEscenario: txt(200).optional(),
+  tipoEscenario: z.enum(TipoEscenario).optional(),
+  modoCalculo: z.enum(ModoAnalisis).optional(),
+  presupuestoCliente: decimalOpt({ min: 0, max: MAXIMOS.importeFin, escala: 4, positivo: true }).optional(),
+  presupuestoIncluyeIva: z.boolean().optional(),
+  moneda: moneda.optional(),
+  tipoCambio: decimalStr({ positivo: true, max: MAXIMOS.tipoCambio, escala: 4 }).optional(),
+  observaciones: txtOpt(4000),
+  revision: z.number().int().min(0).optional(),
+});
+
+export const polizaSchema = z
+  .object({
+    idTipoPoliza: id,
+    nombre: txtOpt(200),
+    modalidadCalculo: z.enum(ModalidadPoliza),
+    aseguradora: txtOpt(200),
+    porcentajeBaseAsegurada: pct100Opt(),
+    tarifaAseguradora: pct100Opt(),
+    montoAsegurado: importeFinOpt(),
+    monedaCobertura: moneda.nullable().optional(),
+    costoCotizado: importeFinOpt(),
+    monedaCotizacion: moneda.nullable().optional(),
+    tipoCambio: decimalOpt({ positivo: true, max: MAXIMOS.tipoCambio, escala: 4 }),
+    fechaCotizacion: fechaOpt,
+    vigenciaDesde: fechaOpt,
+    vigenciaHasta: fechaOpt,
+    activa: z.boolean().default(true),
+    observaciones: txtOpt(2000),
+  })
+  .superRefine((v, ctx) => {
+    const req = (campo: keyof typeof v, msg = 'Requerido') => {
+      if (v[campo] === null || v[campo] === undefined) ctx.addIssue({ code: 'custom', path: [campo], message: msg });
+    };
+    if (v.modalidadCalculo === 'PCT_PRECIO_BRUTO' || v.modalidadCalculo === 'PCT_PRECIO_NETO') {
+      req('porcentajeBaseAsegurada');
+      req('tarifaAseguradora');
+    } else if (v.modalidadCalculo === 'PCT_MONTO_ASEGURADO') {
+      req('montoAsegurado');
+      req('tarifaAseguradora');
+    } else {
+      req('costoCotizado', 'Ingrese el costo de la póliza');
+      if (v.modalidadCalculo === 'MANUAL') req('observaciones', 'Justifique el importe manual');
+    }
+    if (v.vigenciaDesde && v.vigenciaHasta && v.vigenciaHasta < v.vigenciaDesde) {
+      ctx.addIssue({ code: 'custom', path: ['vigenciaHasta'], message: 'La vigencia termina antes de empezar' });
+    }
+  });
+export type PolizaInput = z.input<typeof polizaSchema>;
+
+export const conceptoSchema = z
+  .object({
+    nombre: txt(200),
+    modalidad: z.enum(ModalidadConcepto),
+    clasificacion: z.enum(ClasificacionConcepto),
+    valor: importeFin(),
+    activo: z.boolean().default(true),
+  })
+  .superRefine((v, ctx) => {
+    if (v.modalidad !== 'IMPORTE_FIJO' && Number(v.valor) > 100) ctx.addIssue({ code: 'custom', path: ['valor'], message: 'Debe ser ≤ 100 %' });
+  });
+
+export const tipoPolizaSchema = z.object({
+  codigo: z.string().trim().toUpperCase().min(1).max(40).regex(/^[A-Z0-9_]+$/, 'Solo letras, números y _'),
+  nombre: txt(150),
+  descripcion: txtOpt(1000),
+  modalidadSugerida: z.enum(ModalidadPoliza),
+  baseAseguradaSugerida: pct100Opt(),
+  tarifaSugerida: pct100Opt(),
+  orden: z.coerce.number().int().min(0).max(9999).default(100),
+  estado: z.enum(EstadoRegistro).default('ACTIVO'),
+});
+
+export const parametroFiscalSchema = z.object({
+  codigo: z.string().trim().toUpperCase().min(1).max(40).regex(/^[A-Z0-9_]+$/, 'Solo letras, números y _'),
+  nombre: txt(150),
+  tasa: pct100(),
+  baseCalculo: txt(60),
+  vigenciaDesde: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha inválida (AAAA-MM-DD)'),
+  observaciones: txtOpt(1000),
+});
+
+/** Simulación sin persistir: parte del análisis guardado y aplica cambios. */
+export const simularSchema = z.object({
+  configuracion: z.record(z.string(), z.unknown()).optional(),
+  modoCalculo: z.enum(ModoAnalisis).optional(),
+  presupuestoCliente: decimalOpt({ min: 0, max: MAXIMOS.importeFin, escala: 4, positivo: true }).optional(),
+  presupuestoIncluyeIva: z.boolean().optional(),
+  tipoCambio: decimalStr({ positivo: true, max: MAXIMOS.tipoCambio, escala: 4 }).optional(),
+});
+
+export const guardarEscenarioSchema = simularSchema.extend({
+  nombreEscenario: txt(200),
+  tipoEscenario: z.enum(TipoEscenario).default('OTRO'),
 });

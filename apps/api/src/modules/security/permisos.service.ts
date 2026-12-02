@@ -97,6 +97,15 @@ export class PermisosService {
           })
         )?.itemComponente.item.planilla.idProyecto;
         break;
+      case 'analisis':
+        idProyecto = (await p.analisisFinanciero.findUnique({ where: { id }, select: { idProyecto: true } }))?.idProyecto;
+        break;
+      case 'analisisPoliza':
+        idProyecto = (await p.analisisPoliza.findUnique({ where: { id }, select: { analisis: { select: { idProyecto: true } } } }))?.analisis.idProyecto;
+        break;
+      case 'analisisConcepto':
+        idProyecto = (await p.analisisConcepto.findUnique({ where: { id }, select: { analisis: { select: { idProyecto: true } } } }))?.analisis.idProyecto;
+        break;
     }
     if (idProyecto === undefined) throw new NoEncontrado('Recurso', id);
     return idProyecto;

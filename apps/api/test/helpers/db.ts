@@ -23,7 +23,16 @@ export async function limpiarDatosNegocio(prisma: PrismaClient) {
     TRUNCATE auditoria, historial_precio, item_componente_recurso, item_componente, costo_item,
       costo_administrativo, planilla_costo, proyecto_usuario, proyecto, venta, empresa,
       servicio_recurso, componente_distribuidor, componente, marca, distribuidor, tipo_cambio,
-      sesion, codigo_recuperacion, intento_autenticacion RESTART IDENTITY CASCADE`);
+      sesion, codigo_recuperacion, intento_autenticacion, analisis_financiero, analisis_poliza, analisis_concepto,
+      administracion_financiera, resultado_financiero, resultado_fiscal, configuracion_financiera,
+      solicitud_idempotente RESTART IDENTITY CASCADE`);
+  // Configuración financiera predeterminada (la crea la migración; TRUNCATE la elimina)
+  await prisma.$executeRawUnsafe(`
+    INSERT INTO configuracion_financiera (porcentaje_admin_interno, porcentaje_admin_externo, criterio_utilidad, porcentaje_utilidad_deseada,
+      tasa_iva, tratamiento_credito, retencion_iva_aplica, porcentaje_retencion_iva, base_retencion_iva, renta_aplica, tasa_renta,
+      base_renta, retencion_dncp_aplica, porcentaje_retencion_dncp, base_retencion_dncp, tratamiento_dncp)
+    VALUES (1.5, 20, 'NETO_SOBRE_PRECIO_NETO', 35, 10, 'SEGUN_COMPONENTES', true, 30, 'IVA_DEBITO', true, 10,
+      'RESULTADO_ANTES_IMPUESTOS', false, 0.5, 'PRECIO_VENTA_NETO', 'RETENCION_RECUPERABLE')`);
   const admin = process.env.SEED_ADMIN_EMAIL!;
   await prisma.$executeRawUnsafe(
     `DELETE FROM usuario_rol WHERE id_usuario IN (SELECT id_usuario FROM usuario WHERE email <> $1)`,

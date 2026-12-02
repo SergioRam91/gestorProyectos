@@ -170,6 +170,8 @@ export class ComponentesService {
         data: {
           ...d,
           modoCosto: esBien ? null : d.modoCosto,
+          // Rubro por defecto según el tipo (el costo se registra con IVA incluido)
+          rubroCosto: d.rubroCosto ?? (esBien ? 'BIEN' : 'SERVICIO'),
           // Un servicio por recursos se calcula en USD a partir de sus recursos
           costoUnitarioReferencia: porRecursos ? '0' : d.costoUnitarioReferencia,
           monedaReferencia: porRecursos ? 'USD' : d.monedaReferencia,

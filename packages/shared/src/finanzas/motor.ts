@@ -1,0 +1,753 @@
+/**
+ * Motor financiero: IVA de costos, formación del precio, administración, pólizas, impuestos,
+ * retenciones, utilidad y flujo de caja.
+ *
+ * Función PURA y determinística (decimal.js, sin punto flotante). Es la ÚNICA implementación de
+ * las fórmulas financieras: el backend la ejecuta y persiste el resultado; el frontend muestra lo
+ * que devuelve la API. Documentación: docs/financiero/FORMULAS_Y_BASES_DE_CALCULO.md
+ *
+ * Reglas invariables (requerimiento §21):
+ *   ADMINISTRACIÓN INTERNA = PRECIO DE VENTA BRUTO × PORCENTAJE INTERNO
+ *   ADMINISTRACIÓN EXTERNA = PRECIO DE VENTA NETO  × PORCENTAJE EXTERNO
+ * Porcentajes: se expresan como "por ciento" (1.5 = 1,5 %).
+ */
+import Decimal from 'decimal.js';
+import {
+  BASE_ADMIN_EXTERNO,
+  BASE_ADMIN_INTERNO,
+  type BaseRenta,
+  type BaseRetencionDncp,
+  type BaseRetencionIva,
+  type ClasificacionConcepto,
+  type CondicionIva,
+  type CriterioUtilidad,
+  GRUPO_DE_RUBRO,
+  type GrupoCosto,
+  type ModalidadConcepto,
+  type ModalidadPoliza,
+  type ModoAnalisis,
+  type RubroCosto,
+  type TratamientoCredito,
+  type TratamientoDncp,
+} from '../enums';
+
+const D = Decimal.clone({ precision: 50, rounding: Decimal.ROUND_HALF_UP });
+type Dec = InstanceType<typeof D>;
+
+export const ESCALA_FIN = 4;
+const CIEN = new D(100);
+
+export class ErrorFinanciero extends Error {
+  constructor(
+    message: string,
+    public readonly codigo: string,
+  ) {
+    super(message);
+    this.name = 'ErrorFinanciero';
+  }
+}
+
+// ------------------------------------------------------------------ utilidades
+function num(valor: string | number | null | undefined, campo: string): Dec {
+  if (valor === null || valor === undefined || valor === '') throw new ErrorFinanciero(`El campo ${campo} es obligatorio`, 'VALOR_REQUERIDO');
+  let d: Dec;
+  try {
+    d = new D(valor);
+  } catch {
+    throw new ErrorFinanciero(`El campo ${campo} no es un número válido: ${valor}`, 'VALOR_INVALIDO');
+  }
+  if (!d.isFinite()) throw new ErrorFinanciero(`El campo ${campo} no es un número válido`, 'VALOR_INVALIDO');
+  return d;
+}
+function pct(valor: string | number | null | undefined, campo: string, max: number | null = 100): Dec {
+  const d = num(valor, campo);
+  if (d.lt(0) || (max !== null && d.gt(max))) {
+    throw new ErrorFinanciero(`${campo} debe estar entre 0 y ${max ?? '∞'} %`, 'PORCENTAJE_INVALIDO');
+  }
+  return d;
+}
+function noNeg(valor: string | number | null | undefined, campo: string): Dec {
+  const d = num(valor, campo);
+  if (d.lt(0)) throw new ErrorFinanciero(`${campo} no puede ser negativo`, 'IMPORTE_NEGATIVO');
+  return d;
+}
+const r4 = (d: Dec) => d.toDecimalPlaces(ESCALA_FIN, D.ROUND_HALF_UP);
+const s4 = (d: Dec) => r4(d).toFixed(ESCALA_FIN);
+const aplicarPct = (base: Dec, porcentaje: Dec) => r4(base.mul(porcentaje).div(CIEN));
+
+/** Decimales de presentación / unidad mínima de cada moneda. */
+export const DECIMALES_MONEDA: Record<string, number> = { PYG: 0, USD: 2 };
+export function unidadMinima(moneda: string): Dec {
+  const dec = DECIMALES_MONEDA[moneda];
+  if (dec === undefined) throw new ErrorFinanciero(`Moneda no soportada: ${moneda}`, 'MONEDA_NO_SOPORTADA');
+  return new D(1).div(new D(10).pow(dec));
+}
+
+/**
+ * Convierte un importe entre PYG y USD con un tipo de cambio expresado en PYG por 1 USD.
+ */
+export function convertirMoneda(importe: string, de: string, a: string, tipoCambio: string | null | undefined): string {
+  const v = num(importe, 'importe');
+  if (de === a) return s4(v);
+  const tc = num(tipoCambio, 'tipo de cambio');
+  if (tc.lte(0)) throw new ErrorFinanciero('El tipo de cambio debe ser mayor a cero', 'TC_INVALIDO');
+  if (de === 'USD' && a === 'PYG') return s4(v.mul(tc));
+  if (de === 'PYG' && a === 'USD') return s4(v.div(tc));
+  throw new ErrorFinanciero(`Conversión no soportada: ${de} → ${a}`, 'MONEDA_NO_SOPORTADA');
+}
+
+// ------------------------------------------------------------------ IVA de costos
+export interface LineaCostoIva {
+  /** Costo total de la línea, CON IVA incluido. */
+  costoBruto: string;
+  condicion: CondicionIva;
+  /** Tasa de IVA en por ciento (10, 5, 0). */
+  tasaIva: string;
+  /** Porcentaje del IVA incluido que es crédito fiscal recuperable. null = no configurado (se toma 0). */
+  porcentajeCredito: string | null;
+  rubro?: RubroCosto;
+}
+
+export interface DesgloseIva {
+  costoBruto: string;
+  baseImponible: string;
+  ivaIncluido: string;
+  creditoFiscal: string;
+  ivaNoRecuperable: string;
+  costoEconomico: string;
+  creditoConfigurado: boolean;
+}
+
+/** Desglosa una línea con IVA incluido. NO agrega IVA: el costo ya lo contiene. */
+export function desgloseIvaLinea(l: LineaCostoIva): DesgloseIva {
+  const cb = noNeg(l.costoBruto, 'costo');
+  const tasa = l.condicion === 'GRAVADO' ? pct(l.tasaIva, 'tasa de IVA') : new D(0);
+  const base = r4(cb.div(new D(1).add(tasa.div(CIEN))));
+  const iva = cb.sub(base);
+  const configurado = l.porcentajeCredito !== null && l.porcentajeCredito !== undefined && l.porcentajeCredito !== '';
+  const a = configurado ? pct(l.porcentajeCredito, 'porcentaje de crédito fiscal') : new D(0);
+  const credito = aplicarPct(iva, a);
+  return {
+    costoBruto: s4(cb),
+    baseImponible: s4(base),
+    ivaIncluido: s4(iva),
+    creditoFiscal: s4(credito),
+    ivaNoRecuperable: s4(iva.sub(credito)),
+    costoEconomico: s4(cb.sub(credito)),
+    creditoConfigurado: configurado || iva.isZero(),
+  };
+}
+
+export interface TotalesCostoEjecucion {
+  porGrupo: Record<GrupoCosto, string>;
+  costoEjecucion: string;
+  baseImponible: string;
+  ivaIncluido: string;
+  creditoFiscal: string;
+  ivaNoRecuperable: string;
+  costoEconomico: string;
+  lineasSinCreditoConfigurado: number;
+}
+
+/** Agrega el costo de ejecución (todas las líneas activas) y su desglose de IVA. */
+export function totalizarCostosEjecucion(lineas: LineaCostoIva[]): { lineas: DesgloseIva[]; totales: TotalesCostoEjecucion } {
+  const porGrupo: Record<GrupoCosto, Dec> = { COMPONENTES: new D(0), SERVICIOS: new D(0), OTROS: new D(0) };
+  const t = { cb: new D(0), bi: new D(0), iva: new D(0), cf: new D(0), nr: new D(0), ce: new D(0) };
+  let sinConfig = 0;
+  const res = lineas.map((l) => {
+    const d = desgloseIvaLinea(l);
+    porGrupo[GRUPO_DE_RUBRO[l.rubro ?? 'BIEN']] = porGrupo[GRUPO_DE_RUBRO[l.rubro ?? 'BIEN']].add(d.costoBruto);
+    t.cb = t.cb.add(d.costoBruto);
+    t.bi = t.bi.add(d.baseImponible);
+    t.iva = t.iva.add(d.ivaIncluido);
+    t.cf = t.cf.add(d.creditoFiscal);
+    t.nr = t.nr.add(d.ivaNoRecuperable);
+    t.ce = t.ce.add(d.costoEconomico);
+    if (!d.creditoConfigurado) sinConfig++;
+    return d;
+  });
+  return {
+    lineas: res,
+    totales: {
+      porGrupo: { COMPONENTES: s4(porGrupo.COMPONENTES), SERVICIOS: s4(porGrupo.SERVICIOS), OTROS: s4(porGrupo.OTROS) },
+      costoEjecucion: s4(t.cb),
+      baseImponible: s4(t.bi),
+      ivaIncluido: s4(t.iva),
+      creditoFiscal: s4(t.cf),
+      ivaNoRecuperable: s4(t.nr),
+      costoEconomico: s4(t.ce),
+      lineasSinCreditoConfigurado: sinConfig,
+    },
+  };
+}
+
+// ------------------------------------------------------------------ entradas del análisis
+export interface CostosDelAnalisis {
+  /** Costo total del proyecto (ejecución) con IVA incluido, en la moneda del análisis. */
+  costoBruto: string;
+  /** IVA incluido en esos costos. */
+  ivaIncluido: string;
+  /** Crédito fiscal recuperable según la configuración de cada componente. */
+  creditoSegunComponentes: string;
+  lineasSinCreditoConfigurado?: number;
+}
+
+export interface ParametrosFinancieros {
+  tasaIva: string;
+  adminInterno: { activo: boolean; porcentaje: string };
+  adminExterno: { activo: boolean; porcentaje: string };
+  credito: { tratamiento: TratamientoCredito; porcentajeUniforme?: string | null };
+  retencionIva: { aplica: boolean; porcentaje: string; base: BaseRetencionIva; montoBase?: string | null };
+  renta: { aplica: boolean; tasa: string; base: BaseRenta; montoBase?: string | null; ajusteFiscal?: string | null };
+  retencionDncp: { aplica: boolean; porcentaje: string; base: BaseRetencionDncp; montoBase?: string | null; tratamiento: TratamientoDncp };
+  utilidad: { criterio: CriterioUtilidad; porcentaje?: string | null; absoluta?: string | null };
+}
+
+export interface PolizaEntrada {
+  nombre: string;
+  modalidad: ModalidadPoliza;
+  activa?: boolean;
+  /** % de base asegurada (PCT_PRECIO_BRUTO / PCT_PRECIO_NETO). */
+  porcentajeBaseAsegurada?: string | null;
+  /** Tarifa de la aseguradora en % (modalidades porcentuales). */
+  tarifa?: string | null;
+  /** Monto asegurado (cobertura) en su moneda; obligatorio en PCT_MONTO_ASEGURADO. */
+  montoAsegurado?: string | null;
+  monedaCobertura?: string | null;
+  /** Costo cotizado / importe fijo / importe manual en su moneda. */
+  importe?: string | null;
+  monedaImporte?: string | null;
+  /** Tipo de cambio (PYG por USD) para convertir cobertura e importe a la moneda del análisis. */
+  tipoCambio?: string | null;
+  vigenciaHasta?: string | null;
+  observaciones?: string | null;
+}
+
+export interface ConceptoEntrada {
+  nombre: string;
+  modalidad: ModalidadConcepto;
+  clasificacion: ClasificacionConcepto;
+  valor: string;
+  activo?: boolean;
+}
+
+export interface EntradaAnalisis {
+  moneda: string;
+  /** Fecha de referencia (AAAA-MM-DD) para advertir cotizaciones vencidas. */
+  fechaReferencia: string;
+  costos: CostosDelAnalisis;
+  parametros: ParametrosFinancieros;
+  polizas: PolizaEntrada[];
+  conceptos?: ConceptoEntrada[];
+}
+
+// ------------------------------------------------------------------ resultado
+export interface PasoCalculo {
+  concepto: string;
+  formula: string;
+  valor: string;
+  grupo: 'PRECIO' | 'COSTO' | 'ADMINISTRACION' | 'POLIZA' | 'IVA' | 'IMPUESTO' | 'RETENCION' | 'UTILIDAD' | 'FLUJO';
+}
+
+export interface ResultadoPoliza {
+  nombre: string;
+  modalidad: ModalidadPoliza;
+  activa: boolean;
+  montoAsegurado: string | null;
+  costo: string;
+  formula: string;
+  advertencias: string[];
+}
+
+export interface ResultadoAnalisis {
+  moneda: string;
+  precio: { bruto: string; neto: string; ivaDebito: string; tasaIva: string };
+  costos: {
+    costoProyecto: string;
+    ivaIncluido: string;
+    creditoFiscal: string;
+    ivaNoRecuperable: string;
+    costoEconomico: string;
+    tratamientoCredito: TratamientoCredito;
+  };
+  administracion: {
+    interna: { activo: boolean; porcentaje: string; base: typeof BASE_ADMIN_INTERNO; baseUtilizada: string; importe: string };
+    externa: { activo: boolean; porcentaje: string; base: typeof BASE_ADMIN_EXTERNO; baseUtilizada: string; importe: string };
+  };
+  polizas: ResultadoPoliza[];
+  costoPolizas: string;
+  conceptos: { nombre: string; clasificacion: ClasificacionConcepto; importe: string }[];
+  resultados: {
+    ingresosNetos: string;
+    costosDefinitivosAdicionales: string;
+    retencionDncpComoGasto: string;
+    utilidadAntesImpuestos: string;
+    baseImponibleRenta: string;
+    impuestoRenta: string;
+    impuestosDefinitivosAdicionales: string;
+    impuestosDefinitivos: string;
+    utilidadNeta: string;
+    /** Porcentajes con 4 decimales (35.0000 = 35 %); null si la base es cero. */
+    margenNeto: string | null;
+    margenSobrePrecioBruto: string | null;
+    rentabilidadSobreCosto: string | null;
+  };
+  fiscal: {
+    ivaDebito: string;
+    ivaCredito: string;
+    ivaNeto: string;
+    retencionIva: string;
+    retencionDncp: string;
+    posicionIva: string;
+    ivaAPagar: string;
+    saldoIvaAFavor: string;
+    baseImponibleRenta: string;
+    impuestoRenta: string;
+  };
+  flujo: {
+    precioFacturado: string;
+    importeACobrar: string;
+    importeCobrado: string;
+    egresos: { proveedores: string; administracion: string; polizas: string; conceptos: string; ivaAPagar: string; impuestoRenta: string };
+    totalEgresos: string;
+    flujoCaja: string;
+    retencionesPendientes: string;
+    creditosFiscalesPendientes: string;
+    pendienteRecuperar: string;
+    conciliacion: { utilidadNeta: string; flujoMasPendiente: string; diferencia: string };
+  };
+  objetivo: { criterio: CriterioUtilidad; porcentaje: string | null; utilidadObjetivo: string; cumple: boolean; diferencia: string };
+  pasos: PasoCalculo[];
+  advertencias: string[];
+}
+
+// ------------------------------------------------------------------ validación de parámetros
+interface ParametrosValidados {
+  tasa: Dec;
+  ai: Dec;
+  ae: Dec;
+  aiActivo: boolean;
+  aeActivo: boolean;
+  credito: Dec;
+  tratamientoCredito: TratamientoCredito;
+  costoBruto: Dec;
+  iva: Dec;
+  costoEconomico: Dec;
+  ri: Dec;
+  rd: Dec;
+  renta: Dec;
+}
+
+function validar(e: EntradaAnalisis): ParametrosValidados {
+  unidadMinima(e.moneda);
+  const p = e.parametros;
+  const costoBruto = noNeg(e.costos.costoBruto, 'costo del proyecto');
+  const iva = noNeg(e.costos.ivaIncluido, 'IVA incluido en costos');
+  if (iva.gt(costoBruto)) throw new ErrorFinanciero('El IVA incluido no puede superar el costo total', 'IVA_INCONSISTENTE');
+  let credito: Dec;
+  if (p.credito.tratamiento === 'SEGUN_COMPONENTES') credito = noNeg(e.costos.creditoSegunComponentes, 'crédito fiscal');
+  else if (p.credito.tratamiento === 'PORCENTAJE_UNIFORME') credito = aplicarPct(iva, pct(p.credito.porcentajeUniforme, 'porcentaje de crédito fiscal'));
+  else credito = new D(0);
+  if (credito.gt(iva)) throw new ErrorFinanciero('El crédito fiscal no puede superar el IVA incluido en los costos', 'CREDITO_INCONSISTENTE');
+  return {
+    tasa: pct(p.tasaIva, 'Tasa de IVA'),
+    ai: pct(p.adminInterno.porcentaje, 'Administración interna'),
+    ae: pct(p.adminExterno.porcentaje, 'Administración externa'),
+    aiActivo: p.adminInterno.activo,
+    aeActivo: p.adminExterno.activo,
+    credito,
+    tratamientoCredito: p.credito.tratamiento,
+    costoBruto,
+    iva,
+    costoEconomico: costoBruto.sub(credito),
+    ri: pct(p.retencionIva.porcentaje, 'Retención de IVA'),
+    rd: pct(p.retencionDncp.porcentaje, 'Retención DNCP'),
+    renta: pct(p.renta.tasa, 'Tasa del impuesto a la renta'),
+  };
+}
+
+// ------------------------------------------------------------------ pólizas y conceptos
+function calcularPoliza(pz: PolizaEntrada, pvb: Dec, pvn: Dec, moneda: string, fechaRef: string): ResultadoPoliza {
+  const activa = pz.activa !== false;
+  const adv: string[] = [];
+  const conv = (importe: string | null | undefined, de: string | null | undefined, campo: string) =>
+    new D(convertirMoneda(noNeg(importe, campo).toString(), de || moneda, moneda, pz.tipoCambio));
+  let ma: Dec | null = null;
+  let costo: Dec;
+  let formula: string;
+  switch (pz.modalidad) {
+    case 'PCT_PRECIO_BRUTO':
+    case 'PCT_PRECIO_NETO': {
+      const base = pz.modalidad === 'PCT_PRECIO_BRUTO' ? pvb : pvn;
+      const b = pct(pz.porcentajeBaseAsegurada, `Base asegurada (${pz.nombre})`);
+      const t = pct(pz.tarifa, `Tarifa (${pz.nombre})`);
+      ma = aplicarPct(base, b);
+      costo = aplicarPct(ma, t);
+      formula = `${pz.modalidad === 'PCT_PRECIO_BRUTO' ? 'PV bruto' : 'PV neto'} ${s4(base)} × ${b.toString()} % × ${t.toString()} %`;
+      break;
+    }
+    case 'PCT_MONTO_ASEGURADO': {
+      ma = conv(pz.montoAsegurado, pz.monedaCobertura, `Monto asegurado (${pz.nombre})`);
+      const t = pct(pz.tarifa, `Tarifa (${pz.nombre})`);
+      costo = aplicarPct(ma, t);
+      formula = `Monto asegurado ${s4(ma)} × ${t.toString()} %`;
+      break;
+    }
+    case 'IMPORTE_FIJO':
+    case 'COTIZACION':
+    case 'MANUAL': {
+      if (pz.modalidad === 'MANUAL' && !pz.observaciones?.trim()) {
+        throw new ErrorFinanciero(`La póliza ${pz.nombre} es manual: la observación es obligatoria`, 'OBSERVACION_REQUERIDA');
+      }
+      costo = conv(pz.importe, pz.monedaImporte, `Costo (${pz.nombre})`);
+      if (pz.montoAsegurado) ma = conv(pz.montoAsegurado, pz.monedaCobertura, `Monto asegurado (${pz.nombre})`);
+      const origen = pz.monedaImporte && pz.monedaImporte !== moneda ? ` (${pz.importe} ${pz.monedaImporte} × TC ${pz.tipoCambio})` : '';
+      formula = `${pz.modalidad === 'COTIZACION' ? 'Costo cotizado' : 'Importe'} ${s4(costo)}${origen}; el monto asegurado no se suma`;
+      break;
+    }
+    default:
+      throw new ErrorFinanciero(`Modalidad de póliza no soportada: ${String(pz.modalidad)}`, 'MODALIDAD_INVALIDA');
+  }
+  if (pz.vigenciaHasta && pz.vigenciaHasta < fechaRef) adv.push(`La cotización de la póliza "${pz.nombre}" venció el ${pz.vigenciaHasta}`);
+  return { nombre: pz.nombre, modalidad: pz.modalidad, activa, montoAsegurado: ma ? s4(ma) : null, costo: s4(activa ? costo : new D(0)), formula, advertencias: adv };
+}
+
+function importeConcepto(c: ConceptoEntrada, pvb: Dec, pvn: Dec): Dec {
+  if (c.modalidad === 'IMPORTE_FIJO') return noNeg(c.valor, `Importe (${c.nombre})`);
+  const p = pct(c.valor, `Porcentaje (${c.nombre})`);
+  return aplicarPct(c.modalidad === 'PCT_PRECIO_BRUTO' ? pvb : pvn, p);
+}
+
+// ------------------------------------------------------------------ cálculo hacia adelante
+/** Calcula todo el análisis a partir de un precio de venta BRUTO (con IVA). */
+export function calcularDesdePrecioBruto(e: EntradaAnalisis, precioBruto: string): ResultadoAnalisis {
+  const v = validar(e);
+  return calcular(e, v, noNeg(precioBruto, 'Precio de venta bruto'));
+}
+
+function objetivoUtilidad(e: EntradaAnalisis, pvb: Dec, pvn: Dec, costoEconomico: Dec): Dec {
+  const u = e.parametros.utilidad;
+  switch (u.criterio) {
+    case 'NETO_SOBRE_PRECIO_NETO':
+      return aplicarPct(pvn, pct(u.porcentaje, 'Utilidad deseada', 99.9999));
+    case 'NETO_SOBRE_PRECIO_BRUTO':
+      return aplicarPct(pvb, pct(u.porcentaje, 'Utilidad deseada', 99.9999));
+    case 'SOBRE_COSTO_ECONOMICO':
+      return aplicarPct(costoEconomico, pct(u.porcentaje, 'Utilidad deseada', null));
+    case 'UTILIDAD_ABSOLUTA':
+      return noNeg(u.absoluta, 'Utilidad absoluta deseada');
+    default:
+      throw new ErrorFinanciero('Criterio de utilidad no soportado', 'CRITERIO_INVALIDO');
+  }
+}
+
+function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): ResultadoAnalisis {
+  const p = e.parametros;
+  const pasos: PasoCalculo[] = [];
+  const adv: string[] = [];
+  const paso = (grupo: PasoCalculo['grupo'], concepto: string, formula: string, valor: Dec) => pasos.push({ grupo, concepto, formula, valor: s4(valor) });
+
+  // Precio
+  pvb = r4(pvb);
+  const factor = new D(1).add(v.tasa.div(CIEN));
+  const pvn = r4(pvb.div(factor));
+  const ivaD = pvb.sub(pvn);
+  paso('PRECIO', 'Precio de venta bruto (con IVA)', 'Precio presentado al cliente', pvb);
+  paso('PRECIO', 'Precio de venta neto', `PV bruto / (1 + ${v.tasa} %)`, pvn);
+  paso('IVA', 'IVA débito', 'PV bruto − PV neto', ivaD);
+
+  // Costos
+  const C = v.costoEconomico;
+  paso('COSTO', 'Costo total del proyecto (con IVA incluido)', 'Σ costos de ejecución de la planilla', v.costoBruto);
+  paso('IVA', 'IVA incluido en los costos', 'Σ (costo − costo / (1 + tasa))', v.iva);
+  paso('IVA', 'Crédito fiscal recuperable', v.tratamientoCredito === 'SEGUN_COMPONENTES' ? 'Σ IVA × % acreditable de cada componente' : v.tratamientoCredito === 'PORCENTAJE_UNIFORME' ? `IVA incluido × ${p.credito.porcentajeUniforme} %` : 'Sin crédito fiscal', v.credito);
+  paso('COSTO', 'Costo económico', 'Costo con IVA − crédito fiscal recuperable', C);
+  if (v.tratamientoCredito === 'SEGUN_COMPONENTES' && (e.costos.lineasSinCreditoConfigurado ?? 0) > 0) {
+    adv.push(`${e.costos.lineasSinCreditoConfigurado} línea(s) de costo no tienen configurada la acreditabilidad del IVA: se tomó crédito fiscal 0 (no se asume acreditabilidad).`);
+  }
+
+  // Administración (reglas invariables)
+  const AI = v.aiActivo ? aplicarPct(pvb, v.ai) : new D(0);
+  const AE = v.aeActivo ? aplicarPct(pvn, v.ae) : new D(0);
+  paso('ADMINISTRACION', 'Administración interna', v.aiActivo ? `PV bruto ${s4(pvb)} × ${v.ai} %` : 'No aplica', AI);
+  paso('ADMINISTRACION', 'Administración externa', v.aeActivo ? `PV neto ${s4(pvn)} × ${v.ae} %` : 'No aplica', AE);
+
+  // Pólizas
+  const polizas = e.polizas.map((pz) => calcularPoliza(pz, pvb, pvn, e.moneda, e.fechaReferencia));
+  let POL = new D(0);
+  for (const pz of polizas) {
+    POL = POL.add(pz.costo);
+    adv.push(...pz.advertencias);
+    paso('POLIZA', `Póliza: ${pz.nombre}`, pz.activa ? pz.formula : 'Inactiva', new D(pz.costo));
+  }
+
+  // Conceptos adicionales
+  const conceptos = (e.conceptos ?? []).filter((c) => c.activo !== false).map((c) => ({ nombre: c.nombre, clasificacion: c.clasificacion, importe: importeConcepto(c, pvb, pvn) }));
+  const costosAd = conceptos.filter((c) => c.clasificacion === 'COSTO_DEFINITIVO').reduce((s, c) => s.add(c.importe), new D(0));
+  const impuestosAd = conceptos.filter((c) => c.clasificacion === 'IMPUESTO_DEFINITIVO').reduce((s, c) => s.add(c.importe), new D(0));
+  for (const c of conceptos) paso(c.clasificacion === 'COSTO_DEFINITIVO' ? 'COSTO' : 'IMPUESTO', c.nombre, c.clasificacion === 'COSTO_DEFINITIVO' ? 'Costo definitivo adicional' : 'Impuesto definitivo adicional', c.importe);
+
+  // Retenciones
+  let RI = new D(0);
+  if (p.retencionIva.aplica) {
+    const base = p.retencionIva.base === 'IVA_DEBITO' ? ivaD : p.retencionIva.base === 'PRECIO_VENTA_NETO' ? pvn : p.retencionIva.base === 'PRECIO_VENTA_BRUTO' ? pvb : noNeg(p.retencionIva.montoBase, 'Monto base de retención de IVA');
+    RI = aplicarPct(base, v.ri);
+    paso('RETENCION', 'Retención de IVA', `${p.retencionIva.base} ${s4(base)} × ${v.ri} %`, RI);
+  }
+  let RD = new D(0);
+  if (p.retencionDncp.aplica) {
+    const base = p.retencionDncp.base === 'PRECIO_VENTA_NETO' ? pvn : p.retencionDncp.base === 'PRECIO_VENTA_BRUTO' ? pvb : noNeg(p.retencionDncp.montoBase, 'Monto base de retención DNCP');
+    RD = aplicarPct(base, v.rd);
+    paso('RETENCION', 'Retención DNCP', `${p.retencionDncp.base} ${s4(base)} × ${v.rd} % (${p.retencionDncp.tratamiento === 'GASTO_DEFINITIVO' ? 'gasto definitivo' : 'recuperable: solo flujo'})`, RD);
+  }
+  const dncpGasto = p.retencionDncp.tratamiento === 'GASTO_DEFINITIVO' ? RD : new D(0);
+  const dncpRecuperable = RD.sub(dncpGasto);
+
+  // Resultado económico
+  const RAI = pvn.sub(C).sub(AI).sub(AE).sub(POL).sub(costosAd).sub(dncpGasto);
+  paso('UTILIDAD', 'Utilidad antes de impuestos', 'PV neto − costo económico − adm. interna − adm. externa − pólizas − costos definitivos', RAI);
+  let BIR = new D(0);
+  let IR = new D(0);
+  if (p.renta.aplica) {
+    const base = p.renta.base === 'RESULTADO_ANTES_IMPUESTOS' ? RAI : p.renta.base === 'PRECIO_VENTA_NETO' ? pvn : num(p.renta.montoBase, 'Monto base del impuesto a la renta');
+    BIR = r4(base.add(p.renta.ajusteFiscal ? num(p.renta.ajusteFiscal, 'Ajuste fiscal') : 0));
+    IR = aplicarPct(D.max(BIR, 0), v.renta);
+    paso('IMPUESTO', 'Base imponible del impuesto a la renta', `${p.renta.base}${p.renta.ajusteFiscal && !new D(p.renta.ajusteFiscal).isZero() ? ` + ajuste ${p.renta.ajusteFiscal}` : ''}`, BIR);
+    paso('IMPUESTO', 'Impuesto a la renta', `max(0, base) × ${v.renta} %`, IR);
+  }
+  const UN = RAI.sub(IR).sub(impuestosAd);
+  paso('UTILIDAD', 'Utilidad neta', 'Utilidad antes de impuestos − impuesto a la renta − otros impuestos definitivos', UN);
+  const ratio = (a: Dec, b: Dec) => (b.isZero() ? null : s4(a.div(b).mul(CIEN)));
+
+  // Fiscal y flujo
+  const ivaNeto = ivaD.sub(v.credito);
+  const posicion = ivaNeto.sub(RI);
+  const ivaAPagar = D.max(posicion, 0);
+  const saldoFavor = D.max(posicion.neg(), 0);
+  const cobrado = pvb.sub(RI).sub(RD);
+  const egresos = { proveedores: v.costoBruto, administracion: AI.add(AE), polizas: POL, conceptos: costosAd.add(impuestosAd), ivaAPagar, impuestoRenta: IR };
+  const totalEgresos = Object.values(egresos).reduce((s, x) => s.add(x), new D(0));
+  const flujoCaja = cobrado.sub(totalEgresos);
+  const pendiente = saldoFavor.add(dncpRecuperable);
+  paso('FLUJO', 'Importe efectivamente cobrado', 'PV bruto − retención de IVA − retención DNCP', cobrado);
+  paso('FLUJO', 'IVA a pagar', 'max(0, IVA débito − crédito fiscal − retención de IVA)', ivaAPagar);
+  paso('FLUJO', 'Flujo de caja estimado', 'Cobrado − (proveedores con IVA + administración + pólizas + otros + IVA a pagar + renta)', flujoCaja);
+  paso('FLUJO', 'Pendiente de recuperar', 'Saldo de IVA a favor + retención DNCP recuperable', pendiente);
+  const flujoMasPendiente = flujoCaja.add(pendiente);
+
+  const objetivo = objetivoUtilidad(e, pvb, pvn, C);
+  if (UN.lt(objetivo)) adv.push(`La utilidad neta (${s4(UN)}) es inferior a la deseada (${s4(objetivo)}); diferencia ${s4(objetivo.sub(UN))}.`);
+  if (UN.lt(0)) adv.push('El escenario produce pérdida.');
+
+  return {
+    moneda: e.moneda,
+    precio: { bruto: s4(pvb), neto: s4(pvn), ivaDebito: s4(ivaD), tasaIva: s4(v.tasa) },
+    costos: { costoProyecto: s4(v.costoBruto), ivaIncluido: s4(v.iva), creditoFiscal: s4(v.credito), ivaNoRecuperable: s4(v.iva.sub(v.credito)), costoEconomico: s4(C), tratamientoCredito: v.tratamientoCredito },
+    administracion: {
+      interna: { activo: v.aiActivo, porcentaje: v.ai.toString(), base: BASE_ADMIN_INTERNO, baseUtilizada: s4(pvb), importe: s4(AI) },
+      externa: { activo: v.aeActivo, porcentaje: v.ae.toString(), base: BASE_ADMIN_EXTERNO, baseUtilizada: s4(pvn), importe: s4(AE) },
+    },
+    polizas,
+    costoPolizas: s4(POL),
+    conceptos: conceptos.map((c) => ({ ...c, importe: s4(c.importe) })),
+    resultados: {
+      ingresosNetos: s4(pvn),
+      costosDefinitivosAdicionales: s4(costosAd),
+      retencionDncpComoGasto: s4(dncpGasto),
+      utilidadAntesImpuestos: s4(RAI),
+      baseImponibleRenta: s4(BIR),
+      impuestoRenta: s4(IR),
+      impuestosDefinitivosAdicionales: s4(impuestosAd),
+      impuestosDefinitivos: s4(IR.add(impuestosAd)),
+      utilidadNeta: s4(UN),
+      margenNeto: ratio(UN, pvn),
+      margenSobrePrecioBruto: ratio(UN, pvb),
+      rentabilidadSobreCosto: ratio(UN, C),
+    },
+    fiscal: {
+      ivaDebito: s4(ivaD),
+      ivaCredito: s4(v.credito),
+      ivaNeto: s4(ivaNeto),
+      retencionIva: s4(RI),
+      retencionDncp: s4(RD),
+      posicionIva: s4(posicion),
+      ivaAPagar: s4(ivaAPagar),
+      saldoIvaAFavor: s4(saldoFavor),
+      baseImponibleRenta: s4(BIR),
+      impuestoRenta: s4(IR),
+    },
+    flujo: {
+      precioFacturado: s4(pvb),
+      importeACobrar: s4(pvb),
+      importeCobrado: s4(cobrado),
+      egresos: {
+        proveedores: s4(egresos.proveedores),
+        administracion: s4(egresos.administracion),
+        polizas: s4(egresos.polizas),
+        conceptos: s4(egresos.conceptos),
+        ivaAPagar: s4(egresos.ivaAPagar),
+        impuestoRenta: s4(egresos.impuestoRenta),
+      },
+      totalEgresos: s4(totalEgresos),
+      flujoCaja: s4(flujoCaja),
+      retencionesPendientes: s4(dncpRecuperable),
+      creditosFiscalesPendientes: s4(saldoFavor),
+      pendienteRecuperar: s4(pendiente),
+      conciliacion: { utilidadNeta: s4(UN), flujoMasPendiente: s4(flujoMasPendiente), diferencia: s4(flujoMasPendiente.sub(UN)) },
+    },
+    objetivo: {
+      criterio: p.utilidad.criterio,
+      porcentaje: p.utilidad.criterio === 'UTILIDAD_ABSOLUTA' ? null : (p.utilidad.porcentaje ?? null),
+      utilidadObjetivo: s4(objetivo),
+      cumple: UN.gte(objetivo),
+      diferencia: s4(UN.sub(objetivo)),
+    },
+    pasos,
+    advertencias: adv,
+  };
+}
+
+// ------------------------------------------------------------------ resolución del precio
+export interface Resolucion {
+  precioBruto: string;
+  metodo: 'DIRECTO' | 'NUMERICO';
+  iteraciones: number;
+  /** f(PVB) = utilidad neta − objetivo, en el precio final (≥ 0). */
+  error: string;
+}
+
+const MAX_ITER = 200;
+
+/**
+ * Precio de venta bruto mínimo (redondeado hacia arriba a la unidad de la moneda) con el que la
+ * utilidad neta alcanza el objetivo. `objetivoFijo` permite resolver otro objetivo (p. ej. 0 = equilibrio).
+ */
+export function resolverPrecio(e: EntradaAnalisis, objetivoFijo?: string): Resolucion {
+  const v = validar(e);
+  const unidad = unidadMinima(e.moneda);
+  const f = (pvb: Dec): Dec => {
+    const r = calcular(e, v, pvb);
+    const obj = objetivoFijo !== undefined ? new D(objetivoFijo) : new D(r.objetivo.utilidadObjetivo);
+    return new D(r.resultados.utilidadNeta).sub(obj);
+  };
+
+  // Acotar: duplicar hasta que f > 0
+  let hi = D.max(v.costoEconomico.mul(2), 1);
+  let fhi = f(hi);
+  let k = 0;
+  while (fhi.lte(0) && k < MAX_ITER) {
+    hi = hi.mul(2);
+    fhi = f(hi);
+    k++;
+  }
+  const f2 = f(hi.mul(2));
+  const pendiente = f2.sub(fhi).div(hi);
+  if (fhi.lte(0) || pendiente.lte(0)) {
+    throw new ErrorFinanciero(explicarImposible(e, v), 'ESCENARIO_IMPOSIBLE');
+  }
+
+  // 1) Resolución directa (tramo lineal)
+  let metodo: Resolucion['metodo'] = 'DIRECTO';
+  let iter = 0;
+  let candidato = D.max(hi.sub(fhi.div(pendiente)), 0);
+  const tolerancia = unidad;
+  if (f(candidato).abs().gt(tolerancia)) {
+    // 2) Respaldo numérico: bisección
+    metodo = 'NUMERICO';
+    let lo = new D(0);
+    let alto = hi;
+    if (f(lo).gte(0)) alto = lo;
+    while (alto.sub(lo).gt(unidad) && iter < MAX_ITER) {
+      const medio = lo.add(alto).div(2);
+      if (f(medio).gte(0)) alto = medio;
+      else lo = medio;
+      iter++;
+    }
+    if (iter >= MAX_ITER) throw new ErrorFinanciero('El cálculo del precio no convergió dentro del límite de iteraciones', 'SIN_CONVERGENCIA');
+    candidato = alto;
+  }
+
+  // Redondeo hacia arriba a la unidad de la moneda y ajuste fino para garantizar UN ≥ objetivo
+  let pvb = candidato.div(unidad).ceil().mul(unidad);
+  let ajuste = 0;
+  while (f(pvb).lt(0) && ajuste < 1000) {
+    pvb = pvb.add(unidad);
+    ajuste++;
+  }
+  if (f(pvb).lt(0)) throw new ErrorFinanciero('No se encontró un precio que alcance la utilidad deseada', 'SIN_CONVERGENCIA');
+  return { precioBruto: s4(pvb), metodo, iteraciones: iter + k, error: s4(f(pvb)) };
+}
+
+function explicarImposible(e: EntradaAnalisis, v: ParametrosValidados): string {
+  const p = e.parametros;
+  const partes = [
+    v.aiActivo ? `adm. interna ${v.ai} % del precio bruto` : null,
+    v.aeActivo ? `adm. externa ${v.ae} % del precio neto` : null,
+    ...e.polizas.filter((x) => x.activa !== false && (x.modalidad === 'PCT_PRECIO_BRUTO' || x.modalidad === 'PCT_PRECIO_NETO')).map((x) => `póliza ${x.nombre}`),
+    p.utilidad.criterio === 'UTILIDAD_ABSOLUTA' || p.utilidad.criterio === 'SOBRE_COSTO_ECONOMICO' ? null : `utilidad deseada ${p.utilidad.porcentaje} %`,
+    p.renta.aplica ? `impuesto a la renta ${v.renta} %` : null,
+  ].filter(Boolean);
+  return `Escenario imposible: con ${partes.join(', ')}, cada guaraní adicional de precio no aumenta la utilidad lo suficiente para alcanzar el objetivo (los porcentajes sobre el precio más la utilidad deseada igualan o superan el 100 % del precio neto). Reduzca los porcentajes o la utilidad deseada.`;
+}
+
+// ------------------------------------------------------------------ análisis completo
+export interface EntradaModo {
+  modo: ModoAnalisis;
+  presupuesto?: string | null;
+  presupuestoIncluyeIva?: boolean;
+}
+
+export interface ResultadoCompleto extends ResultadoAnalisis {
+  modo: ModoAnalisis;
+  resolucion: Resolucion | null;
+  negociacion: {
+    presupuestoBruto: string | null;
+    precioMinimoAceptable: string | null;
+    precioObjetivo: string | null;
+    reduccionMaximaAdmisible: string | null;
+    margenNegociacion: string | null;
+  };
+}
+
+export function calcularAnalisis(e: EntradaAnalisis, m: EntradaModo): ResultadoCompleto {
+  const v = validar(e);
+  const tryResolver = (obj?: string): Resolucion | null => {
+    try {
+      return resolverPrecio(e, obj);
+    } catch (err) {
+      if (err instanceof ErrorFinanciero && (err.codigo === 'ESCENARIO_IMPOSIBLE' || err.codigo === 'SIN_CONVERGENCIA')) return null;
+      throw err;
+    }
+  };
+  if (m.modo === 'UTILIDAD_DESEADA') {
+    const res = resolverPrecio(e);
+    const r = calcular(e, v, new D(res.precioBruto));
+    const minimo = tryResolver('0');
+    return {
+      ...r,
+      modo: m.modo,
+      resolucion: res,
+      negociacion: { presupuestoBruto: null, precioMinimoAceptable: minimo?.precioBruto ?? null, precioObjetivo: res.precioBruto, reduccionMaximaAdmisible: null, margenNegociacion: null },
+    };
+  }
+  const presupuesto = noNeg(m.presupuesto, 'Presupuesto del cliente');
+  if (presupuesto.isZero()) throw new ErrorFinanciero('El presupuesto del cliente debe ser mayor a cero', 'PRESUPUESTO_INVALIDO');
+  const incluyeIva = m.presupuestoIncluyeIva !== false;
+  const pvb = incluyeIva ? presupuesto : r4(presupuesto.mul(new D(1).add(v.tasa.div(CIEN))));
+  const r = calcular(e, v, pvb);
+  const objetivo = tryResolver();
+  const minimo = tryResolver('0');
+  if (!objetivo) r.advertencias.push('No existe un precio que alcance la utilidad deseada con estos parámetros.');
+  return {
+    ...r,
+    modo: m.modo,
+    resolucion: null,
+    negociacion: {
+      presupuestoBruto: s4(pvb),
+      precioMinimoAceptable: minimo?.precioBruto ?? null,
+      precioObjetivo: objetivo?.precioBruto ?? null,
+      reduccionMaximaAdmisible: objetivo ? s4(D.max(pvb.sub(objetivo.precioBruto), 0)) : null,
+      margenNegociacion: minimo ? s4(pvb.sub(minimo.precioBruto)) : null,
+    },
+  };
+}

@@ -287,7 +287,8 @@ describe('4. Costeo', () => {
     const it = await admin.post(`/planillas/${otra.body.id}/items`, { descripcion: 'x' });
     const idItem = it.body.items[0].id;
     const ref = await admin.post(`/items/${idItem}/componentes`, { idComponente: ids['FG-50G'], usarCostoReferencia: true });
-    expect(ref.body.items[0].componentes[0]).toMatchObject({ costoUnitarioSnapshot: '650', distribuidorSnapshot: 'Distribuidora Tech SA' });
+    // Con el costo de referencia la línea no se atribuye a ningún distribuidor (evita restaurar con un precio ajeno, DEF-016)
+    expect(ref.body.items[0].componentes[0]).toMatchObject({ costoUnitarioSnapshot: '650', distribuidorSnapshot: null, idDistribuidor: null });
     const ambos = await admin.post(`/items/${idItem}/componentes`, { idComponente: ids['FC-50G-3Y'], usarCostoReferencia: true, idDistribuidor: ids.dist });
     expect(ambos.status).toBe(422);
     await admin.post(`/planillas/${otra.body.id}/anular`, { motivo: 'Planilla de prueba' }).expect(201);
@@ -300,36 +301,27 @@ describe('4. Costeo', () => {
     expect((await admin.post(`/items/${item.id}/componentes`, { idComponente: ids['FC-50G-3Y'], cantidad: '0' })).status).toBe(400);
   });
 
-  it('agrega pólizas y costos administrativos con distintas bases y calcula el total', async () => {
-    const bases = (await admin.get('/bases-calculo')).body as { id: number; codigo: string }[];
-    const b = (c: string) => bases.find((x) => x.codigo === c)!.id;
-    const add = (body: object) => admin.post(`/planillas/${ids.planilla}/costos-admin`, body);
-    expect((await add({ categoria: 'GESTION', descripcion: 'Póliza de garantía de oferta', tipoCalculo: 'PORCENTAJE', porcentaje: '1', idBaseCalculo: b('MONTO_MANUAL'), montoBase: '30000' })).status).toBe(201);
-    expect((await add({ categoria: 'GESTION', descripcion: 'Póliza de fiel cumplimiento', tipoCalculo: 'PORCENTAJE', porcentaje: '2', idBaseCalculo: b('MONTO_REFERENCIAL_VENTA') })).status).toBe(201);
-    const circular = await add({ categoria: 'GESTION', descripcion: 'x', tipoCalculo: 'PORCENTAJE', porcentaje: '1', idBaseCalculo: b('SUBTOTAL_CON_GESTIONES') });
-    expect(circular.status).toBe(422);
-    expect(circular.body.codigo).toBe('BASE_CIRCULAR');
-    expect((await add({ categoria: 'ADMIN_EXTERNO', descripcion: 'Administración externa', tipoCalculo: 'PORCENTAJE', porcentaje: '3', idBaseCalculo: b('SUBTOTAL_CON_GESTIONES') })).status).toBe(201);
-    const manualSinJust = await add({ categoria: 'ADMIN_INTERNO', descripcion: 'Ajuste', tipoCalculo: 'MANUAL', importe: '10' });
-    expect(manualSinJust.status).toBe(400);
-    const r = await add({ categoria: 'ADMIN_INTERNO', descripcion: 'Administración interna', tipoCalculo: 'PORCENTAJE', porcentaje: '5', idBaseCalculo: b('SUBTOTAL_CON_EXTERNOS') });
-    expect(r.status).toBe(201);
-    // Gestiones: 30000×1% + (75.000.000/7500)×2% = 300 + 200 = 500
-    expect(r.body.costoGestiones).toBe('500');
-    // Externo: (2905 + 500) × 3% = 102.15
-    expect(r.body.costoAdministrativoExterno).toBe('102.15');
-    // Interno: (3405 + 102.15) × 5% = 175.3575
-    expect(r.body.costoAdministrativoInterno).toBe('175.3575');
-    expect(r.body.costoTotal).toBe('3682.5075');
-    expect(r.body.costoTotalLocal).toBe('27618806');
+  it('la planilla es solo costo de ejecución: no admite costos administrativos ni pólizas (van al análisis financiero)', async () => {
+    const r = await admin.post(`/planillas/${ids.planilla}/costos-admin`, { categoria: 'GESTION', descripcion: 'Póliza', tipoCalculo: 'IMPORTE_FIJO', importe: '10' });
+    expect(r.status).toBe(422);
+    expect(r.body.codigo).toBe('COSTOS_ADMIN_REEMPLAZADOS');
+    const p = await admin.get(`/planillas/${ids.planilla}`);
+    expect(p.body).toMatchObject({ modeloCalculo: 'EJECUCION_V2', costoTotal: '2905', costoEjecucion: '2905', costoGestiones: '0', costoAdministrativoExterno: '0', costoAdministrativoInterno: '0' });
+    // Costos con IVA incluido (10 %), acreditabilidad no configurada: crédito 0, costo económico = costo
+    const n = p.body.items.flatMap((i: { componentes: unknown[] }) => i.componentes).length;
+    expect(Number(p.body.ivaIncluido)).toBeGreaterThan(0);
+    expect(Number(p.body.baseImponible) + Number(p.body.ivaIncluido)).toBeCloseTo(2905, 4);
+    expect(p.body).toMatchObject({ creditoFiscal: '0', costoEconomico: '2905', lineasSinCredito: n });
+    expect(Number(p.body.costoGrupoComponentes) + Number(p.body.costoGrupoServicios) + Number(p.body.costoGrupoOtros)).toBeCloseTo(2905, 4);
+    expect(p.body.costoTotalLocal).toBe('21787500'); // 2905 × 7500
   });
 
   it('persiste en PostgreSQL y la consulta posterior devuelve los mismos datos', async () => {
     const r = await admin.get(`/planillas/${ids.planilla}`);
-    expect(r.body.costoTotal).toBe('3682.5075');
+    expect(r.body.costoTotal).toBe('2905');
     expect(r.body.items).toHaveLength(3);
     const db = await prisma.planillaCosto.findUniqueOrThrow({ where: { id: ids.planilla } });
-    expect(db.costoTotal.toString()).toBe('3682.5075');
+    expect(db.costoTotal.toString()).toBe('2905');
   });
 
   it('el snapshot no cambia si se modifica el catálogo', async () => {
@@ -337,7 +329,7 @@ describe('4. Costeo', () => {
     await admin.patch(`/componentes/${ids['FG-50G']}`, { descripcion: 'FortiGate 50G (nuevo nombre)' });
     const r = await admin.get(`/planillas/${ids.planilla}`);
     expect(r.body.items[0].componentes[0]).toMatchObject({ costoUnitarioSnapshot: '620', descripcionSnapshot: 'Firewall FortiGate 50G' });
-    expect(r.body.costoTotal).toBe('3682.5075');
+    expect(r.body.costoTotal).toBe('2905');
   });
 
   it('modifica el costo unitario aplicado (con auditoría) y lo restaura', async () => {
@@ -347,7 +339,7 @@ describe('4. Costeo', () => {
     const aud = await prisma.auditoria.findFirst({ where: { accion: 'COSTO_MODIFICADO' }, orderBy: { id: 'desc' } });
     expect(aud?.valorAnterior).toMatchObject({ costoUnitarioSnapshot: '620' });
     r = await admin.patch(`/item-componentes/${linea}`, { costoUnitarioOriginal: '620' });
-    expect(r.body.costoTotal).toBe('3682.5075');
+    expect(r.body.costoTotal).toBe('2905');
   });
 
   it('reordena ítems manteniendo los códigos', async () => {
@@ -370,7 +362,7 @@ describe('4. Costeo', () => {
   it('genera una nueva versión sin perder la anterior y al aprobarla reemplaza la previa', async () => {
     const v2 = await admin.post(`/planillas/${ids.planilla}/nueva-version`);
     expect(v2.status).toBe(201);
-    expect(v2.body).toMatchObject({ version: 2, estado: 'BORRADOR', costoTotal: '3682.5075', codigoPlanilla: 'PC-001' });
+    expect(v2.body).toMatchObject({ version: 2, estado: 'BORRADOR', costoTotal: '2905', codigoPlanilla: 'PC-001' });
     ids.planillaV2 = v2.body.id;
     // v1 ya no es la última versión; v2 está abierta
     expect((await admin.post(`/planillas/${ids.planilla}/nueva-version`)).body.codigo).toBe('REGLA_NEGOCIO');
@@ -379,9 +371,11 @@ describe('4. Costeo', () => {
     const tc = await admin.patch(`/planillas/${ids.planillaV2}`, { tipoCambio: '8000' });
     const servicio = tc.body.items.find((i: { codigoItem: string }) => i.codigoItem === '003');
     expect(servicio.costoTotal).toBe('400'); // 8×22.5 + 16×11.25 + 40
-    expect(tc.body.costoTotal).toBe('3643.0328');
+    // El total es la suma de los ítems (solo ejecución)
+    const suma = tc.body.items.reduce((t: number, i: { costoTotal: string }) => t + Number(i.costoTotal), 0);
+    expect(Number(tc.body.costoTotal)).toBeCloseTo(suma, 4);
     const v1 = await admin.get(`/planillas/${ids.planilla}`);
-    expect(v1.body).toMatchObject({ estado: 'APROBADA', costoTotal: '3682.5075', tipoCambio: '7500' });
+    expect(v1.body).toMatchObject({ estado: 'APROBADA', costoTotal: '2905', tipoCambio: '7500' });
     await admin.post(`/planillas/${ids.planillaV2}/enviar-revision`);
     await admin.post(`/planillas/${ids.planillaV2}/aprobar`);
     expect((await admin.get(`/planillas/${ids.planilla}`)).body.estado).toBe('REEMPLAZADA');
@@ -503,7 +497,8 @@ describe('5. Permisos', () => {
 
 describe('6. Trazabilidad, dashboard y auditoría', () => {
   it('el motor de trazabilidad muestra el uso del FortiGate en planillas, distribuidor y acompañantes', async () => {
-    const r = await admin.get(`/componentes/${ids['FG-50G']}/trazabilidad?fecha=2026-12-01`);
+    // DEF-025: la consulta usa la fecha de ejecución (los precios del escenario se registran hoy)
+    const r = await admin.get(`/componentes/${ids['FG-50G']}/trazabilidad?fecha=${new Date().toISOString().slice(0, 10)}`);
     expect(r.status).toBe(200);
     expect(r.body.resumen.proyectos).toBe(1);
     expect(r.body.resumen.ultimaAprobada).toMatchObject({ planilla: 'PC-001 v2', costoUnitarioUsd: '620.000000' });
@@ -523,7 +518,9 @@ describe('6. Trazabilidad, dashboard y auditoría', () => {
   it('el dashboard refleja datos reales', async () => {
     const r = await admin.get('/dashboard');
     expect(r.body.kpis).toMatchObject({ totalProyectos: 3, licitaciones: 1, sinVenta: 2, planillasAprobadas: 1, planillasEnRevision: 1 });
-    expect(r.body.kpis.costoTotalAprobadoUsd).toBe('3643.03');
+    // Costo aprobado = costo de ejecución de la planilla aprobada (sin administración ni pólizas)
+    const v2 = await admin.get(`/planillas/${ids.planillaV2}`);
+    expect(r.body.kpis.costoTotalAprobadoUsd).toBe(Number(v2.body.costoTotal).toFixed(2));
     const filtrado = await admin.get(`/dashboard?idTipoVenta=${(await admin.get('/tipos-venta')).body[0].id}`);
     expect(filtrado.body.kpis.totalProyectos).toBe(1);
   });
@@ -531,7 +528,7 @@ describe('6. Trazabilidad, dashboard y auditoría', () => {
   it('la auditoría registra la trazabilidad económica', async () => {
     const r = await admin.get(`/auditoria?idProyecto=${ids.proyectoA}&pageSize=200`);
     const acciones = r.body.datos.map((a: { accion: string }) => a.accion);
-    expect(acciones).toEqual(expect.arrayContaining(['CREAR', 'APROBAR', 'NUEVA_VERSION', 'CAMBIO_TIPO_CAMBIO', 'COSTO_ADMIN_CREADO', 'COSTO_MODIFICADO', 'REEMPLAZADA', 'EXPORTAR_PDF']));
+    expect(acciones).toEqual(expect.arrayContaining(['CREAR', 'APROBAR', 'NUEVA_VERSION', 'CAMBIO_TIPO_CAMBIO', 'ITEM_CREADO', 'COSTO_MODIFICADO', 'REEMPLAZADA', 'EXPORTAR_PDF']));
     const conIp = r.body.datos.find((a: { direccionIp: string | null }) => a.direccionIp);
     expect(conIp).toBeTruthy();
   });
