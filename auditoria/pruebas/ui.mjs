@@ -95,7 +95,9 @@ await caso('E2E-1', M, 'RF 16 flujo 1', 'Flujo 1: empresa → proyecto → venta
   ctxF.pFlujo1 = idP;
   v(ventaSel.includes('Venta privada flujo uno'), `venta creada desde el formulario quedó seleccionada (${ventaSel})`);
   v(sinSesion === 401 && venta && miembros === 2 && bd?.join('|') === 'Flujo Uno SA|Venta privada flujo uno|2', `logout→${sinSesion}; venta visible ${venta}; miembros ${miembros}; BD ${bd?.join('|')}`);
-  return { obtenido: `proyecto ${idP}; BD ${bd?.join(' | ')}`, evidencia: 'auditoria/evidencias/ui/E2E-1-equipo.png' };
+  // Si la venta recién creada no aparece en el selector, la causa es el límite de 200 ventas (D-UI-VENTAS)
+  const total = Number(sql1('SELECT count(*) FROM venta'));
+  return { obtenido: `proyecto ${idP}; ventas en BD ${total}; BD ${bd?.join(' | ')}`, evidencia: 'auditoria/evidencias/ui/E2E-1-equipo.png', defectos: !ventaSel.includes('Venta privada flujo uno') && total > 200 ? ['D-UI-VENTAS'] : [] };
 });
 
 // ------------------------------------------------------------------ Flujo 2
@@ -392,10 +394,11 @@ await caso('UI-TZ', M, 'Datos coinciden entre pantallas', 'Fechas mostradas a un
 await caso('UI-VENTAS', M, 'Formularios', 'Con más de 200 ventas, el selector del formulario de proyecto ofrece todas', 'La venta más reciente está disponible', async (v) => {
   const tipo = ctxF.tipos.VENTA_PRIVADA;
   const n = Number(sql1('SELECT count(*) FROM venta'));
-  if (n <= 205) sql(`INSERT INTO venta (id_tipo_venta, nombre_proceso, fecha_actualizacion) SELECT ${tipo}, 'Venta masiva ' || g, now() FROM generate_series(1, ${210 - n}) g`);
+  // Fechas de creación distintas y crecientes (sin empates), como en el uso real
+  if (n <= 205) sql(`INSERT INTO venta (id_tipo_venta, nombre_proceso, fecha_creacion, fecha_actualizacion) SELECT ${tipo}, 'Venta masiva ' || g, now() - make_interval(mins => ${210 - n} - g + 1), now() FROM generate_series(1, ${210 - n}) g`);
   const total = Number(sql1('SELECT count(*) FROM venta'));
   // La más reciente es la que normalmente se quiere asociar a un proyecto nuevo
-  const masAntigua = sql1('SELECT nombre_proceso FROM venta ORDER BY id_venta DESC LIMIT 1');
+  const masAntigua = sql1('SELECT nombre_proceso FROM venta ORDER BY fecha_creacion DESC, id_venta DESC LIMIT 1');
   await admin.goto(`${WEB}/proyectos`);
   await admin.getByRole('button', { name: 'Nuevo proyecto' }).click();
   await admin.waitForTimeout(1200);
@@ -408,14 +411,14 @@ await caso('UI-VENTAS', M, 'Formularios', 'Con más de 200 ventas, el selector d
     : defecto({
         codigo: 'D-UI-VENTAS',
         modulo: M,
-        titulo: 'El formulario de proyecto solo ofrece las primeras 200 ventas: las demás no se pueden asociar desde la UI',
-        descripcion: 'El selector "Venta o licitación" carga /ventas?pageSize=200 sin búsqueda; con más de 200 ventas, el resto no aparece.',
-        pasos: '1) Tener más de 200 ventas. 2) Nuevo proyecto. 3) Buscar en el selector la venta creada más recientemente.',
-        esperado: 'Selector con búsqueda (o todas las ventas activas)',
-        obtenido: `${opciones.length - 1} opciones de ${total}`,
-        severidad: 'MEDIO',
-        prioridad: 'Media',
-        impacto: 'Imposible asociar proyectos a ventas antiguas desde la interfaz.',
+        titulo: 'Con más de 200 ventas, las ventas nuevas no aparecen en el formulario de proyecto (y la creada con "+" se asocia sin mostrarse)',
+        descripcion: 'El selector "Venta o licitación" carga /ventas?pageSize=200 con el orden por defecto (fecha de creación ASCENDENTE): muestra las 200 más ANTIGUAS. Las ventas nuevas no se pueden elegir. Además, al crear una venta con el botón "+" del formulario, el selector sigue mostrando "Sin venta asociada" pero el proyecto se guarda asociado a esa venta (estado oculto). Verificado también con la sonda sonda-venta.mjs (captura SONDA-venta-selector.png).',
+        pasos: '1) Tener más de 200 ventas. 2) Nuevo proyecto. 3) Buscar en el selector la venta más reciente: no está. 4) Crear una venta con "+": el selector muestra "Sin venta asociada". 5) Crear proyecto: queda asociado a la venta.',
+        esperado: 'Selector con búsqueda en servidor que incluya las ventas recientes; lo que se muestra coincide con lo que se guarda',
+        obtenido: `${opciones.length - 1} opciones de ${total}; la más reciente no figura`,
+        severidad: 'ALTO',
+        prioridad: 'Alta',
+        impacto: 'Pasadas 200 ventas, el flujo principal (asociar un proyecto a una venta nueva) no se puede completar desde la UI y la pantalla muestra un estado distinto al que se guarda.',
         recomendacion: 'Reemplazar por un combobox con búsqueda en servidor.',
       });
   return { obtenido: `${opciones.length - 1} opciones de ${total}`, defectos: d ? [d] : [] };
@@ -463,7 +466,8 @@ await caso('UI-FORM', M, 'Formularios y mensajes', 'Campos obligatorios, formato
   const formato = await dlg(admin).getByText(/RUC inválido/).count();
   await dlg(admin).getByLabel('RUC').fill(sql1(`SELECT ruc FROM empresa WHERE id_empresa=:'p1'`, ctxF.e1));
   await dlg(admin).getByRole('button', { name: 'Crear empresa' }).click();
-  const toast = await admin.getByText(/Ya existe un registro/).first().isVisible({ timeout: 5000 }).catch(() => false);
+  // isVisible no espera: se aguarda la notificación (hasta 6 s)
+  const toast = await admin.getByText(/Ya existe un registro/).first().waitFor({ state: 'visible', timeout: 6000 }).then(() => true).catch(() => false);
   await foto(admin, 'UI-FORM-errores');
   await admin.keyboard.press('Escape');
   v(req >= 1 && formato === 1 && toast, `obligatorio ${req}; formato ${formato}; 409 visible ${toast}`);

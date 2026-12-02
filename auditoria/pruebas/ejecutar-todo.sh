@@ -12,4 +12,5 @@ pausa; node tecnica.mjs > $E/salida-tecnica.txt 2>&1; tail -1 $E/salida-tecnica.
 pausa; node rendimiento.mjs > $E/salida-rendimiento.txt 2>&1; tail -1 $E/salida-rendimiento.txt
 pausa; WEB_EXT="${WEB_EXT:-http://$(hostname -I | awk '{print $1}'):3000}" node adversarial.mjs > $E/salida-adversarial.txt 2>&1; tail -1 $E/salida-adversarial.txt
 pausa; node ui.mjs > $E/salida-ui.txt 2>&1; tail -1 $E/salida-ui.txt
+pausa; node sonda-venta.mjs > $E/salida-sonda-venta.txt 2>&1; cat $E/salida-sonda-venta.txt
 pausa; node extra.mjs > $E/salida-extra.txt 2>&1; tail -1 $E/salida-extra.txt

@@ -148,7 +148,7 @@ await casoSel('AD05', M, 'Doble envío', 'Doble envío simultáneo de altas (ít
   const pls = Number(sql1(`SELECT count(*) FROM planilla_costo WHERE id_proyecto=:'p1'`, proy)) - Number(n0);
   const codigos = sql1(`SELECT count(DISTINCT codigo_planilla) = count(*) FROM planilla_costo WHERE id_proyecto=:'p1'`, proy);
   v(items === '1' && comps === '1' && pls === 1, `ítems ${items}, componentes ${comps}, planillas ${pls} (códigos únicos ${codigos})`);
-  return { obtenido: `ítems duplicados: ${items}; componentes: ${comps}; planillas: ${pls}; códigos de serie únicos: ${codigos}`, evidencia: `respuestas ítems ${i1.status}/${i2.status}. Mismo defecto de raíz que D-AD04 (sin idempotencia). La UI deshabilita botones mientras guarda (ver UI-DOBLE).` };
+  return { obtenido: `ítems duplicados: ${items}; componentes: ${comps}; planillas: ${pls}; códigos de serie únicos: ${codigos}`, evidencia: `respuestas ítems ${i1.status}/${i2.status}. Mismo defecto de raíz que D-AD04 (sin idempotencia). La UI deshabilita botones mientras guarda (ver UI-DOBLE).`, defectos: items > 1 || comps > 1 || pls > 1 ? ['D-AD04'] : [] };
 });
 
 await casoSel('AD06', M, 'Eliminación/desactivación', 'Desactivar componentes y distribuidores usados históricamente', 'Históricos intactos; nuevas incorporaciones rechazadas (componente y precio de distribuidor inactivo); actualizar costos avisa', async (v) => {

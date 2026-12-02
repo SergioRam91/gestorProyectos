@@ -3,7 +3,7 @@ import { execFileSync, spawnSync } from 'child_process';
 import { createRequire } from 'module';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { API, caso, ENV, EVID, guardar, RAIZ, sql1, WEB } from './lib.mjs';
+import { API, caso, defecto, ENV, EVID, guardar, RAIZ, sql1, WEB } from './lib.mjs';
 
 const M = 'Requisitos transversales';
 const ctxF = JSON.parse(readFileSync(join(EVID, 'contexto-funcional.json'), 'utf8'));
@@ -16,7 +16,9 @@ await caso('X01', M, 'RF 11 módulos satélite', 'Módulos satélite: navegació
   const res = [];
   for (const m of ['relevamiento', 'propuesta', 'precios-referenciales', 'especificaciones', 'licitacion']) {
     await p.goto(`${WEB}/modulos/${m}`);
-    res.push(p.url().includes('/login') ? 'login' : 'abierta');
+    // La protección de rutas de la web es del lado del cliente: se espera la redirección
+    const login = await p.waitForURL(/\/login/, { timeout: 8000 }).then(() => true).catch(() => false);
+    res.push(login ? 'login' : 'abierta');
   }
   await b.close();
   const tablas = sql1(`SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name ~ '(relevamiento|propuesta|especificacion|licitacion_proceso|precio_referencial)'`);
@@ -54,8 +56,26 @@ await caso('X04', M, 'RF 14.16 pruebas', 'Suites automatizadas del proyecto (uni
   const t = r.stdout + r.stderr;
   const vit = t.match(/Tests\s+(\d+) passed/)?.[1];
   const jest = t.match(/Tests:\s+(.*)/)?.[1];
-  v(r.status === 0, `${vit} vitest; jest ${jest}`);
-  return { obtenido: `motor de cálculo: ${vit} pruebas; integración: ${jest}` };
+  const fallidas = [...t.matchAll(/● (.+)/g)].map((m) => m[1].trim());
+  v(r.status === 0, `${vit} vitest; jest ${jest}; fallidas: ${fallidas.join(' | ')}`);
+  // La prueba de trazabilidad consulta el precio "a la fecha 2026-12-01" fija; los precios del escenario se crean el día de la ejecución
+  const porFecha = fallidas.some((f) => f.includes('trazabilidad muestra el uso del FortiGate')) && new Date().toISOString().slice(0, 10) > '2026-12-01';
+  const d = r.status !== 0 && porFecha
+    ? defecto({
+        codigo: 'D-X04',
+        modulo: M,
+        titulo: 'Prueba de integración dependiente de la fecha del sistema (falla desde el 2026-12-02)',
+        descripcion: 'flujo-completo.spec.ts consulta /componentes/:id/trazabilidad?fecha=2026-12-01 (fecha fija) y espera precios de distribuidor; los precios del escenario se registran con la fecha de ejecución, por lo que desde el día siguiente la consulta no encuentra ninguno. Defecto de la prueba, no de la aplicación (la consulta precioEnFecha se comporta según su definición).',
+        pasos: '1) Ejecutar pnpm test en una fecha posterior al 2026-12-01.',
+        esperado: 'Suite estable en cualquier fecha',
+        obtenido: `jest ${jest}`,
+        severidad: 'BAJO',
+        prioridad: 'Media',
+        impacto: 'La integración continua queda en rojo y oculta regresiones reales.',
+        recomendacion: 'Usar la fecha de ejecución (o un reloj simulado) en la consulta de la prueba.',
+      })
+    : null;
+  return { obtenido: `motor de cálculo: ${vit} pruebas; integración: ${jest}${fallidas.length ? `; fallida: ${fallidas.join(' | ')}` : ''}`, defectos: d ? [d] : [] };
 });
 
 await caso('X05', M, 'RF 14.18 documentación de endpoints', 'Swagger documenta los endpoints', 'Todas las rutas presentes en el OpenAPI', async (v) => {
