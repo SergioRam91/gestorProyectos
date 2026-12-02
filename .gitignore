@@ -12,3 +12,6 @@ e2e/.auth/
 .turbo/
 *.tsbuildinfo
 *.zip
+auditoria/pruebas/.entorno
+auditoria/evidencias/*.tmp
+auditoria/evidencias/contexto-*.json

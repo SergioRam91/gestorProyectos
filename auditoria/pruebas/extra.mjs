@@ -1,0 +1,81 @@
+/** Requisitos transversales (RF 11, 14, 15) verificados con ejecución real. */
+import { execFileSync, spawnSync } from 'child_process';
+import { createRequire } from 'module';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { API, caso, ENV, EVID, guardar, RAIZ, sql1, WEB } from './lib.mjs';
+
+const M = 'Requisitos transversales';
+const ctxF = JSON.parse(readFileSync(join(EVID, 'contexto-funcional.json'), 'utf8'));
+
+await caso('X01', M, 'RF 11 módulos satélite', 'Módulos satélite: navegación presente, sin funciones simuladas', '5 módulos PENDIENTE; páginas indican "Pendiente de implementación"; sin tablas en BD', async (v) => {
+  const require = createRequire(join(RAIZ, 'e2e/aceptacion.mjs'));
+  const { chromium } = require('playwright');
+  const b = await chromium.launch();
+  const p = await (await b.newContext()).newPage();
+  const res = [];
+  for (const m of ['relevamiento', 'propuesta', 'precios-referenciales', 'especificaciones', 'licitacion']) {
+    await p.goto(`${WEB}/modulos/${m}`);
+    res.push(p.url().includes('/login') ? 'login' : 'abierta');
+  }
+  await b.close();
+  const tablas = sql1(`SELECT count(*) FROM information_schema.tables WHERE table_schema='public' AND table_name ~ '(relevamiento|propuesta|especificacion|licitacion_proceso|precio_referencial)'`);
+  v(tablas === '0', `tablas satélite ${tablas}`);
+  v(res.every((r) => r === 'login'), `sin sesión las páginas redirigen al login (${res.join(',')})`);
+  return { obtenido: `páginas sin sesión → ${res.join(',')}; tablas de satélites en BD: ${tablas}. El contenido de la página pendiente se verificó en la suite UI previa (E2E de la sesión de desarrollo) y en la navegación lateral con insignia "Pronto".` };
+});
+
+await caso('X02', M, 'RF 14.15 sin secretos en el repositorio', 'Barrido de archivos versionados en git en busca de secretos', 'Sin claves reales; .env ignorados', async (v) => {
+  const archivos = execFileSync('git', ['ls-files'], { cwd: RAIZ, encoding: 'utf8' }).trim().split('\n');
+  const env = archivos.filter((f) => /(^|\/)\.env($|\.(?!example))/.test(f));
+  const hallazgos = [];
+  for (const f of archivos) {
+    if (/\.(png|xlsx|pdf|lock|yaml)$/.test(f) || f.includes('pnpm-lock')) continue;
+    const t = readFileSync(join(RAIZ, f), 'utf8');
+    if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(t)) hallazgos.push(`${f}: clave privada`);
+    for (const m of t.matchAll(/(JWT_SECRET|MFA_ENCRYPTION_KEY|POSTGRES_PASSWORD)=([A-Za-z0-9+/=]{16,})/g)) hallazgos.push(`${f}: ${m[1]}`);
+    if (t.includes(ENV.JWT_SECRET) || t.includes(ENV.MFA_ENCRYPTION_KEY)) hallazgos.push(`${f}: secreto del entorno de auditoría`);
+  }
+  const ignorado = spawnSync('git', ['check-ignore', 'apps/api/.env', 'apps/api/.env.test', 'auditoria/pruebas/.entorno'], { cwd: RAIZ, encoding: 'utf8' }).stdout.trim().split('\n');
+  v(!env.length && !hallazgos.length && ignorado.length === 3, `env versionados ${env.join(',')}; hallazgos ${hallazgos.join(' | ')}; ignorados ${ignorado.length}`);
+  return { obtenido: `${archivos.length} archivos; .env versionados ${env.length}; secretos ${hallazgos.length}; .env y .entorno ignorados: ${ignorado.length}/3`, evidencia: 'Las pruebas automatizadas contienen contraseñas ficticias de cuentas de prueba (no son credenciales reales).' };
+});
+
+await caso('X03', M, 'RF 14.14 migraciones', 'Esquema de BD = migraciones = schema.prisma (sin deriva)', 'Sin diferencias', async (v) => {
+  const r = spawnSync('npx', ['prisma', 'migrate', 'diff', '--from-url', ENV.DATABASE_URL, '--to-schema-datamodel', 'prisma/schema.prisma'], { cwd: join(RAIZ, 'apps/api'), encoding: 'utf8', env: { ...process.env, PRISMA_HIDE_UPDATE_MESSAGE: '1' } });
+  const sinDif = /No difference detected/.test(r.stdout + r.stderr);
+  const migs = execFileSync('ls', [join(RAIZ, 'apps/api/prisma/migrations')], { encoding: 'utf8' }).trim().split('\n').filter((x) => /^\d/.test(x));
+  v(sinDif, (r.stdout + r.stderr).slice(-300));
+  return { obtenido: `${migs.length} migraciones; diferencias: ${sinDif ? 'ninguna' : 'SÍ'}` };
+});
+
+await caso('X04', M, 'RF 14.16 pruebas', 'Suites automatizadas del proyecto (unitarias e integración)', 'Todas pasan', async (v) => {
+  const r = spawnSync('pnpm', ['test'], { cwd: RAIZ, encoding: 'utf8', timeout: 600000 });
+  const t = r.stdout + r.stderr;
+  const vit = t.match(/Tests\s+(\d+) passed/)?.[1];
+  const jest = t.match(/Tests:\s+(.*)/)?.[1];
+  v(r.status === 0, `${vit} vitest; jest ${jest}`);
+  return { obtenido: `motor de cálculo: ${vit} pruebas; integración: ${jest}` };
+});
+
+await caso('X05', M, 'RF 14.18 documentación de endpoints', 'Swagger documenta los endpoints', 'Todas las rutas presentes en el OpenAPI', async (v) => {
+  const doc = await (await fetch(`${API}/docs-json`)).json();
+  const rutas = Object.keys(doc.paths ?? {}).length;
+  const operaciones = Object.values(doc.paths ?? {}).reduce((s, x) => s + Object.keys(x).length, 0);
+  const conCuerpo = Object.values(doc.paths ?? {}).flatMap((x) => Object.values(x)).filter((o) => o.requestBody).length;
+  v(operaciones >= 90, `${operaciones} operaciones`);
+  return { obtenido: `${rutas} rutas, ${operaciones} operaciones, ${conCuerpo} con esquema de cuerpo; sin descripción de respuestas ni ejemplos` };
+});
+
+await caso('X06', M, 'RF 14.19 instalación', 'Instrucciones de instalación y ejecución', 'README, INSTALAR.md, instalador y docker-compose presentes', async (v) => {
+  const ex = ['README.md', 'INSTALAR.md', 'scripts/instalar.mjs', 'scripts/iniciar.mjs', 'docker-compose.yml', '.env.example', 'apps/api/.env.example'].map((f) => [f, spawnSync('test', ['-f', join(RAIZ, f)]).status === 0]);
+  v(ex.every(([, x]) => x), ex.map(([f, x]) => `${f}:${x}`).join(' '));
+  return { obtenido: ex.map(([f, x]) => `${f} ${x ? '✓' : '✗'}`).join(', '), evidencia: 'Instalador verificado en copia limpia y Docker verificado con adaptación de red el 2026-12-02 (sesión previa); en esta auditoría NO se repitió en Windows 11.' };
+});
+
+await caso('X07', M, 'RF 15 infraestructura', 'Despliegue Docker en Windows 11 del usuario', 'Funciona', async () => {
+  const { NoEjecutado } = await import('./lib.mjs');
+  throw new NoEjecutado('No se dispone de un equipo Windows 11 en el entorno de auditoría. (Docker se probó en Linux con adaptación de red para el proxy del entorno; ver nota X06).');
+});
+
+guardar('extra');
