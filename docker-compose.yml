@@ -24,6 +24,8 @@ services:
       MFA_ENCRYPTION_KEY: ${MFA_ENCRYPTION_KEY:?defina MFA_ENCRYPTION_KEY}
       COOKIE_SECURE: ${COOKIE_SECURE:-true}
       CORS_ORIGIN: ${CORS_ORIGIN:-http://localhost:3000}
+      # DEF-007/OBS-05: la API acepta X-Forwarded-For solo del frontend (red interna de Docker)
+      TRUST_PROXY: ${TRUST_PROXY:-loopback, uniquelocal}
       SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-admin@erp.local}
       SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:?defina SEED_ADMIN_PASSWORD}
     depends_on: { db: { condition: service_healthy } }

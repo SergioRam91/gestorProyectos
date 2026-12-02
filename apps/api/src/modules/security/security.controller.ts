@@ -12,12 +12,16 @@ import {
 import { DocCuerpo, zod } from '../../common/zod';
 import { RequierePermiso, UsuarioActual, UsuarioSesion } from './permisos.decorator';
 import { RolesService } from './roles.service';
+import { PermisosService } from './permisos.service';
 import { UsuariosService } from './usuarios.service';
 
 @ApiTags('Usuarios')
 @Controller('usuarios')
 export class UsuariosController {
-  constructor(private readonly svc: UsuariosService) {}
+  constructor(
+    private readonly svc: UsuariosService,
+    private readonly permisos: PermisosService,
+  ) {}
 
   @Get()
   @RequierePermiso('seguridad.usuario.administrar')
@@ -28,8 +32,8 @@ export class UsuariosController {
   /** Lista mínima de usuarios activos para selectores (responsable, equipo de proyecto). */
   @Get('opciones')
   @RequierePermiso('core.proyecto.ver')
-  opciones() {
-    return this.svc.opciones();
+  async opciones(@UsuarioActual() u: UsuarioSesion) {
+    return this.svc.opciones(u.id, await this.permisos.idsProyectosVisibles(u.id));
   }
 
   @Get(':id')

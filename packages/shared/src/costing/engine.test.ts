@@ -35,14 +35,14 @@ describe('convertirAUsd', () => {
 });
 
 describe('costoServicioPorRecursos', () => {
-  it('suma cantidad × costo de cada recurso', () => {
+  it('suma cantidad × costo de cada recurso, redondeando cada recurso como una línea (DEF-020)', () => {
     expect(
       costoServicioPorRecursos([
         { cantidad: '8', costoUnitarioUsd: '25' }, // horas ingeniero
         { cantidad: '16', costoUnitarioUsd: '12.5' }, // horas técnico
         { cantidad: '1', costoUnitarioUsd: '40.333333' }, // viáticos
       ]),
-    ).toBe('440.333333');
+    ).toBe('440.333300'); // 200 + 200 + 40,3333 (cada recurso a 4 decimales, igual que en la planilla)
   });
 });
 

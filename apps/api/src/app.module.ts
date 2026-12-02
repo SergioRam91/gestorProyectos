@@ -1,5 +1,6 @@
 import { MiddlewareConsumer, Module, NestModule } from '@nestjs/common';
-import { APP_FILTER, APP_GUARD } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { IdempotenciaInterceptor } from './common/idempotencia.interceptor';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { contextoMiddleware } from './common/contexto';
 import { FiltroErrores } from './common/filtro-errores';
@@ -40,6 +41,7 @@ import { SaludController } from './salud.controller';
     { provide: APP_FILTER, useClass: FiltroErrores },
     { provide: APP_GUARD, useClass: ThrottlerGuard },
     { provide: APP_GUARD, useClass: SeguridadGuard },
+    { provide: APP_INTERCEPTOR, useClass: IdempotenciaInterceptor },
   ],
 })
 export class AppModule implements NestModule {

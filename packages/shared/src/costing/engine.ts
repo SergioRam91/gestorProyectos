@@ -101,9 +101,13 @@ export function costoLinea(cantidad: string, costoUnitarioUsd: string): string {
 }
 
 /** Costo unitario de un servicio a partir de sus recursos (ya convertidos a USD). */
+/**
+ * Costo unitario de un servicio por recursos. DEF-020: misma regla en el catálogo y en la planilla:
+ * cada recurso se redondea como una línea (cantidad × unitario a 4 decimales) y luego se suma.
+ */
 export function costoServicioPorRecursos(recursos: { cantidad: string; costoUnitarioUsd: string }[]): string {
   return fmt(
-    recursos.reduce((acc, r) => acc.add(dec(r.cantidad, 'cantidad').mul(dec(r.costoUnitarioUsd, 'costo'))), new D(0)),
+    recursos.reduce((acc, r) => acc.add(costoLinea(r.cantidad, r.costoUnitarioUsd)), new D(0)),
     ESCALA_UNITARIO,
   );
 }

@@ -463,24 +463,45 @@ describe('5. Permisos', () => {
     expect((await ines.get('/auth/me')).status).toBe(401);
   });
 
-  it('el refresh token rota y su reutilización revoca la sesión', async () => {
+  it('dos pestañas que renuevan a la vez no pierden la sesión (DEF-015)', async () => {
+    const r1 = await asesor.post('/auth/refresh');
+    const cookie = (r1.headers['set-cookie'] as unknown as string[]).find((c) => c.startsWith('erp_rt='))!.split(';')[0];
+    const pestana = () => cliente(app).agent.post('/api/auth/refresh').set('x-requested-with', 'erp-web').set('Cookie', cookie);
+    const [a, b] = await Promise.all([pestana(), pestana()]);
+    expect([a.status, b.status]).toEqual([200, 200]);
+    const s = await prisma.sesion.findFirstOrThrow({ where: { usuario: { email: 'andres@erp.local' } }, orderBy: { fechaCreacion: 'desc' } });
+    expect(s.revocadaEn).toBeNull();
+    // Solo una de las dos rotó: la otra recibió un token de acceso sin nuevo refresh
+    const rotaron = [a, b].filter((x) => ((x.headers['set-cookie'] as unknown as string[]) ?? []).some((c) => c.startsWith('erp_rt=') && !c.startsWith('erp_rt=;'))).length;
+    expect(rotaron).toBe(1);
+    // El navegador comparte las cookies entre pestañas: queda la del refresh que rotó
+    const ganador = [a, b].flatMap((x) => (x.headers['set-cookie'] as unknown as string[]) ?? []).filter((c) => c.startsWith('erp_rt='));
+    (asesor.agent as unknown as { jar: { setCookies: (c: string[], d: string, p: string) => void } }).jar.setCookies(ganador, '127.0.0.1', '/api/auth');
+  });
+
+  it('el refresh token rota y su reutilización fuera del período de gracia revoca la sesión', async () => {
     const r1 = await asesor.post('/auth/refresh');
     expect(r1.status).toBe(200);
     const viejo = (r1.headers['set-cookie'] as unknown as string[]).find((c) => c.startsWith('erp_rt='))!.split(';')[0];
     const r2 = await asesor.post('/auth/refresh');
     expect(r2.status).toBe(200);
-    // Reutilizar un refresh ya rotado = posible robo → se revoca la sesión
+    // Pasado el período de gracia (30 s), reutilizar un refresh ya rotado = posible robo → se revoca la sesión
+    await prisma.$executeRaw`UPDATE sesion SET rotado_en = now() - interval '1 minute' WHERE revocada_en IS NULL`;
     const reuso = await cliente(app).agent.post('/api/auth/refresh').set('x-requested-with', 'erp-web').set('Cookie', viejo);
     expect(reuso.status).toBe(401);
     expect((await asesor.get('/auth/me')).status).toBe(401);
   });
 
-  it('bloquea la cuenta tras 5 intentos fallidos y el admin puede desbloquearla', async () => {
+  it('bloquea la cuenta tras 5 intentos fallidos sin revelarlo y el admin puede desbloquearla', async () => {
     const c = cliente(app);
     for (let i = 0; i < 5; i++) await c.post('/auth/login', { email: 'andres@erp.local', password: 'mala' });
     const r = await c.post('/auth/login', { email: 'andres@erp.local', password: PASS_NUEVA });
     expect(r.status).toBe(401);
-    expect(r.body.codigo).toBe('CUENTA_BLOQUEADA');
+    // DEF-023: mismo código y mensaje que un correo inexistente (no permite enumerar cuentas)
+    const inexistente = await c.post('/auth/login', { email: 'nadie@erp.local', password: 'mala' });
+    expect(r.body).toEqual(inexistente.body);
+    const u = await prisma.usuario.findUniqueOrThrow({ where: { email: 'andres@erp.local' } });
+    expect(u.bloqueadoHasta!.getTime()).toBeGreaterThan(Date.now());
     await admin.post(`/usuarios/${ids.asesor}/desbloquear`).expect(201);
     expect((await c.post('/auth/login', { email: 'andres@erp.local', password: PASS_NUEVA })).status).toBe(200);
   });

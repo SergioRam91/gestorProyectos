@@ -11,6 +11,7 @@ import {
   type ResultadoCompleto,
   type TipoEscenario,
 } from '@erp/shared';
+import { contexto } from '../../common/contexto';
 import { Conflicto, NoEncontrado, ReglaNegocio } from '../../common/errores';
 import { PrismaService, Tx } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
@@ -352,7 +353,8 @@ export class AnalisisService {
     if (a.estado !== 'BORRADOR') {
       throw new Conflicto(`El análisis ${a.codigo_analisis} v${a.version} está ${a.estado.toLowerCase()}: no se modifica. Use el simulador o genere una nueva versión.`, 'ANALISIS_NO_EDITABLE');
     }
-    if (revision !== undefined && revision !== a.revision) {
+    const esperada = revision ?? contexto().revisionEsperada;
+    if (esperada !== undefined && esperada !== a.revision) {
       throw new Conflicto('El análisis fue modificado por otro usuario; recargue para ver la versión vigente', 'REVISION_DESACTUALIZADA');
     }
   }

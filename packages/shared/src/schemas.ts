@@ -139,7 +139,11 @@ export const empresaSchema = z.object({
   telefono: txtOpt(50),
   correo: emailOpt,
 });
-export const empresaEditarSchema = empresaSchema.partial().extend({ estado: z.enum(EstadoRegistro).optional() });
+export const empresaEditarSchema = empresaSchema.partial().extend({
+  estado: z.enum(EstadoRegistro).optional(),
+  /** DEF-018: confirma la desactivación de una empresa con proyectos activos */
+  confirmar: z.boolean().optional(),
+});
 export type EmpresaInput = z.infer<typeof empresaSchema>;
 
 // ---------- Ventas ----------

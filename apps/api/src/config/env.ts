@@ -13,6 +13,8 @@ const esquema = z.object({
     .default('false')
     .transform((v) => v === 'true'),
   CORS_ORIGIN: z.string().default('http://localhost:3000'),
+  /** Proxies cuyo X-Forwarded-For se acepta (sintaxis de Express "trust proxy"). Solo el frontend. */
+  TRUST_PROXY: z.string().default('loopback'),
 });
 
 export type Env = z.infer<typeof esquema>;

@@ -60,6 +60,16 @@ export class PermisosService {
     return this.tiene(await this.globales(idUsuario), 'core.proyecto.ver');
   }
 
+  /**
+   * DEF-002: proyectos cuyos datos puede ver el usuario. null = todos (visión global).
+   * Se usa para filtrar listados y agregados que mezclan información de varios proyectos.
+   */
+  async idsProyectosVisibles(idUsuario: number): Promise<number[] | null> {
+    if (await this.veTodosLosProyectos(idUsuario)) return null;
+    const filas = await this.prisma.proyectoUsuario.findMany({ where: { idUsuario }, select: { idProyecto: true }, distinct: ['idProyecto'] });
+    return filas.map((f) => f.idProyecto);
+  }
+
   /** Determina el proyecto dueño del recurso indicado en la ruta. */
   async proyectoDe(alcance: AlcanceProyecto, id: number): Promise<number> {
     const p = this.prisma;

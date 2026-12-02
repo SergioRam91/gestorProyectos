@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { convertirAUsd, costoLinea, type CondicionIva, type RubroCosto } from '@erp/shared';
-import { NoEncontrado, Prohibido, ReglaNegocio } from '../../common/errores';
+import { contexto } from '../../common/contexto';
+import { Conflicto, NoEncontrado, Prohibido, ReglaNegocio } from '../../common/errores';
 import { PrismaService, Tx } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { CalculoService } from './calculo.service';
@@ -43,7 +44,12 @@ export class DetalleService {
     const totalAntes = await this.prisma.planillaCosto.findUnique({ where: { id: idPlanilla }, select: { costoTotal: true } });
     return this.prisma.tx(async (tx) => {
       await this.calculo.bloquear(tx, idPlanilla);
-      const p = await tx.planillaCosto.findUniqueOrThrow({ where: { id: idPlanilla }, select: { tipoCambio: true, idProyecto: true } });
+      const p = await tx.planillaCosto.findUniqueOrThrow({ where: { id: idPlanilla }, select: { tipoCambio: true, idProyecto: true, revision: true } });
+      // DEF-012: si el cliente informa la revisión que editó (If-Match), otra edición intermedia se rechaza
+      const esperada = contexto().revisionEsperada;
+      if (esperada !== undefined && esperada !== p.revision) {
+        throw new Conflicto('La planilla fue modificada por otro usuario; se recargó la versión vigente', 'REVISION_DESACTUALIZADA');
+      }
       const ev = await fn(tx, { tipoCambio: p.tipoCambio.toString(), idProyecto: p.idProyecto });
       const r = await this.calculo.recalcular(tx, idPlanilla);
       await this.audit.registrar(tx, {
