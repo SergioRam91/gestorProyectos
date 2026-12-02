@@ -3,6 +3,7 @@ import {
   BarChart3,
   Boxes,
   Building2,
+  Calculator,
   ChevronsUpDown,
   ClipboardList,
   FileSpreadsheet,
@@ -62,6 +63,10 @@ const NAV: { grupo: string; items: Item[] }[] = [
       { href: '/trazabilidad', label: 'Trazabilidad de costos', icono: BarChart3, permiso: 'catalogo.historial.ver' },
       { href: '/catalogo/maestros', label: 'Maestros', icono: Tags, permiso: 'catalogo.componente.ver' },
     ],
+  },
+  {
+    grupo: 'Finanzas',
+    items: [{ href: '/finanzas', label: 'Análisis financiero', icono: Calculator, permiso: 'finanzas.analisis.ver' }],
   },
   {
     grupo: 'Módulos del proyecto',

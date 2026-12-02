@@ -1,5 +1,5 @@
 'use client';
-import { costoLinea, etiqueta, formatCantidad, formatMonto } from '@erp/shared';
+import { CondicionIva, RubroCosto, costoLinea, etiqueta, formatCantidad, formatMonto, formatPorcentaje } from '@erp/shared';
 import {
   ArrowDown,
   ArrowUp,
@@ -26,6 +26,58 @@ import type { ItemPlanilla, LineaPlanilla, Planilla } from '@/lib/tipos';
 import { cn } from '@/lib/utils';
 import { AgregarComponente } from './agregar-componente';
 import { useMutacionPlanilla } from './comun';
+
+/**
+ * Datos tributarios de la línea. El costo YA incluye IVA: aquí se indica cuánto IVA contiene y qué
+ * parte es crédito fiscal recuperable (vacío = no configurado: no se asume crédito).
+ */
+function DatosFiscales({ planilla, linea, editable }: { planilla: Planilla; linea: LineaPlanilla; editable: boolean }) {
+  const [abierto, setAbierto] = useState(false);
+  const [d, setD] = useState({ rubroCosto: linea.rubroCosto ?? 'BIEN', condicionIva: linea.condicionIva ?? 'GRAVADO', tasaIva: linea.tasaIva ?? '10', porcentajeCreditoFiscal: linea.porcentajeCreditoFiscal ?? '' });
+  useEffect(() => {
+    if (abierto) setD({ rubroCosto: linea.rubroCosto ?? 'BIEN', condicionIva: linea.condicionIva ?? 'GRAVADO', tasaIva: linea.tasaIva ?? '10', porcentajeCreditoFiscal: linea.porcentajeCreditoFiscal ?? '' });
+  }, [abierto, linea]);
+  const m = useMutacionPlanilla(planilla.id, (_: void, h) => patch<Planilla>(`/item-componentes/${linea.id}`, { ...d, porcentajeCreditoFiscal: d.porcentajeCreditoFiscal === '' ? null : d.porcentajeCreditoFiscal }, h), 'Datos tributarios actualizados');
+  if (linea.tasaIva === null) return <span className="text-[11px]">IVA: modelo anterior</span>;
+  const sinCredito = linea.porcentajeCreditoFiscal === null && linea.condicionIva === 'GRAVADO';
+  const etiquetaIva = linea.condicionIva === 'GRAVADO' ? `IVA ${formatPorcentaje(linea.tasaIva)} incl.` : etiqueta(linea.condicionIva);
+  const resumen = (
+    <Badge tone={sinCredito ? 'warning' : 'neutral'} className="py-0">
+      {etiqueta(linea.rubroCosto)} · {etiquetaIva} · crédito {sinCredito ? 'no configurado' : formatPorcentaje(linea.porcentajeCreditoFiscal ?? '0')}
+    </Badge>
+  );
+  if (!editable) return <Tip contenido={`IVA incluido ${formatMonto(linea.ivaIncluido)} · crédito ${formatMonto(linea.creditoFiscal)} · costo económico ${formatMonto(linea.costoEconomico)}`}>{resumen}</Tip>;
+  return (
+    <Popover open={abierto} onOpenChange={setAbierto}>
+      <PopoverTrigger asChild>
+        <button type="button" aria-label={`Datos tributarios de ${linea.codigoSnapshot}`}>{resumen}</button>
+      </PopoverTrigger>
+      <PopoverContent className="w-72 space-y-3 p-4">
+        <p className="text-xs text-muted-foreground">El costo de la línea ya incluye IVA: no se suma de nuevo.</p>
+        <Field label="Rubro">
+          <Select value={d.rubroCosto} onChange={(e) => setD({ ...d, rubroCosto: e.target.value })}>
+            {RubroCosto.map((r) => <option key={r} value={r}>{etiqueta(r)}</option>)}
+          </Select>
+        </Field>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="Condición IVA">
+            <Select value={d.condicionIva} onChange={(e) => setD({ ...d, condicionIva: e.target.value as typeof d.condicionIva })}>
+              {CondicionIva.map((c) => <option key={c} value={c}>{etiqueta(c)}</option>)}
+            </Select>
+          </Field>
+          <Field label="Tasa IVA %">
+            <Input className="num" value={d.tasaIva} disabled={d.condicionIva !== 'GRAVADO'} onChange={(e) => setD({ ...d, tasaIva: e.target.value })} />
+          </Field>
+        </div>
+        <Field label="% del IVA acreditable" hint="Vacío = no configurado (no se asume crédito fiscal)">
+          <Input className="num" value={d.porcentajeCreditoFiscal} placeholder="no configurado" onChange={(e) => setD({ ...d, porcentajeCreditoFiscal: e.target.value })} />
+        </Field>
+        <p className="text-xs text-muted-foreground">IVA incluido {formatMonto(linea.ivaIncluido)} · crédito {formatMonto(linea.creditoFiscal)} · costo económico {formatMonto(linea.costoEconomico)}</p>
+        <Button variant="primary" className="w-full" loading={m.isPending} onClick={() => m.mutate(undefined, { onSuccess: () => setAbierto(false) })}>Guardar</Button>
+      </PopoverContent>
+    </Popover>
+  );
+}
 
 /** Input que confirma al salir o con Enter; Escape descarta. */
 function CampoEnLinea({ valor, onGuardar, className, ariaLabel, onCambio, deshabilitado }: { valor: string; onGuardar: (v: string) => void; className?: string; ariaLabel: string; onCambio?: (v: string) => void; deshabilitado?: boolean }) {
@@ -55,7 +107,7 @@ function CostoOverride({ planilla, linea, puede }: { planilla: Planilla; linea: 
   const [abierto, setAbierto] = useState(false);
   const [costo, setCosto] = useState(linea.costoUnitarioOriginal);
   const [moneda, setMoneda] = useState(linea.monedaOriginal);
-  const m = useMutacionPlanilla(planilla.id, (b: object) => patch<Planilla>(`/item-componentes/${linea.id}`, b), 'Costo actualizado');
+  const m = useMutacionPlanilla(planilla.id, (b: object, h) => patch<Planilla>(`/item-componentes/${linea.id}`, b, h), 'Costo actualizado');
   const tieneRecursos = linea.recursos.length > 0;
   const contenido = (
     <span className="inline-flex flex-col items-end">
@@ -96,9 +148,9 @@ function FilaComponente({ planilla, linea, editable, puedeCosto }: { planilla: P
   const [cant, setCant] = useState(linea.cantidad);
   const [abierto, setAbierto] = useState(false);
   const [quitar, setQuitar] = useState(false);
-  const m = useMutacionPlanilla(planilla.id, (b: object) => patch<Planilla>(`/item-componentes/${linea.id}`, b));
-  const borrar = useMutacionPlanilla(planilla.id, () => del<Planilla>(`/item-componentes/${linea.id}`), 'Componente quitado');
-  const rec = useMutacionPlanilla(planilla.id, ({ id, cantidad }: { id: number; cantidad: string }) => patch<Planilla>(`/item-componente-recursos/${id}`, { cantidad }));
+  const m = useMutacionPlanilla(planilla.id, (b: object, h) => patch<Planilla>(`/item-componentes/${linea.id}`, b, h));
+  const borrar = useMutacionPlanilla(planilla.id, (_: void, h) => del<Planilla>(`/item-componentes/${linea.id}`, h), 'Componente quitado');
+  const rec = useMutacionPlanilla(planilla.id, ({ id, cantidad }: { id: number; cantidad: string }, h) => patch<Planilla>(`/item-componente-recursos/${id}`, { cantidad }, h));
   useEffect(() => setCant(linea.cantidad), [linea.cantidad]);
   let preliminar = linea.costoTotal;
   let esPreliminar = false;
@@ -132,6 +184,7 @@ function FilaComponente({ planilla, linea, editable, puedeCosto }: { planilla: P
               <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                 {[linea.marcaSnapshot, linea.modeloSnapshot].filter(Boolean).join(' ')}
                 {linea.tipoSnapshot === 'SERVICIO' && <Badge tone="info" className="py-0"><Wrench />{servicio ? `${linea.recursos.length} recursos` : 'Servicio'}</Badge>}
+                <DatosFiscales planilla={planilla} linea={linea} editable={editable} />
               </p>
             </div>
           </div>
@@ -217,13 +270,13 @@ function FilaComponente({ planilla, linea, editable, puedeCosto }: { planilla: P
 function FilaItem({ planilla, item, idx, total, editable, puedeCosto }: { planilla: Planilla; item: ItemPlanilla; idx: number; total: number; editable: boolean; puedeCosto: boolean }) {
   const [agregar, setAgregar] = useState(false);
   const [eliminar, setEliminar] = useState(false);
-  const editar = useMutacionPlanilla(planilla.id, (b: object) => patch<Planilla>(`/items/${item.id}`, b));
-  const borrar = useMutacionPlanilla(planilla.id, () => del<Planilla>(`/items/${item.id}`), 'Ítem eliminado');
-  const mover = useMutacionPlanilla(planilla.id, (dir: -1 | 1) => {
+  const editar = useMutacionPlanilla(planilla.id, (b: object, h) => patch<Planilla>(`/items/${item.id}`, b, h));
+  const borrar = useMutacionPlanilla(planilla.id, (_: void, h) => del<Planilla>(`/items/${item.id}`, h), 'Ítem eliminado');
+  const mover = useMutacionPlanilla(planilla.id, (dir: -1 | 1, h) => {
     const ids = planilla.items.map((i) => i.id);
     const j = idx + dir;
     [ids[idx], ids[j]] = [ids[j], ids[idx]];
-    return post<Planilla>(`/planillas/${planilla.id}/items/reordenar`, { orden: ids });
+    return post<Planilla>(`/planillas/${planilla.id}/items/reordenar`, { orden: ids }, h);
   });
   const excluido = item.estado === 'EXCLUIDO';
   return (
@@ -306,7 +359,7 @@ function FilaItem({ planilla, item, idx, total, editable, puedeCosto }: { planil
 
 export function EditorItems({ planilla, editable, puedeCosto }: { planilla: Planilla; editable: boolean; puedeCosto: boolean }) {
   const [desc, setDesc] = useState('');
-  const crear = useMutacionPlanilla(planilla.id, () => post<Planilla>(`/planillas/${planilla.id}/items`, { descripcion: desc }));
+  const crear = useMutacionPlanilla(planilla.id, (_: void, h) => post<Planilla>(`/planillas/${planilla.id}/items`, { descripcion: desc }, h));
   return (
     <div className="overflow-hidden rounded-xl border bg-card shadow-xs">
       <div className="overflow-x-auto scrollbar-thin">

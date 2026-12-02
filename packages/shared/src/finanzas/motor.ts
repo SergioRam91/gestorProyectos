@@ -74,6 +74,13 @@ function noNeg(valor: string | number | null | undefined, campo: string): Dec {
 const r4 = (d: Dec) => d.toDecimalPlaces(ESCALA_FIN, D.ROUND_HALF_UP);
 const s4 = (d: Dec) => r4(d).toFixed(ESCALA_FIN);
 const aplicarPct = (base: Dec, porcentaje: Dec) => r4(base.mul(porcentaje).div(CIEN));
+const NOMBRE_BASE: Record<string, string> = {
+  IVA_DEBITO: 'IVA débito',
+  PRECIO_VENTA_NETO: 'PV neto',
+  PRECIO_VENTA_BRUTO: 'PV bruto',
+  MONTO_MANUAL: 'Monto base',
+  RESULTADO_ANTES_IMPUESTOS: 'Resultado antes de impuestos',
+};
 
 /** Decimales de presentación / unidad mínima de cada moneda. */
 export const DECIMALES_MONEDA: Record<string, number> = { PYG: 0, USD: 2 };
@@ -492,13 +499,13 @@ function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): Resulta
   if (p.retencionIva.aplica) {
     const base = p.retencionIva.base === 'IVA_DEBITO' ? ivaD : p.retencionIva.base === 'PRECIO_VENTA_NETO' ? pvn : p.retencionIva.base === 'PRECIO_VENTA_BRUTO' ? pvb : noNeg(p.retencionIva.montoBase, 'Monto base de retención de IVA');
     RI = aplicarPct(base, v.ri);
-    paso('RETENCION', 'Retención de IVA', `${p.retencionIva.base} ${s4(base)} × ${v.ri} %`, RI);
+    paso('RETENCION', 'Retención de IVA', `${NOMBRE_BASE[p.retencionIva.base]} ${s4(base)} × ${v.ri} %`, RI);
   }
   let RD = new D(0);
   if (p.retencionDncp.aplica) {
     const base = p.retencionDncp.base === 'PRECIO_VENTA_NETO' ? pvn : p.retencionDncp.base === 'PRECIO_VENTA_BRUTO' ? pvb : noNeg(p.retencionDncp.montoBase, 'Monto base de retención DNCP');
     RD = aplicarPct(base, v.rd);
-    paso('RETENCION', 'Retención DNCP', `${p.retencionDncp.base} ${s4(base)} × ${v.rd} % (${p.retencionDncp.tratamiento === 'GASTO_DEFINITIVO' ? 'gasto definitivo' : 'recuperable: solo flujo'})`, RD);
+    paso('RETENCION', 'Retención DNCP', `${NOMBRE_BASE[p.retencionDncp.base]} ${s4(base)} × ${v.rd} % (${p.retencionDncp.tratamiento === 'GASTO_DEFINITIVO' ? 'gasto definitivo' : 'recuperable: solo flujo'})`, RD);
   }
   const dncpGasto = p.retencionDncp.tratamiento === 'GASTO_DEFINITIVO' ? RD : new D(0);
   const dncpRecuperable = RD.sub(dncpGasto);
@@ -512,7 +519,7 @@ function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): Resulta
     const base = p.renta.base === 'RESULTADO_ANTES_IMPUESTOS' ? RAI : p.renta.base === 'PRECIO_VENTA_NETO' ? pvn : num(p.renta.montoBase, 'Monto base del impuesto a la renta');
     BIR = r4(base.add(p.renta.ajusteFiscal ? num(p.renta.ajusteFiscal, 'Ajuste fiscal') : 0));
     IR = aplicarPct(D.max(BIR, 0), v.renta);
-    paso('IMPUESTO', 'Base imponible del impuesto a la renta', `${p.renta.base}${p.renta.ajusteFiscal && !new D(p.renta.ajusteFiscal).isZero() ? ` + ajuste ${p.renta.ajusteFiscal}` : ''}`, BIR);
+    paso('IMPUESTO', 'Base imponible del impuesto a la renta', `${NOMBRE_BASE[p.renta.base]}${p.renta.ajusteFiscal && !new D(p.renta.ajusteFiscal).isZero() ? ` + ajuste ${p.renta.ajusteFiscal}` : ''}`, BIR);
     paso('IMPUESTO', 'Impuesto a la renta', `max(0, base) × ${v.renta} %`, IR);
   }
   const UN = RAI.sub(IR).sub(impuestosAd);

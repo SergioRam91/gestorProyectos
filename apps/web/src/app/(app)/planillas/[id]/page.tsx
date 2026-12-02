@@ -29,7 +29,7 @@ import { Field, Input, Textarea } from '@/components/ui/input';
 import { Aviso, Codigo, Confirmar, Monto, PageHeader } from '@/components/ui/misc';
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Popover, PopoverContent, PopoverTrigger, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/overlay';
 import { useMutacionPlanilla } from '@/features/planilla/comun';
-import { CostosAdministrativos } from '@/features/planilla/costos-admin';
+import { CostosAdministrativosHistoricos } from '@/features/planilla/costos-admin';
 import { EditorItems } from '@/features/planilla/items';
 import { PanelTotales, ResumenFinal } from '@/features/planilla/resumen';
 import { descargar, get, patch, post } from '@/lib/api';
@@ -40,7 +40,7 @@ import { fecha, relativo } from '@/lib/utils';
 function TipoCambio({ p, editable }: { p: Planilla; editable: boolean }) {
   const [abierto, setAbierto] = useState(false);
   const [v, setV] = useState(p.tipoCambio);
-  const m = useMutacionPlanilla(p.id, () => patch<Planilla>(`/planillas/${p.id}`, { tipoCambio: v, revision: p.revision }), 'Tipo de cambio actualizado; costos en guaraníes reconvertidos');
+  const m = useMutacionPlanilla(p.id, (_: void, h) => patch<Planilla>(`/planillas/${p.id}`, { tipoCambio: v, revision: p.revision }, h), 'Tipo de cambio actualizado; costos en guaraníes reconvertidos');
   const texto = (
     <span className="inline-flex items-center gap-1">
       TC <span className="num font-medium text-foreground">{formatNumero(p.tipoCambio, 2)}</span> PYG/USD · {fecha(p.fechaTipoCambio)}
@@ -71,7 +71,13 @@ export default function EditorPlanilla({ params }: { params: Promise<{ id: strin
   const { data: p, isLoading } = useQuery({ queryKey: ['planilla', id], queryFn: () => get<Planilla>(`/planillas/${id}`) });
 
   const useAccion = (ruta: string, msg?: string, body?: () => object) =>
-    useMutacionPlanilla<void>(id, () => post<Planilla>(`/planillas/${id}/${ruta}`, body?.()), msg);
+    useMutacionPlanilla<void>(id, (_, h) => post<Planilla>(`/planillas/${id}/${ruta}`, body?.(), h), msg);
+  /** Avisos del servidor (costos administrativos no copiados, líneas no actualizadas): se muestran, nunca se ocultan. */
+  const avisar = (r: Planilla) => {
+    for (const a of r.avisos ?? []) toast.warning(a, { duration: 10000 });
+    const om = r.actualizacion?.lineasOmitidas ?? [];
+    if (om.length) toast.warning(`${om.length} línea(s) no se actualizaron: ${om.map((o) => `${o.codigo} (${o.motivo})`).join('; ')}`, { duration: 12000 });
+  };
   const enviar = useAccion('enviar-revision', 'Planilla enviada a revisión');
   const devolver = useAccion('devolver', 'Planilla devuelta a borrador');
   const aprobar = useAccion('aprobar', 'Planilla aprobada');
@@ -149,7 +155,7 @@ export default function EditorPlanilla({ params }: { params: Promise<{ id: strin
               <Button variant="primary" onClick={() => setConfirmarAprobar(true)}><Check /> Aprobar</Button>
             )}
             {['APROBADA', 'REEMPLAZADA', 'ANULADA'].includes(p.estado) && p.esUltimaVersion && tiene(permisos, 'costeo.planilla.crear') && (
-              <Button variant="primary" loading={versionM.isPending} onClick={() => versionM.mutate(undefined, { onSuccess: (n) => { toast.success(`Versión ${n.version} creada como borrador`); router.push(`/planillas/${n.id}`); } })}>
+              <Button variant="primary" loading={versionM.isPending} onClick={() => versionM.mutate(undefined, { onSuccess: (n) => { toast.success(`Versión ${n.version} creada como borrador`); avisar(n); router.push(`/planillas/${n.id}`); } })}>
                 <GitBranchPlus /> Nueva versión
               </Button>
             )}
@@ -157,9 +163,9 @@ export default function EditorPlanilla({ params }: { params: Promise<{ id: strin
               <MenuTrigger asChild><Button size="icon" aria-label="Más acciones"><MoreHorizontal /></Button></MenuTrigger>
               <MenuContent>
                 {tiene(permisos, 'costeo.planilla.crear') && (
-                  <MenuItem onSelect={() => duplicarM.mutate(undefined, { onSuccess: (n) => { toast.success(`Duplicada como ${n.codigoPlanilla}`); router.push(`/planillas/${n.id}`); } })}><Copy /> Duplicar como nueva planilla</MenuItem>
+                  <MenuItem onSelect={() => duplicarM.mutate(undefined, { onSuccess: (n) => { toast.success(`Duplicada como ${n.codigoPlanilla}`); avisar(n); router.push(`/planillas/${n.id}`); } })}><Copy /> Duplicar como nueva planilla</MenuItem>
                 )}
-                {editable && <MenuItem onSelect={() => refrescar.mutate()}><RefreshCcw /> Actualizar costos desde el catálogo</MenuItem>}
+                {editable && <MenuItem onSelect={() => refrescar.mutate(undefined, { onSuccess: avisar })}><RefreshCcw /> Actualizar costos desde el catálogo</MenuItem>}
                 {['BORRADOR', 'EN_REVISION', 'APROBADA'].includes(p.estado) && tiene(permisos, 'costeo.planilla.anular') && (
                   <>
                     <MenuSeparator />
@@ -188,11 +194,13 @@ export default function EditorPlanilla({ params }: { params: Promise<{ id: strin
         <Tabs defaultValue="items" className="min-w-0">
           <TabsList className="mb-4">
             <TabsTrigger value="items"><Layers /> Ítems y componentes <span className="num text-xs text-muted-foreground">{p.items.length}</span></TabsTrigger>
-            <TabsTrigger value="admin"><Wallet /> Costos administrativos <span className="num text-xs text-muted-foreground">{p.costosAdmin.length}</span></TabsTrigger>
+            {p.modeloCalculo === 'LEGACY_V1' && p.costosAdmin.length > 0 && (
+              <TabsTrigger value="admin"><Wallet /> Costos administrativos (histórico) <span className="num text-xs text-muted-foreground">{p.costosAdmin.length}</span></TabsTrigger>
+            )}
             <TabsTrigger value="resumen"><PieChart /> Resumen</TabsTrigger>
           </TabsList>
           <TabsContent value="items"><EditorItems planilla={p} editable={editable} puedeCosto={puedeCosto} /></TabsContent>
-          <TabsContent value="admin"><CostosAdministrativos planilla={p} editable={editable} /></TabsContent>
+          <TabsContent value="admin"><CostosAdministrativosHistoricos planilla={p} /></TabsContent>
           <TabsContent value="resumen"><ResumenFinal p={p} /></TabsContent>
         </Tabs>
         <aside className="xl:sticky xl:top-6 xl:self-start xl:pt-[52px]">

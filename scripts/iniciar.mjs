@@ -3,7 +3,7 @@
  *   node scripts/iniciar.mjs
  * Detener: Ctrl + C.
  */
-import { spawn } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { c, ES_WINDOWS, RAIZ } from './comun.mjs';
@@ -17,6 +17,20 @@ if (faltantes.length) {
   c.error(`Falta: ${faltantes.map(([, d]) => d).join(', ')}. Ejecute primero: node scripts/instalar.mjs`);
   process.exit(1);
 }
+
+// Aplica migraciones pendientes (p. ej. al actualizar a una versión nueva). Es idempotente y no destructivo.
+const migrar = spawnSync('corepack', ['pnpm', '--filter', '@erp/api', 'exec', 'prisma', 'migrate', 'deploy'], {
+  cwd: RAIZ,
+  shell: ES_WINDOWS,
+  encoding: 'utf8',
+  env: { ...process.env, PRISMA_HIDE_UPDATE_MESSAGE: '1' },
+});
+if (migrar.status !== 0) {
+  c.error('No se pudieron aplicar las migraciones de la base de datos:');
+  console.error(migrar.stdout, migrar.stderr);
+  process.exit(1);
+}
+if (/applied|aplicad/i.test(migrar.stdout ?? '')) c.ok('Base de datos actualizada (migraciones aplicadas)');
 
 const procesos = [];
 function lanzar(nombre, color, cmd, args, cwd) {
@@ -44,7 +58,8 @@ process.on('SIGINT', () => cerrar());
 process.on('SIGTERM', () => cerrar());
 
 lanzar('api', '36', 'node', ['dist/main.js'], 'apps/api');
-lanzar('web', '35', 'corepack', ['pnpm', 'exec', 'next', 'start', '-p', '3000'], 'apps/web');
+// El punto de entrada público fija la IP real del cliente (DEF-007); Next escucha solo en 127.0.0.1:3101
+lanzar('web', '35', 'node', ['servidor-seguro.mjs', 'corepack', 'pnpm', 'exec', 'next', 'start', '-p', '3101', '-H', '127.0.0.1'], 'apps/web');
 
 setTimeout(async () => {
   try {

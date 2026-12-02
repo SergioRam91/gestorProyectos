@@ -1,6 +1,6 @@
 'use client';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { componenteSchema } from '@erp/shared';
+import { CondicionIva, RubroCosto, componenteSchema, etiqueta } from '@erp/shared';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Boxes, Wrench } from 'lucide-react';
 import { useForm } from 'react-hook-form';
@@ -37,6 +37,10 @@ export function FormComponente({ abierto, onAbierto, componente, onGuardado }: {
       modelo: componente?.modelo ?? '',
       idPaisProcedencia: componente?.idPaisProcedencia ?? null,
       idDistribuidor: componente?.idDistribuidor ?? null,
+      rubroCosto: (componente?.rubroCosto as Datos['rubroCosto']) ?? undefined,
+      condicionIva: componente?.condicionIva ?? 'GRAVADO',
+      tasaIva: componente?.tasaIva ?? '10',
+      porcentajeCreditoFiscal: componente?.porcentajeCreditoFiscal ?? null,
     },
   });
   const tipo = f.watch('tipoComponente');
@@ -124,6 +128,29 @@ export function FormComponente({ abierto, onAbierto, componente, onGuardado }: {
               </Field>
             </div>
           )}
+          <fieldset className="space-y-3 rounded-lg border p-3">
+            <legend className="px-1 text-xs font-medium text-foreground/80">Datos tributarios</legend>
+            <p className="text-xs text-muted-foreground">El costo se registra CON IVA incluido. Estos datos permiten desglosarlo; no se vuelve a sumar IVA.</p>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Rubro de costo" hint="Agrupa en componentes, servicios u otros costos de ejecución">
+                <Select {...f.register('rubroCosto', { setValueAs: (v: string) => v || undefined })}>
+                  <option value="">Según el tipo</option>
+                  {RubroCosto.map((r) => <option key={r} value={r}>{etiqueta(r)}</option>)}
+                </Select>
+              </Field>
+              <Field label="Condición de IVA">
+                <Select {...f.register('condicionIva')}>
+                  {CondicionIva.map((c) => <option key={c} value={c}>{etiqueta(c)}</option>)}
+                </Select>
+              </Field>
+              <Field label="Tasa de IVA incluida (%)" error={err.tasaIva?.message}>
+                <Input inputMode="decimal" className="num text-right" {...f.register('tasaIva')} />
+              </Field>
+              <Field label="IVA acreditable (%)" error={err.porcentajeCreditoFiscal?.message} hint="Vacío = no configurado: no se asume crédito fiscal">
+                <Input inputMode="decimal" className="num text-right" placeholder="no configurado" {...f.register('porcentajeCreditoFiscal', { setValueAs: (v: string) => (v === '' || v === null ? null : v) })} />
+              </Field>
+            </div>
+          </fieldset>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Marca">
               <Select {...f.register('idMarca', num)}>

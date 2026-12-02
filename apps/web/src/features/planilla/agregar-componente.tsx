@@ -20,7 +20,7 @@ export function AgregarComponente({ planilla, item, onCerrar }: { planilla: Plan
   const [ro, setRo] = useState(false);
   const [nro, setNro] = useState('');
   const { data: c } = useQuery({ queryKey: ['componente', elegido], queryFn: () => get<Componente>(`/componentes/${elegido}`), enabled: !!elegido });
-  const m = useMutacionPlanilla(planilla.id, () =>
+  const m = useMutacionPlanilla(planilla.id, (_: void, h) =>
     post<Planilla>(`/items/${item.id}/componentes`, {
       idComponente: elegido,
       idDistribuidor: typeof distSel === 'number' ? distSel : null,
@@ -28,7 +28,7 @@ export function AgregarComponente({ planilla, item, onCerrar }: { planilla: Plan
       cantidad,
       registroOportunidad: ro,
       numeroRegistro: ro ? nro : null,
-    }),
+    }, h),
     'Componente agregado',
   );
   const precios = c?.precios?.filter((p) => p.estado === 'ACTIVO') ?? [];

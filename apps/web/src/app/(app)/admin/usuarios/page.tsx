@@ -99,7 +99,10 @@ export default function Usuarios() {
   const t = useEstadoTabla();
   const [nuevo, setNuevo] = useState(false);
   const [roles, setRoles] = useState<Usuario | null>(null);
-  const [conf, setConf] = useState<{ u: Usuario; accion: string; titulo: string; desc: string } | null>(null);
+  const [conf, setConf] = useState<{ u: Usuario; accion: string; titulo: string; desc: string; body?: object } | null>(null);
+  // DEF-024: desactivar un usuario se confirma
+  const setBaja = (u: Usuario) =>
+    setConf({ u, accion: 'estado', body: { estado: 'INACTIVO' }, titulo: `Desactivar a ${u.nombre} ${u.apellido}`, desc: 'No podrá ingresar al sistema y se cerrarán sus sesiones. Puede reactivarse después.' });
   const [pass, setPass] = useState<Usuario | null>(null);
   const [tmp, setTmp] = useState('');
   const { data, isFetching } = useQuery({ queryKey: ['usuarios', t.consulta], queryFn: () => get<Pagina<Usuario>>(`/usuarios${qs(t.consulta)}`), placeholderData: (p) => p });
@@ -144,7 +147,7 @@ export default function Usuarios() {
             <MenuItem onSelect={() => accion.mutate({ u, accion: 'desbloquear' })}><LockOpen /> Desbloquear</MenuItem>
             <MenuItem onSelect={() => setConf({ u, accion: 'revocar-sesiones', titulo: 'Cerrar todas las sesiones', desc: 'El usuario deberá volver a ingresar en todos sus dispositivos.' })}><LogOut /> Cerrar sesiones</MenuItem>
             <MenuSeparator />
-            <MenuItem peligro={u.estado !== 'INACTIVO'} onSelect={() => accion.mutate({ u, accion: 'estado', body: { estado: u.estado === 'INACTIVO' ? 'ACTIVO' : 'INACTIVO' } })}><Power /> {u.estado === 'INACTIVO' ? 'Reactivar' : 'Desactivar'}</MenuItem>
+            <MenuItem peligro={u.estado !== 'INACTIVO'} onSelect={() => (u.estado === 'INACTIVO' ? accion.mutate({ u, accion: 'estado', body: { estado: 'ACTIVO' } }) : setBaja(u))}><Power /> {u.estado === 'INACTIVO' ? 'Reactivar' : 'Desactivar'}</MenuItem>
           </MenuContent>
         </Menu>
       ),
@@ -157,7 +160,7 @@ export default function Usuarios() {
       <DataTable columnas={columnas} datos={data?.datos} total={data?.total} cargando={isFetching} estado={t.estado} onEstado={t.set} buscar="Buscar por nombre o correo…" />
       <NuevoUsuario abierto={nuevo} onAbierto={setNuevo} roles={listaRoles} />
       {roles && <RolesUsuario u={roles} roles={listaRoles} onCerrar={() => setRoles(null)} />}
-      <Confirmar abierto={!!conf} onAbierto={(o) => !o && setConf(null)} peligro titulo={conf?.titulo ?? ''} descripcion={conf?.desc} cargando={accion.isPending} onConfirmar={() => conf && accion.mutate({ u: conf.u, accion: conf.accion })} />
+      <Confirmar abierto={!!conf} onAbierto={(o) => !o && setConf(null)} peligro titulo={conf?.titulo ?? ''} descripcion={conf?.desc} cargando={accion.isPending} onConfirmar={() => conf && accion.mutate({ u: conf.u, accion: conf.accion, body: conf.body })} />
       <Confirmar abierto={!!pass} onAbierto={(o) => !o && setPass(null)} titulo={`Restablecer contraseña de ${pass?.nombre ?? ''}`} textoConfirmar="Restablecer" cargando={accion.isPending} onConfirmar={() => pass && accion.mutate({ u: pass, accion: 'restablecer-password', body: { passwordTemporal: tmp } })}>
         <Field label="Nueva contraseña temporal" hint="El usuario deberá cambiarla al ingresar. Se cerrarán sus sesiones.">
           <Input value={tmp} onChange={(e) => setTmp(e.target.value)} className="font-mono" autoComplete="off" />
