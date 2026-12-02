@@ -1,0 +1,9 @@
+✓ X01 Módulos satélite: navegación presente, sin funciones simuladas
+✓ X02 Barrido de archivos versionados en git en busca de secretos
+✓ X03 Esquema de BD = migraciones = schema.prisma (sin deriva)
+✗ X04 Suites automatizadas del proyecto (unitarias e integración) → RECHAZADO: motor de cálculo: 11 pruebas; integración: 1 failed, 54 passed, 55 total; fallida: 6. Trazabilidad, dashboard y auditoría › el motor de trazabilidad muestra el uso del FortiGate en planillas, distribuidor y acompañantes 
+✓ X05 Swagger documenta los endpoints
+✓ X06 Instrucciones de instalación y ejecución
+– X07 Despliegue Docker en Windows 11 del usuario → NO EJECUTADO: No se dispone de un equipo Windows 11 en el entorno de auditoría. (Docker se probó en Linux con adaptación de red para el proxy del entorno; ver nota X06).
+
+extra: 7 casos · 5 aprobados · 1 rechazados · 1 no ejecutados · 0 bloqueados · 0 errores de arnés · 1 defectos

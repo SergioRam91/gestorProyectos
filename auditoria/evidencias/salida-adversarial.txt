@@ -1,0 +1,28 @@
+✗ AD01 Dos usuarios modifican simultáneamente la misma línea de una planilla → RECHAZADO: 200/200; final 5.0000; cabecera con revisión vieja 409 | FALLA: ambas respuestas 200/200; valor final 5.0000; ninguna detectó el conflicto
+✓ AD02 Actualización de precio del catálogo mientras se incorpora el componente a plani
+✓ AD03 Revocar rol, quitar permiso a un rol y desactivar usuario durante una sesión
+✗ AD04 Conexión interrumpida durante el guardado y reintento del usuario → RECHAZADO: filas tras corte 1; tras reintento 2 | FALLA: cliente: AbortError; filas tras corte 1; tras reintento 2
+✗ AD05 Doble envío simultáneo de altas (ítem, componente, planilla) → RECHAZADO: ítems duplicados: 2; componentes: 2; planillas: 2; códigos de serie únicos: t | FALLA: ítems 2, componentes 2, planillas 2 (códigos únicos t)
+✗ AD06 Desactivar componentes y distribuidores usados históricamente → RECHAZADO: histórico intacto true; distribuidor inactivo → 201; actualizar costos con inactivo → 201 | FALLA: precio de distribuidor INACTIVO usado en nueva planilla → 201; "actualizar costos" con componente inactivo → 201 sin avis
+✓ AD07 5 solicitudes simultáneas de nueva versión y aprobación/anulación cruzadas
+ERROR:  La planilla está en estado APROBADA y su detalle no puede modificarse
+CONTEXT:  PL/pgSQL function fn_planilla_editable(integer) line 6 at RAISE
+SQL statement "SELECT fn_planilla_editable(v_planilla)"
+PL/pgSQL function fn_detalle_planilla_editable() line 18 at PERFORM
+ERROR:  La planilla PC-003 v1 está en estado APROBADA y no puede modificarse; genere una nueva versión
+CONTEXT:  PL/pgSQL function fn_planilla_validar() line 29 at RAISE
+ERROR:  Los registros de planilla_costo no se eliminan físicamente; use desactivación o anulación
+CONTEXT:  PL/pgSQL function fn_sin_borrado_fisico() line 3 at RAISE
+✓ AD08 Cambiar porcentajes administrativos y costos de una planilla aprobada (API y SQL
+✗ AD08b Cambiar el monto referencial de la venta usada como base de una póliza → RECHAZADO: aprobada 2000.0000; borrador 2000; nueva versión 500; reintento 500; planillas 2 | FALLA: borrador muestra gestiones 2000 calculadas con el monto anterior (debería 4000 o advertir); nueva versión tras cambiar la venta → 
+✓ AD09 Barrido secuencial de IDs de planillas, ítems y exportaciones con un usuario de 
+✗ AD10 Archivos de importación corruptos o maliciosos → RECHAZADO: xlsx corrupto: 500; archivo vacío: 422; solo cabecera: 201; extensión no permitida: 422; sin columnas obligatorias: 422; 5001 filas: 422; punto y coma con comas en descripción: 422; tipo cambia de BIEN a SERVICIO: 422; i
+✓ AD11 Reintentar altas rechazadas, aprobaciones sin permiso e importaciones fallidas
+✗ AD12 Dos pestañas renuevan la sesión al mismo tiempo (refresh token rotativo) → RECHAZADO: simultánea 200/200; siguiente 401/401; me 401/401; sesión REUTILIZACION_REFRESH | FALLA: renovación simultánea 200/200; siguiente renovación 401/401; me 401/401; sesión: REUTILIZACION_REFRESH
+✗ AD13 Evadir el límite por IP falsificando X-Forwarded-For a través del frontend (Next → RECHAZADO: cliente externo http://192.0.2.2:3000: control 401,401,401,401,401,401,401,401,401,401,429,429 (IP 127.0.0.1); falsificado 401,401,401,401,401,401,401,401,401,401,401,401,401,401 (IP registrada 203.0.113.14) | FALLA: con
+✗ AD14 Creación simultánea de 15 proyectos y de 5 componentes con el mismo código → RECHAZADO: proyectos: 409,201,201,201,409,409,409,201,409,409,409,409,201,409,201; componentes mismo código: 409,201,409,409,409 | FALLA: proyectos 409,201,201,201,409,409,409,201,409,409,409,409,201,409,201
+✗ AD15 Restaurar el costo de catálogo de una línea con distribuidor no preferido y cost → RECHAZADO: distribuidor 1, costo 400.000000 | FALLA: tras restaurar: distribuidor 1 costo 400.000000 (esperado 2 / 450)
+✗ AD16 Usar un precio de distribuidor con validez vencida → RECHAZADO: HTTP 201 | FALLA: cotización vencida el 2025-03-31 aplicada (201)
+✗ AD17 Duplicar una planilla con póliza sobre monto referencial a un proyecto sin venta → RECHAZADO: HTTP 422 {"statusCode":422,"codigo":"SIN_MONTO_REFERENCIAL","message":"El proyecto no tiene una venta con monto referencial; no se puede usar esa base"} | FALLA: HTTP 422 {"statusCode":422,"codigo":"SIN_MONTO_REFERENCIAL
+
+adversarial: 18 casos · 6 aprobados · 12 rechazados · 0 no ejecutados · 0 bloqueados · 0 errores de arnés · 15 defectos

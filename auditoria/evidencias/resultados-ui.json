@@ -1,0 +1,419 @@
+{
+  "fecha": "2026-12-02T15:45:13.996Z",
+  "casos": [
+    {
+      "id": "E2E-1",
+      "modulo": "Interfaz y E2E",
+      "requisito": "RF 16 flujo 1",
+      "descripcion": "Flujo 1: empresa → proyecto → venta privada → asignar asesor y preventa → cerrar sesión → reingresar → persistencia",
+      "esperado": "Todo visible tras reingresar y presente en PostgreSQL",
+      "obtenido": "proyecto 1044; ventas en BD 14; BD Flujo Uno SA | Venta privada flujo uno | 2 | FALLA: venta creada desde el formulario quedó seleccionada (Sin venta asociada)",
+      "estado": "RECHAZADO",
+      "evidencia": "auditoria/evidencias/ui/E2E-1-equipo.png · reclasificado: causa confirmada con sonda-venta.mjs (no es el límite de 200: había 14 ventas)",
+      "defectos": [
+        "D-UI-VENTA-NUEVA"
+      ],
+      "ms": 9654,
+      "verificaciones": [
+        {
+          "ok": false,
+          "msg": "venta creada desde el formulario quedó seleccionada (Sin venta asociada)"
+        },
+        {
+          "ok": true,
+          "msg": "logout→401; venta visible true; miembros 2; BD Flujo Uno SA|Venta privada flujo uno|2"
+        }
+      ]
+    },
+    {
+      "id": "E2E-2",
+      "modulo": "Interfaz y E2E",
+      "requisito": "RF 16 flujo 2",
+      "descripcion": "Flujo 2: proyecto de licitación DNCP con datos del proceso y usuarios",
+      "esperado": "Ficha muestra entidad, proceso, monto y cierre; BD coincide",
+      "obtenido": "BD DNCP | ID 777777 | 900000000.0000 | PYG | 2027-02-10",
+      "estado": "APROBADO",
+      "evidencia": "auditoria/evidencias/ui/E2E-2-ficha-licitacion.png",
+      "defectos": [],
+      "ms": 2330,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "datos visibles en la ficha"
+        },
+        {
+          "ok": true,
+          "msg": "BD DNCP|ID 777777|900000000.0000|PYG|2027-02-10"
+        }
+      ]
+    },
+    {
+      "id": "E2E-3",
+      "modulo": "Interfaz y E2E",
+      "requisito": "RF 16 flujo 3",
+      "descripcion": "Flujo 3: costeo completo por la UI (catálogo, planilla, bienes, servicio con recursos, RO, administrativos, total, persistencia, Excel y PDF)",
+      "esperado": "Total de la UI = API = BD; exportaciones válidas",
+      "obtenido": "UI 6298.95 / API 6298.9545 / BD 6298.9545; RO PARCIAL; descargas PK\u0003\u0004, %PDF",
+      "estado": "APROBADO",
+      "evidencia": "auditoria/evidencias/ui/E2E-3-planilla.png",
+      "defectos": [],
+      "ms": 6716,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "UI 6298.95 / API 6298.9545 / BD 6298.9545"
+        },
+        {
+          "ok": true,
+          "msg": "RO PARCIAL; ítems 3; admin 4"
+        },
+        {
+          "ok": true,
+          "msg": "descargas PK\u0003\u0004,%PDF"
+        }
+      ]
+    },
+    {
+      "id": "E2E-4",
+      "modulo": "Interfaz y E2E",
+      "requisito": "RF 16 flujo 4",
+      "descripcion": "Flujo 4: preventa edita lo permitido y no aprueba; gerente aprueba; administrador ve todo",
+      "esperado": "Acciones visibles según permisos y rechazadas en backend",
+      "obtenido": "preventa agrega ítem y envía; no aprueba (API 403); gerente aprueba → APROBADA; admin accede a usuarios/auditoría",
+      "estado": "APROBADO",
+      "evidencia": "auditoria/evidencias/ui/E2E-4-preventa.png",
+      "defectos": [],
+      "ms": 3390,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "preventa: ítem 1; botón aprobar 0; API 403; menú admin 0"
+        },
+        {
+          "ok": true,
+          "msg": "gerente aprobó → APROBADA; admin ve usuarios 1"
+        }
+      ]
+    },
+    {
+      "id": "E2E-5",
+      "modulo": "Interfaz y E2E",
+      "requisito": "RF 16 flujo 5",
+      "descripcion": "Flujo 5: aprobada → nueva versión → modificar componente → nuevo costo → consultar v1 intacta",
+      "esperado": "v2 con nuevo total; v1 idéntica",
+      "obtenido": "v1 6298.9545 intacta; v2 9196.8662",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 1324,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "v1 6298.9545|2.0000,2.0000,3.0000,1.0000 → 6298.9545|2.0000,2.0000,3.0000,1.0000; v2 9196.8662 (UI 9196.87); v1 en UI 6298.95"
+        }
+      ]
+    },
+    {
+      "id": "UI-CALC",
+      "modulo": "Interfaz y E2E",
+      "requisito": "Etapa 4: comparación de 4 fuentes",
+      "descripcion": "Caso controlado ₲: frontend = backend = PostgreSQL = cálculo independiente",
+      "esperado": "TC 1: 16.095.000 en los cuatro; TC 7.350: equivalente ₲ 16.095.000",
+      "obtenido": "TC 1 → UI 16095000 | API 16095000 | BD 16095000.0000 | independiente 16095000. TC 7350 → UI US$ 2189.8 y ₲ 16095000 | BD 2189.7959 / 16095000",
+      "estado": "APROBADO",
+      "evidencia": "ui/UI-CALC-tc1.png, ui/UI-CALC-tc7350.png. Observación: con TC 1 la UI rotula \"US$\" importes que son guaraníes (la moneda de cálculo es USD por diseño).",
+      "defectos": [],
+      "ms": 509,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "UI 16095000 / API 16095000 / BD 16095000.0000 / independiente 16095000"
+        },
+        {
+          "ok": true,
+          "msg": "TC 7350: UI US$ 2189.8 / ₲ 16095000; BD 2189.7959 / 16095000"
+        }
+      ]
+    },
+    {
+      "id": "UI-I17",
+      "modulo": "Interfaz y E2E",
+      "requisito": "RF 9 consistencia frontend/backend",
+      "descripcion": "Vista previa \"Costo total resultante\" del diálogo vs total guardado por el backend (costos encadenados)",
+      "esperado": "La vista previa coincide con el total final",
+      "obtenido": "vista previa 3502.01; guardado 3600.9600 | FALLA: vista previa 3502.01 vs total guardado 3600.9600",
+      "estado": "RECHAZADO",
+      "evidencia": "",
+      "defectos": [
+        "D-UI-I17"
+      ],
+      "ms": 1176,
+      "verificaciones": [
+        {
+          "ok": false,
+          "msg": "vista previa 3502.01 vs total guardado 3600.9600"
+        }
+      ]
+    },
+    {
+      "id": "UI-XSS",
+      "modulo": "Interfaz y E2E",
+      "requisito": "Seguridad XSS",
+      "descripcion": "Contenido HTML/JS almacenado se muestra escapado",
+      "esperado": "Sin ejecución de script ni elemento <img> inyectado",
+      "obtenido": "alerta ejecutada: false; elementos inyectados: 0",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 1204,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "alerta false; img inyectadas 0"
+        }
+      ]
+    },
+    {
+      "id": "UI-TZ",
+      "modulo": "Interfaz y E2E",
+      "requisito": "Datos coinciden entre pantallas",
+      "descripcion": "Fechas mostradas a un usuario en Paraguay (America/Asuncion)",
+      "esperado": "Misma fecha que la cargada",
+      "obtenido": "mostrado \"09 feb. 2027\" | FALLA: fecha de cierre cargada 2027-02-10; mostrada \"09 feb. 2027\"",
+      "estado": "RECHAZADO",
+      "evidencia": "",
+      "defectos": [
+        "D-UI-TZ"
+      ],
+      "ms": 441,
+      "verificaciones": [
+        {
+          "ok": false,
+          "msg": "fecha de cierre cargada 2027-02-10; mostrada \"09 feb. 2027\""
+        }
+      ]
+    },
+    {
+      "id": "UI-VENTAS",
+      "modulo": "Interfaz y E2E",
+      "requisito": "Formularios",
+      "descripcion": "Con más de 200 ventas, el selector del formulario de proyecto ofrece todas",
+      "esperado": "La venta más reciente está disponible",
+      "obtenido": "200 opciones de 210 | FALLA: 200 opciones de 210 ventas; \"LPN 77/2026 Flujo dos\" disponible: false",
+      "estado": "RECHAZADO",
+      "evidencia": "",
+      "defectos": [
+        "D-UI-VENTAS"
+      ],
+      "ms": 1707,
+      "verificaciones": [
+        {
+          "ok": false,
+          "msg": "200 opciones de 210 ventas; \"LPN 77/2026 Flujo dos\" disponible: false"
+        }
+      ]
+    },
+    {
+      "id": "UI-DOBLE",
+      "modulo": "Interfaz y E2E",
+      "requisito": "Prevención de acciones accidentales",
+      "descripcion": "Doble Enter rápido en \"Nuevo ítem\"",
+      "esperado": "Un solo ítem creado",
+      "obtenido": "1 ítem(s)",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 1769,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "ítems creados 1"
+        }
+      ]
+    },
+    {
+      "id": "UI-FORM",
+      "modulo": "Interfaz y E2E",
+      "requisito": "Formularios y mensajes",
+      "descripcion": "Campos obligatorios, formato inválido y errores del backend visibles",
+      "esperado": "Mensajes por campo; error 409 mostrado como notificación",
+      "obtenido": "obligatorios 1; formato RUC 1; duplicado mostrado true",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 1115,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "obligatorio 1; formato 1; 409 visible true"
+        }
+      ]
+    },
+    {
+      "id": "UI-CONFIRM",
+      "modulo": "Interfaz y E2E",
+      "requisito": "Prevención de acciones accidentales",
+      "descripcion": "Acciones destructivas piden confirmación (desactivar empresa/componente/usuario, eliminar ítem, anular)",
+      "esperado": "Confirmación en todas",
+      "obtenido": "empresa sin confirmación (INACTIVO); eliminar ítem con confirmación | FALLA: empresa: confirmación 0 (quedó INACTIVO); ítem: confirmación 1",
+      "estado": "RECHAZADO",
+      "evidencia": "",
+      "defectos": [
+        "D-UI-CONFIRM"
+      ],
+      "ms": 1497,
+      "verificaciones": [
+        {
+          "ok": false,
+          "msg": "empresa: confirmación 0 (quedó INACTIVO); ítem: confirmación 1"
+        }
+      ]
+    },
+    {
+      "id": "UI-RESP",
+      "modulo": "Interfaz y E2E",
+      "requisito": "Diseño responsive",
+      "descripcion": "Vista móvil (iPhone 13) del dashboard, proyectos y editor sin desplazamiento horizontal de página",
+      "esperado": "scrollWidth ≤ ancho de pantalla",
+      "obtenido": "/dashboard:485/485; /proyectos:390/390; /planillas/1031:782/782; /catalogo/componentes:390/390",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 3051,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "/dashboard:485/485 /proyectos:390/390 /planillas/1031:782/782 /catalogo/componentes:390/390"
+        }
+      ]
+    },
+    {
+      "id": "UI-VACIO",
+      "modulo": "Interfaz y E2E",
+      "requisito": "Estados vacíos y carga",
+      "descripcion": "Usuario sin proyectos ve estados vacíos claros (no errores)",
+      "esperado": "Mensaje \"No hay proyectos\"; sin errores JS",
+      "obtenido": "dashboard: \"Buenas tardes, Sin  Estado comercial y de costeo de los proyectos que usted pued\"; proyectos: \"Proyectos  Núcleo del sistema: cada proyecto pertenece a una empresa y puede estar asociado a una venta o licitación.  E\"",
+      "estado": "APROBADO",
+      "evidencia": "ui/UI-VACIO-sin-roles.png (usuario sin roles: la API responde 403; la UI muestra notificación de permiso)",
+      "defectos": [],
+      "ms": 2189,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "errores JS: "
+        }
+      ]
+    },
+    {
+      "id": "UI-PAG",
+      "modulo": "Interfaz y E2E",
+      "requisito": "Tablas, filtros y paginación",
+      "descripcion": "Paginación y filtros de proyectos con 1.000 registros coinciden con la BD",
+      "esperado": "Página 2 distinta de la 1; total = SQL",
+      "obtenido": "pie \"1–25 de 1011\" / SQL 1011",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 1064,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "pie \"1–25 de 1011\"; SQL 1011"
+        }
+      ]
+    },
+    {
+      "id": "UI-SESION",
+      "modulo": "Interfaz y E2E",
+      "requisito": "Manejo de errores",
+      "descripcion": "Sesión revocada mientras se navega",
+      "esperado": "Redirección al login sin pantalla rota",
+      "obtenido": "http://localhost:3000/login?volver=%2Fproyectos",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 538,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "http://localhost:3000/login?volver=%2Fproyectos"
+        }
+      ]
+    },
+    {
+      "id": "UI-JS",
+      "modulo": "Interfaz y E2E",
+      "requisito": "Estabilidad",
+      "descripcion": "Errores de JavaScript en el navegador durante toda la suite (sesión admin)",
+      "esperado": "0",
+      "obtenido": "0",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 0,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": ""
+        }
+      ]
+    }
+  ],
+  "defectos": [
+    {
+      "codigo": "D-UI-I17",
+      "modulo": "Interfaz y E2E",
+      "titulo": "La vista previa \"Costo total resultante\" del diálogo de costos administrativos ignora el efecto en cascada",
+      "descripcion": "Al modificar una gestión o un costo externo, la vista previa resta el importe anterior y suma el nuevo, pero no recalcula los costos externos/internos que usan subtotales como base. El total mostrado antes de guardar difiere del total real que calcula el backend.",
+      "pasos": "1) Planilla con póliza (1 % componentes), externo 10 % sobre componentes+gestiones, interno 10 % sobre subtotal con externos. 2) Editar la póliza a 20 %. 3) Comparar la vista previa con el total guardado.",
+      "esperado": "Vista previa = total guardado (usar el motor compartido con todas las líneas)",
+      "obtenido": "vista previa 3502.01; total guardado 3600.9600",
+      "evidencia": "auditoria/evidencias/ui/UI-I17-vista-previa.png",
+      "severidad": "MEDIO",
+      "prioridad": "Media",
+      "impacto": "El usuario decide con un total previsto incorrecto; la diferencia crece con porcentajes altos.",
+      "recomendacion": "Calcular la vista previa con calcularPlanilla() del paquete compartido sobre todas las líneas (ya disponible en el frontend)."
+    },
+    {
+      "codigo": "D-UI-TZ",
+      "modulo": "Interfaz y E2E",
+      "titulo": "Las fechas se muestran un día antes para usuarios en Paraguay (zona horaria)",
+      "descripcion": "Las fechas sin hora (cierre de licitación, inicio/cierre de proyecto) se guardan como medianoche UTC y la UI las convierte a la hora local (UTC−3): 2027-02-10 se muestra como 09 feb. Afecta ficha, dashboard (\"próximos cierres\", días restantes) y listados de ventas.",
+      "pasos": "1) Navegador con zona America/Asuncion. 2) Venta con cierre 2027-02-10. 3) Ver la ficha del proyecto.",
+      "esperado": "10 feb. 2027",
+      "obtenido": "09 feb. 2027",
+      "evidencia": "auditoria/evidencias/ui/UI-TZ-fecha-cierre.png",
+      "severidad": "ALTO",
+      "prioridad": "Alta",
+      "impacto": "Fechas de cierre de licitaciones mostradas un día antes: riesgo de errores de planificación y cálculo de días restantes incorrecto.",
+      "recomendacion": "Tratar las fechas DATE como texto AAAA-MM-DD (sin convertir a Date en la zona local) o formatear con timeZone: \"UTC\"; cambiar fecha_cierre de venta a DATE si no necesita hora."
+    },
+    {
+      "codigo": "D-UI-VENTAS",
+      "modulo": "Interfaz y E2E",
+      "titulo": "Con más de 200 ventas, el formulario de proyecto solo ofrece las 200 más antiguas: las nuevas no se pueden asociar",
+      "descripcion": "El selector \"Venta o licitación\" carga /ventas?pageSize=200 con el orden por defecto (fecha de creación ASCENDENTE) y sin búsqueda: muestra las 200 ventas más ANTIGUAS.",
+      "pasos": "1) Tener más de 200 ventas. 2) Nuevo proyecto. 3) Buscar en el selector la venta creada más recientemente: no figura.",
+      "esperado": "Selector con búsqueda en servidor que incluya las ventas recientes; lo que se muestra coincide con lo que se guarda",
+      "obtenido": "200 opciones de 210; la más reciente no figura",
+      "severidad": "ALTO",
+      "prioridad": "Alta",
+      "impacto": "Pasadas 200 ventas, el flujo principal (asociar un proyecto a una venta nueva) no se puede completar desde la UI.",
+      "recomendacion": "Reemplazar por un combobox con búsqueda en servidor."
+    },
+    {
+      "codigo": "D-UI-CONFIRM",
+      "modulo": "Interfaz y E2E",
+      "titulo": "Desactivar empresas, componentes y usuarios se ejecuta sin confirmación",
+      "descripcion": "Las opciones \"Desactivar\" del menú de acciones aplican el cambio inmediatamente (a diferencia de eliminar ítem o anular planilla, que sí confirman).",
+      "pasos": "Ficha de empresa → Más acciones → Desactivar empresa",
+      "esperado": "Diálogo de confirmación con el impacto",
+      "obtenido": "empresa pasó a INACTIVO sin confirmar",
+      "severidad": "BAJO",
+      "prioridad": "Baja",
+      "impacto": "Desactivaciones accidentales (reversibles).",
+      "recomendacion": "Usar el componente Confirmar en todas las desactivaciones."
+    }
+  ]
+}

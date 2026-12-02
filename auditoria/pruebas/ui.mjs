@@ -95,9 +95,9 @@ await caso('E2E-1', M, 'RF 16 flujo 1', 'Flujo 1: empresa → proyecto → venta
   ctxF.pFlujo1 = idP;
   v(ventaSel.includes('Venta privada flujo uno'), `venta creada desde el formulario quedó seleccionada (${ventaSel})`);
   v(sinSesion === 401 && venta && miembros === 2 && bd?.join('|') === 'Flujo Uno SA|Venta privada flujo uno|2', `logout→${sinSesion}; venta visible ${venta}; miembros ${miembros}; BD ${bd?.join('|')}`);
-  // Si la venta recién creada no aparece en el selector, la causa es el límite de 200 ventas (D-UI-VENTAS)
+  // La venta creada con "+" se guarda asociada pero el selector no la muestra (independiente del límite de 200: aquí hay pocas ventas)
   const total = Number(sql1('SELECT count(*) FROM venta'));
-  return { obtenido: `proyecto ${idP}; ventas en BD ${total}; BD ${bd?.join(' | ')}`, evidencia: 'auditoria/evidencias/ui/E2E-1-equipo.png', defectos: !ventaSel.includes('Venta privada flujo uno') && total > 200 ? ['D-UI-VENTAS'] : [] };
+  return { obtenido: `proyecto ${idP}; ventas en BD ${total}; BD ${bd?.join(' | ')}`, evidencia: 'auditoria/evidencias/ui/E2E-1-equipo.png', defectos: !ventaSel.includes('Venta privada flujo uno') ? ['D-UI-VENTA-NUEVA'] : [] };
 });
 
 // ------------------------------------------------------------------ Flujo 2
@@ -411,14 +411,14 @@ await caso('UI-VENTAS', M, 'Formularios', 'Con más de 200 ventas, el selector d
     : defecto({
         codigo: 'D-UI-VENTAS',
         modulo: M,
-        titulo: 'Con más de 200 ventas, las ventas nuevas no aparecen en el formulario de proyecto (y la creada con "+" se asocia sin mostrarse)',
-        descripcion: 'El selector "Venta o licitación" carga /ventas?pageSize=200 con el orden por defecto (fecha de creación ASCENDENTE): muestra las 200 más ANTIGUAS. Las ventas nuevas no se pueden elegir. Además, al crear una venta con el botón "+" del formulario, el selector sigue mostrando "Sin venta asociada" pero el proyecto se guarda asociado a esa venta (estado oculto). Verificado también con la sonda sonda-venta.mjs (captura SONDA-venta-selector.png).',
-        pasos: '1) Tener más de 200 ventas. 2) Nuevo proyecto. 3) Buscar en el selector la venta más reciente: no está. 4) Crear una venta con "+": el selector muestra "Sin venta asociada". 5) Crear proyecto: queda asociado a la venta.',
-        esperado: 'Selector con búsqueda en servidor que incluya las ventas recientes; lo que se muestra coincide con lo que se guarda',
+        titulo: 'Con más de 200 ventas, el formulario de proyecto solo ofrece las 200 más antiguas: las nuevas no se pueden asociar',
+        descripcion: 'El selector "Venta o licitación" carga /ventas?pageSize=200 con el orden por defecto (fecha de creación ASCENDENTE) y sin búsqueda: muestra las 200 ventas más ANTIGUAS.',
+        pasos: '1) Tener más de 200 ventas. 2) Nuevo proyecto. 3) Buscar en el selector la venta creada más recientemente: no figura.',
+        esperado: 'Selector con búsqueda en servidor que incluya las ventas recientes',
         obtenido: `${opciones.length - 1} opciones de ${total}; la más reciente no figura`,
         severidad: 'ALTO',
         prioridad: 'Alta',
-        impacto: 'Pasadas 200 ventas, el flujo principal (asociar un proyecto a una venta nueva) no se puede completar desde la UI y la pantalla muestra un estado distinto al que se guarda.',
+        impacto: 'Pasadas 200 ventas, el flujo principal (asociar un proyecto a una venta nueva) no se puede completar desde la UI.',
         recomendacion: 'Reemplazar por un combobox con búsqueda en servidor.',
       });
   return { obtenido: `${opciones.length - 1} opciones de ${total}`, defectos: d ? [d] : [] };

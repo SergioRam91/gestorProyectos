@@ -1,0 +1,6 @@
+Limit  (cost=0.00..182.32 rows=1 width=1016) (actual time=0.038..0.122 rows=25 loops=1)
+  ->  Seq Scan on componente  (cost=0.00..182.32 rows=1 width=1016) (actual time=0.037..0.119 rows=25 loops=1)
+        Filter: (((descripcion)::text ~~* '%switch 24%'::text) OR ((codigo_componente)::text ~~* '%switch 24%'::text))
+        Rows Removed by Filter: 121
+Planning Time: 0.838 ms
+Execution Time: 0.146 ms
