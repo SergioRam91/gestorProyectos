@@ -121,7 +121,7 @@ export default function Componentes() {
         }
         vacio={<Vacio icono={Boxes} titulo="El catálogo está vacío" descripcion="Cargue componentes uno a uno o impórtelos desde Excel." />}
       />
-      <FormComponente abierto={nuevo} onAbierto={setNuevo} onGuardado={(c) => router.push(`/catalogo/componentes/${c.id}`)} />
+      <FormComponente abierto={nuevo} onAbierto={setNuevo} onGuardado={(c) => router.push(`/catalogo/componentes/${c.id}${c.modoCosto === 'POR_RECURSOS' ? '' : '?nuevaAlternativa=1'}`)} />
       <Importar abierto={importar} onAbierto={setImportar} />
     </>
   );

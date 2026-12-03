@@ -155,7 +155,14 @@ try {
     await foto('catalogo-nuevo-componente');
     await page.getByRole('button', { name: 'Crear componente' }).click();
     await page.waitForURL('**/catalogo/componentes/*');
-    ids.FG50 = Number(page.url().split('/').pop());
+    ids.FG50 = Number(new URL(page.url()).pathname.split('/').pop());
+    // El alta continúa directamente con el costo de adquisición (primera alternativa)
+    await page.getByRole('dialog').getByText('Nueva alternativa de adquisición').waitFor();
+    afirmar((await page.getByRole('dialog').getByRole('combobox', { name: 'Proveedor', exact: true }).inputValue()) === String(ids.d_tech), 'proveedor preferido preseleccionado');
+    await foto('catalogo-alta-continua-con-adquisicion');
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancelar' }).click();
+    await page.getByText('Falta el costo de adquisición').waitFor();
+    afirmar(!new URL(page.url()).search.includes('nuevaAlternativa'), 'al recargar no se reabre el formulario');
     const C = async (cod, d) => (ids[cod] = (await api('POST', '/componentes', { codigoComponente: cod, ...d })).id);
     await C('FC-50G-3Y', { descripcion: 'FortiCare Premium 3 años para FortiGate 50G', tipoComponente: 'BIEN', costoUnitarioReferencia: '310.50', idUnidadMedida: un.lic, idMarca: ids.m_Fortinet, modelo: 'FC-10-0050G-247-02-36', idDistribuidor: ids.d_tech, idPaisProcedencia: pais.US });
     await C('FG-100F', { descripcion: 'Firewall FortiGate 100F — 22×GE, 2×10GE SFP+', tipoComponente: 'BIEN', costoUnitarioReferencia: '2850', idUnidadMedida: un.u, idMarca: ids.m_Fortinet, modelo: 'FG-100F', idDistribuidor: ids.d_tech, idPaisProcedencia: pais.TW });

@@ -178,7 +178,7 @@ export function FormComponente({ abierto, onAbierto, componente, onGuardado }: {
         <DialogFooter className="mt-auto">
           <Button onClick={() => onAbierto(false)}>Cancelar</Button>
           <Button variant="primary" type="submit" form="form-componente" loading={m.isPending}>
-            {componente ? 'Guardar cambios' : 'Crear componente'}
+            {componente ? 'Guardar cambios' : porRecursos ? 'Crear componente' : 'Crear componente y cargar adquisición'}
           </Button>
         </DialogFooter>
       </DialogContent>
