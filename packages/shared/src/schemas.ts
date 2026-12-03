@@ -258,7 +258,8 @@ const tratamientoIvaBase = z.object({
   condicion: z.enum(CondicionIva),
   tasa: decimalStr({ min: 0, max: 100, escala: 2 }),
   modo: z.enum(ModoIva),
-  acreditabilidad: z.enum(AcreditabilidadIva),
+  // La acreditabilidad ya no se solicita en la adquisición: el crédito se proyecta en el análisis.
+  acreditabilidad: z.enum(AcreditabilidadIva).default('NO_DEFINIDA'),
   porcentajeAcreditable: decimalOpt({ min: 0, max: 100, escala: 6 }).optional(),
 });
 const refinarIva = (v: z.infer<typeof tratamientoIvaBase>, ctx: z.RefinementCtx, path: (string | number)[] = []) => {
@@ -316,6 +317,7 @@ const alternativaBase = z.object({
   ivaPrecio: tratamientoIvaBase,
   metodoCostos: z.enum(MetodoCostosAdicionales).default('DETALLADO'),
   porcentajeEstimacion: decimalOpt({ min: 0, max: 500, escala: 6 }).optional(),
+  importeEstimacion: decimalOpt({ min: 0, max: MAXIMOS.costoUnitario, escala: 6 }).optional(),
   conceptos: z.array(conceptoAdquisicionSchema).max(100).default([]),
   preferida: z.boolean().optional(),
   vigenteDesde: fechaOpt,
@@ -328,6 +330,9 @@ export const alternativaAdquisicionSchema = alternativaBase.superRefine((v, ctx)
   if (v.metodoCostos === 'ESTIMACION_PORCENTUAL' && v.porcentajeEstimacion == null) {
     ctx.addIssue({ code: 'custom', path: ['porcentajeEstimacion'], message: 'Indique el porcentaje de estimación' });
   }
+  if (v.metodoCostos === 'ESTIMACION_IMPORTE_FIJO' && v.importeEstimacion == null) {
+    ctx.addIssue({ code: 'custom', path: ['importeEstimacion'], message: 'Indique el importe estimado' });
+  }
   if (v.vigenteDesde && v.vigenteHasta && v.vigenteHasta < v.vigenteDesde) {
     ctx.addIssue({ code: 'custom', path: ['vigenteHasta'], message: 'La validez no puede ser anterior a la fecha de cotización' });
   }
@@ -335,7 +340,7 @@ export const alternativaAdquisicionSchema = alternativaBase.superRefine((v, ctx)
 export type AlternativaAdquisicionDatos = z.infer<typeof alternativaAdquisicionSchema>;
 /** Vista previa del cálculo (sin guardar). */
 export const simularAdquisicionSchema = alternativaBase
-  .pick({ moneda: true, precioBrutoOrigen: true, ivaPrecio: true, metodoCostos: true, porcentajeEstimacion: true, conceptos: true })
+  .pick({ moneda: true, precioBrutoOrigen: true, ivaPrecio: true, metodoCostos: true, porcentajeEstimacion: true, importeEstimacion: true, conceptos: true })
   .extend({ pendienteRevision: z.boolean().optional() });
 export const sugerenciaEstimacionSchema = z.object({
   modalidad: z.enum(ModalidadAdquisicion).optional(),
@@ -507,6 +512,11 @@ export const configuracionFinancieraSchema = z
     baseRetencionDncp: z.enum(BaseRetencionDncp).default('PRECIO_VENTA_NETO'),
     montoBaseRetencionDncp: importeFinOpt(),
     tratamientoDncp: z.enum(TratamientoDncp).default('RETENCION_RECUPERABLE'),
+    retencionRentaAplica: z.boolean().default(false),
+    porcentajeRetencionRenta: pct100().default('0'),
+    baseRetencionRenta: z.enum(BaseRetencionDncp).default('PRECIO_VENTA_NETO'),
+    montoBaseRetencionRenta: importeFinOpt(),
+    deduccionesRenta: importeFin().default('0'),
     observaciones: txtOpt(2000),
   })
   .superRefine((v, ctx) => {
@@ -523,6 +533,7 @@ export const configuracionFinancieraSchema = z
     if (v.baseRetencionIva === 'MONTO_MANUAL' && v.montoBaseRetencionIva === null) ctx.addIssue({ code: 'custom', path: ['montoBaseRetencionIva'], message: 'Requerido' });
     if (v.baseRenta === 'MONTO_MANUAL' && v.montoBaseRenta === null) ctx.addIssue({ code: 'custom', path: ['montoBaseRenta'], message: 'Requerido' });
     if (v.baseRetencionDncp === 'MONTO_MANUAL' && v.montoBaseRetencionDncp === null) ctx.addIssue({ code: 'custom', path: ['montoBaseRetencionDncp'], message: 'Requerido' });
+    if (v.baseRetencionRenta === 'MONTO_MANUAL' && v.montoBaseRetencionRenta === null) ctx.addIssue({ code: 'custom', path: ['montoBaseRetencionRenta'], message: 'Requerido' });
   });
 export type ConfiguracionFinancieraInput = z.input<typeof configuracionFinancieraSchema>;
 

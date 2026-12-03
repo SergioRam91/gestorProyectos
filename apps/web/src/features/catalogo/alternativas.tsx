@@ -10,7 +10,6 @@ import {
   BaseConceptoAdquisicion,
   CategoriaConceptoAdquisicion,
   etiqueta,
-  ETIQUETAS_ACREDITABILIDAD,
   formatMonto,
   ModalidadAdquisicion,
   TipoCalculoConcepto,
@@ -72,7 +71,7 @@ const conceptoNuevo = (moneda: 'USD' | 'PYG'): Form['conceptos'] extends (infer 
   base: null,
   porcentaje: '',
   formula: '',
-  iva: { condicion: 'NO_GRAVADO', tasa: '0', modo: 'INCLUIDO', acreditabilidad: 'NO_ACREDITABLE', porcentajeAcreditable: null },
+  iva: { condicion: 'NO_GRAVADO', tasa: '0', modo: 'INCLUIDO', acreditabilidad: 'NO_DEFINIDA', porcentajeAcreditable: null },
   estado: 'ESTIMADO',
   proveedorResponsable: '',
   documentoRespaldo: '',
@@ -84,8 +83,9 @@ function valoresIniciales(a: Alternativa | null, c: Componente): Form {
     condicion: c.condicionIva as Iva['condicion'],
     tasa: String(c.tasaIva ?? '10'),
     modo: 'INCLUIDO',
-    acreditabilidad: c.porcentajeCreditoFiscal === null ? 'NO_DEFINIDA' : Number(c.porcentajeCreditoFiscal) >= 100 ? 'TOTAL' : Number(c.porcentajeCreditoFiscal) <= 0 ? 'NO_ACREDITABLE' : 'PARCIAL',
-    porcentajeAcreditable: c.porcentajeCreditoFiscal !== null && Number(c.porcentajeCreditoFiscal) > 0 && Number(c.porcentajeCreditoFiscal) < 100 ? String(c.porcentajeCreditoFiscal) : null,
+    // El crédito fiscal no se pide en la adquisición: se proyecta en el análisis financiero del proyecto.
+    acreditabilidad: 'NO_DEFINIDA',
+    porcentajeAcreditable: null,
   };
   if (!a) {
     return {
@@ -101,6 +101,7 @@ function valoresIniciales(a: Alternativa | null, c: Componente): Form {
       ivaPrecio: ivaComp,
       metodoCostos: 'DETALLADO',
       porcentajeEstimacion: null,
+      importeEstimacion: null,
       conceptos: [],
       vigenteDesde: hoyLocal(),
       vigenteHasta: null,
@@ -123,6 +124,7 @@ function valoresIniciales(a: Alternativa | null, c: Componente): Form {
     ivaPrecio: { condicion: a.ivaCondicion as Iva['condicion'], tasa: String(a.ivaTasa), modo: a.ivaModo as Iva['modo'], acreditabilidad: a.ivaAcreditabilidad as Iva['acreditabilidad'], porcentajeAcreditable: s(a.ivaPorcentajeAcreditable) },
     metodoCostos: a.metodoCostos,
     porcentajeEstimacion: s(a.porcentajeEstimacion),
+    importeEstimacion: s(a.importeEstimacion),
     conceptos: a.conceptos.map((k) => ({
       descripcion: k.descripcion,
       categoria: k.categoria as never,
@@ -164,31 +166,23 @@ function Seccion({ n, titulo, descripcion, children }: { n: number; titulo: stri
   );
 }
 
-/** Selector compacto del tratamiento de IVA: tipo + tasa + acreditabilidad (+ % si es parcial). */
-function TratamientoIva({ valor, onCambio, etiquetaCampo, soloAcreditabilidad = false, error }: { valor: Iva; onCambio: (v: Iva) => void; etiquetaCampo: string; soloAcreditabilidad?: boolean; error?: string }) {
+/**
+ * Selector compacto del IVA de un importe: ¿incluye IVA? + tasa. El crédito fiscal NO se solicita aquí:
+ * se proyecta en el análisis financiero del proyecto a partir del IVA contenido. La acreditabilidad de
+ * registros anteriores se conserva tal cual (no se edita ni se borra).
+ */
+function TratamientoIva({ valor, onCambio, etiquetaCampo }: { valor: Iva; onCambio: (v: Iva) => void; etiquetaCampo: string }) {
   const tipo = tipoIvaDe(valor);
   const gravado = valor.condicion === 'GRAVADO';
   return (
-    <div className="grid gap-2 sm:grid-cols-[1.3fr_80px_1.3fr_90px]">
-      {!soloAcreditabilidad && (
-        <>
-          <Field label={`IVA (${etiquetaCampo})`}>
-            <Select value={tipo} onChange={(e) => onCambio(ivaDesdeTipo(e.target.value as TipoIva, valor))}>
-              {TIPOS_IVA.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-            </Select>
-          </Field>
-          <Field label="Tasa %">
-            <Input inputMode="decimal" className="num text-right" disabled={!gravado} value={valor.tasa} onChange={(e) => onCambio({ ...valor, tasa: e.target.value })} />
-          </Field>
-        </>
-      )}
-      <Field label="Crédito fiscal" className={soloAcreditabilidad ? 'sm:col-span-3' : undefined} hint={valor.acreditabilidad === 'NO_DEFINIDA' && (gravado || soloAcreditabilidad) ? 'Sin definir no se reconoce crédito.' : undefined}>
-        <Select value={valor.acreditabilidad} disabled={!gravado && !soloAcreditabilidad} onChange={(e) => onCambio({ ...valor, acreditabilidad: e.target.value as Iva['acreditabilidad'], porcentajeAcreditable: e.target.value === 'PARCIAL' ? (valor.porcentajeAcreditable ?? '') : null })}>
-          {Object.entries(ETIQUETAS_ACREDITABILIDAD).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+    <div className="grid gap-2 sm:grid-cols-[1.3fr_80px]">
+      <Field label={`IVA (${etiquetaCampo})`}>
+        <Select value={tipo} onChange={(e) => onCambio(ivaDesdeTipo(e.target.value as TipoIva, valor))}>
+          {TIPOS_IVA.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </Select>
       </Field>
-      <Field label="% acreditable" error={error}>
-        <Input inputMode="decimal" className="num text-right" disabled={valor.acreditabilidad !== 'PARCIAL'} value={String(valor.porcentajeAcreditable ?? '')} onChange={(e) => onCambio({ ...valor, porcentajeAcreditable: e.target.value })} />
+      <Field label="Tasa %">
+        <Input inputMode="decimal" className="num text-right" disabled={!gravado} value={valor.tasa} onChange={(e) => onCambio({ ...valor, tasa: e.target.value })} />
       </Field>
     </div>
   );
@@ -256,8 +250,7 @@ function FilaConcepto({ i, control, register, setIva, quitar, duplicar, moneda, 
       <div className="mt-2">
         {esIvaImportacion ? (
           <>
-            <p className="mb-1 text-xs text-muted-foreground">Todo el importe de este concepto es IVA: solo se define su acreditabilidad.</p>
-            <TratamientoIva soloAcreditabilidad etiquetaCampo="concepto" valor={k.iva as Iva} onCambio={setIva} />
+            <p className="text-xs text-muted-foreground">Todo el importe de este concepto es IVA de importación: se conserva como IVA contenido y su crédito se proyecta en el análisis del proyecto.</p>
           </>
         ) : (
           <TratamientoIva etiquetaCampo="concepto" valor={k.iva as Iva} onCambio={setIva} />
@@ -279,7 +272,6 @@ function FilaConcepto({ i, control, register, setIva, quitar, duplicar, moneda, 
             <>
               <span>Total <b className="num text-foreground">{formatMonto(resultado.total, moneda)}</b></span>
               <span>IVA <span className="num">{formatMonto(resultado.iva, moneda)}</span></span>
-              <span>Crédito <span className="num">{formatMonto(resultado.credito, moneda)}</span></span>
             </>
           ) : <span>{resultado.motivoNoComputado}</span>}
         </p>
@@ -292,36 +284,33 @@ function ResultadoCosto({ r, cargando, error }: { r: ResultadoAdquisicionApi | n
   if (error) return <Aviso tono="danger">{error}</Aviso>;
   if (!r) return <p className="text-xs text-muted-foreground">{cargando ? 'Calculando…' : 'Complete el precio para ver el resultado.'}</p>;
   const m = r.moneda;
-  const filas: [string, string, string?][] = [
-    ['Precio bruto de origen', r.precioOrigen, r.precio.ivaIncluido !== '0.000000' ? `contiene IVA ${formatMonto(r.precio.ivaIncluido, m)}` : undefined],
-    ...(r.precio.ivaAdicional !== '0.000000' ? [['IVA adicional del precio', r.precio.ivaAdicional] as [string, string]] : []),
-    ...Object.entries(r.porGrupo).filter(([, v]) => Number(v) !== 0).map(([g, v]) => [g === 'ESTIMACION' ? `Estimación ${r.estimacion.porcentaje} %` : etiqueta(g), v] as [string, string]),
+  const cero = (x: string) => Number(x) === 0;
+  // Base imponible del precio: importe sin el IVA que contiene (si el IVA es adicional, el importe ya es la base)
+  const baseImponible = (Number(r.precio.importe) - Number(r.precio.ivaIncluido)).toFixed(6);
+  const gravado = !cero(r.precio.iva);
+  const etiquetaEstimacion = r.estimacion.tipo === 'IMPORTE_FIJO' ? 'Estimación de importación y nacionalización (importe fijo)' : `Estimación de importación y nacionalización (${r.estimacion.porcentaje} %)`;
+  const filas: [string, string, boolean?][] = [
+    ['Precio bruto de origen', r.precioOrigen, true],
+    ...(gravado ? ([['Base imponible', baseImponible], [cero(r.precio.ivaIncluido) ? 'IVA adicional' : 'IVA contenido en el precio', cero(r.precio.ivaIncluido) ? r.precio.ivaAdicional : r.precio.ivaIncluido]] as [string, string][]) : []),
+    ...Object.entries(r.porGrupo).filter(([, v]) => !cero(v)).map(([g, v]) => [g === 'ESTIMACION' ? etiquetaEstimacion : etiqueta(g), v] as [string, string]),
   ];
   return (
     <div className="grid gap-4 md:grid-cols-[1fr_260px]">
-      <table className="w-full text-[13px]">
+      <table className="w-full text-[13px]" aria-label="Desglose del costo de adquisición">
         <tbody>
-          {filas.map(([l, v, nota]) => (
+          {filas.map(([l, v, fuerte]) => (
             <tr key={l} className="border-b">
-              <td className="py-1.5">{l}{nota && <span className="ml-2 text-xs text-muted-foreground">{nota}</span>}</td>
+              <td className={cn('py-1.5', !fuerte && 'pl-3 text-muted-foreground')}>{l}</td>
               <td className="num py-1.5 text-right">{formatMonto(v, m)}</td>
             </tr>
           ))}
           <tr className="font-semibold">
-            <td className="py-2">Costo total bruto</td>
+            <td className="py-2">Costo total de adquisición</td>
             <td className="num py-2 text-right">{formatMonto(r.costoTotalBruto, m)}</td>
           </tr>
           <tr className="text-muted-foreground">
-            <td className="py-1">IVA contenido en el costo</td>
-            <td className="num py-1 text-right">{formatMonto(r.ivaTotal, m)}</td>
-          </tr>
-          <tr className="text-success">
-            <td className="py-1">− Crédito fiscal reconocido</td>
-            <td className="num py-1 text-right">{formatMonto(r.creditoReconocido, m)}</td>
-          </tr>
-          <tr className="border-t font-semibold">
-            <td className="py-2">Costo económico</td>
-            <td className="num py-2 text-right">{formatMonto(r.costoEconomico, m)}</td>
+            <td className="py-1 text-xs">IVA total contenido en el costo (se conserva para el análisis)</td>
+            <td className="num py-1 text-right text-xs">{formatMonto(r.ivaTotal, m)}</td>
           </tr>
         </tbody>
       </table>
@@ -333,6 +322,7 @@ function ResultadoCosto({ r, cargando, error }: { r: ResultadoAdquisicionApi | n
             Estimación de referencia ({r.estimacion.porcentaje} %): {formatMonto(r.estimacion.importe, m)} · diferencia con el detalle {formatMonto(r.estimacion.diferenciaConDetalle, m)}. No se suma.
           </p>
         )}
+        <p className="text-xs text-muted-foreground">El crédito fiscal no se carga aquí: se proyecta en el análisis financiero del proyecto a partir del IVA contenido.</p>
         {r.advertencias.map((a) => <Aviso key={a} tono="warning" className="text-xs">{a}</Aviso>)}
       </div>
     </div>
@@ -353,8 +343,8 @@ export function FormAlternativa({ c, alternativa, abierto, onAbierto }: { c: Com
   // Cálculo en vivo con el motor de la API (debounce)
   const [res, setRes] = useState<{ r: ResultadoAdquisicionApi | null; error: string | null; cargando: boolean }>({ r: alternativa?.detalleCalculo && 'costoTotalBruto' in alternativa.detalleCalculo ? alternativa.detalleCalculo : null, error: null, cargando: false });
   const entrada = useMemo(
-    () => JSON.stringify({ moneda: v.moneda, precioBrutoOrigen: v.precioBrutoOrigen, ivaPrecio: v.ivaPrecio, metodoCostos: v.metodoCostos, porcentajeEstimacion: v.porcentajeEstimacion || null, conceptos: v.conceptos }),
-    [v.moneda, v.precioBrutoOrigen, v.ivaPrecio, v.metodoCostos, v.porcentajeEstimacion, v.conceptos],
+    () => JSON.stringify({ moneda: v.moneda, precioBrutoOrigen: v.precioBrutoOrigen, ivaPrecio: v.ivaPrecio, metodoCostos: v.metodoCostos, porcentajeEstimacion: v.porcentajeEstimacion || null, importeEstimacion: v.importeEstimacion || null, conceptos: v.conceptos }),
+    [v.moneda, v.precioBrutoOrigen, v.ivaPrecio, v.metodoCostos, v.porcentajeEstimacion, v.importeEstimacion, v.conceptos],
   );
   useEffect(() => {
     if (!v.precioBrutoOrigen || Number.isNaN(Number(v.precioBrutoOrigen))) return;
@@ -391,7 +381,7 @@ export function FormAlternativa({ c, alternativa, abierto, onAbierto }: { c: Com
   const guardar = useMutation({
     mutationFn: (d: Form) => (alternativa ? put<Alternativa>(`/alternativas/${alternativa.id}`, d) : post<Alternativa>(`/componentes/${c.id}/alternativas`, d)),
     onSuccess: (a) => {
-      toast.success(alternativa ? 'Alternativa actualizada' : 'Alternativa registrada', { description: `Costo total bruto ${formatMonto(a.costoAdquisicion, a.moneda)} · económico ${formatMonto(a.costoEconomico, a.moneda)}` });
+      toast.success(alternativa ? 'Alternativa actualizada' : 'Alternativa registrada', { description: `Costo total de adquisición ${formatMonto(a.costoAdquisicion, a.moneda)}` });
       qc.invalidateQueries({ queryKey: ['alternativas', c.id] });
       qc.invalidateQueries({ queryKey: ['componente', c.id] });
       qc.invalidateQueries({ queryKey: ['historial-precios', c.id] });
@@ -400,6 +390,7 @@ export function FormAlternativa({ c, alternativa, abierto, onAbierto }: { c: Com
   });
 
   const estimacion = v.metodoCostos === 'ESTIMACION_PORCENTUAL';
+  const estimacionFija = v.metodoCostos === 'ESTIMACION_IMPORTE_FIJO';
   const conImportacion = v.modalidad === 'IMPORTACION_DIRECTA' || v.modalidad === 'DISTRIBUIDOR_EXTRANJERO';
   const errConceptos = e.conceptos as unknown as Record<string, { message?: string } | undefined>[] | undefined;
 
@@ -408,7 +399,7 @@ export function FormAlternativa({ c, alternativa, abierto, onAbierto }: { c: Com
       <DialogContent
         className="max-w-5xl"
         title={alternativa ? `Alternativa de adquisición${alternativa.nombre ? ` · ${alternativa.nombre}` : ''}` : 'Nueva alternativa de adquisición'}
-        description="Precio + costos adicionales + impuestos = costo total bruto; menos el crédito fiscal reconocido = costo económico. Sin cálculos de rentabilidad: el análisis es del proyecto."
+        description="Precio bruto + IVA (si no está incluido) + costos de importación y nacionalización = costo total de adquisición. El crédito fiscal, la utilidad y la rentabilidad se proyectan en el análisis del proyecto."
       >
         <form id="form-alternativa" onSubmit={f.handleSubmit((d) => guardar.mutate(d))} noValidate>
           {alternativa?.pendienteRevision && (
@@ -487,21 +478,28 @@ export function FormAlternativa({ c, alternativa, abierto, onAbierto }: { c: Com
             </div>
           </Seccion>
 
-          <Seccion n={6} titulo="Composición de costos adicionales" descripcion="Transporte, seguro, despacho, aranceles, IVA de importación, tasas, almacenamiento… sin límite de conceptos. Cada porcentaje se calcula solo sobre los conceptos anteriores.">
+          <Seccion n={6} titulo="Costos de importación y nacionalización" descripcion="Transporte, seguro, despacho, aranceles, IVA de importación, tasas, almacenamiento… sin límite de conceptos. Cada porcentaje se calcula solo sobre los conceptos anteriores.">
             <div className="mb-3 flex flex-wrap items-end gap-3">
               <Field label="Método">
                 <Select {...f.register('metodoCostos')}>
                   <option value="DETALLADO">Costos detallados (reales)</option>
                   <option value="ESTIMACION_PORCENTUAL">Estimación porcentual</option>
+                  <option value="ESTIMACION_IMPORTE_FIJO">Estimación por importe fijo</option>
                 </Select>
               </Field>
-              <Field label="% de estimación" error={e.porcentajeEstimacion?.message} hint={estimacion ? 'Sobre el precio de origen; reemplaza al detalle.' : 'Queda como referencia, no se suma.'}>
-                <Input inputMode="decimal" className="num w-28 text-right" {...f.register('porcentajeEstimacion')} />
-              </Field>
+              {estimacionFija ? (
+                <Field label={`Importe estimado (${v.moneda})`} required error={(e as Record<string, { message?: string } | undefined>).importeEstimacion?.message} hint="Importación y nacionalización; reemplaza al detalle.">
+                  <Input inputMode="decimal" className="num w-36 text-right" {...f.register('importeEstimacion')} />
+                </Field>
+              ) : (
+                <Field label="% de estimación" error={e.porcentajeEstimacion?.message} hint={estimacion ? 'Sobre el precio de origen; reemplaza al detalle.' : 'Queda como referencia, no se suma.'}>
+                  <Input inputMode="decimal" className="num w-28 text-right" {...f.register('porcentajeEstimacion')} />
+                </Field>
+              )}
               <Button type="button" size="sm" onClick={() => sugerencia.mutate()} loading={sugerencia.isPending}><Sparkles /> Sugerir porcentaje</Button>
               <span className="text-xs text-muted-foreground">El porcentaje sugerido es una referencia editable, no una tasa legal.</span>
             </div>
-            {estimacion && conceptos.fields.length > 0 && (
+            {(estimacion || estimacionFija) && conceptos.fields.length > 0 && (
               <Aviso tono="info" className="mb-3 text-xs">Con la estimación activa, los conceptos cargados se conservan pero no se suman (no se duplica el costo). Cambie a “Costos detallados” cuando tenga los costos reales.</Aviso>
             )}
             {!conImportacion && !conceptos.fields.length && <p className="mb-2 text-xs text-muted-foreground">Una compra local normalmente no tiene costos adicionales; agregue fletes u otros gastos si corresponden.</p>}
@@ -524,11 +522,7 @@ export function FormAlternativa({ c, alternativa, abierto, onAbierto }: { c: Com
             <Button type="button" size="sm" className="mt-2" onClick={() => conceptos.append(conceptoNuevo(v.moneda))}><Plus /> Agregar concepto</Button>
           </Seccion>
 
-          <Seccion n={7} titulo="Tratamiento tributario" descripcion="Acreditabilidad del IVA del precio. Se define aparte de si el importe tiene IVA; cada concepto tiene su propio tratamiento.">
-            <TratamientoIva soloAcreditabilidad etiquetaCampo="precio" valor={v.ivaPrecio} onCambio={(iva) => f.setValue('ivaPrecio', iva, { shouldDirty: true })} error={(e.ivaPrecio as { porcentajeAcreditable?: { message?: string } } | undefined)?.porcentajeAcreditable?.message} />
-          </Seccion>
-
-          <Seccion n={8} titulo="Resultado del costo de adquisición" descripcion="Calculado por el servidor con el motor de costos; se guarda junto con su detalle.">
+          <Seccion n={7} titulo="Resultado del costo total de adquisición" descripcion="Calculado por el servidor: base imponible, IVA contenido o adicional, costos de importación y nacionalización y costo total. Se guarda junto con su desglose.">
             <ResultadoCosto r={res.r} cargando={res.cargando} error={res.error} />
             <Field label="Observaciones" className="mt-4"><Textarea rows={2} {...f.register('observaciones')} /></Field>
           </Seccion>
@@ -560,7 +554,7 @@ export function AlternativasComponente({ c, puede, abrirNueva = false }: { c: Co
     <Card>
       <CardHeader
         title="Alternativas de adquisición"
-        description="Cada forma de comprar el componente con su costo total bruto y económico. Al incorporarlo a una planilla se elige la alternativa."
+        description="Cada forma de comprar el componente con su costo total de adquisición. Al incorporarlo a una planilla se elige la alternativa."
         actions={puede && <Button size="sm" onClick={() => setEditar(null)}><Plus /> Nueva alternativa</Button>}
       />
       {pendientes > 0 && <Aviso tono="warning" className="mx-4 mt-3 text-xs">{pendientes === 1 ? 'Una alternativa migrada está pendiente de revisión' : `${pendientes} alternativas migradas están pendientes de revisión`}: falta la modalidad y el desglose del costo.</Aviso>}
@@ -572,9 +566,8 @@ export function AlternativasComponente({ c, puede, abrirNueva = false }: { c: Co
                 <th className="px-4 py-2 text-left font-medium">Alternativa</th>
                 <th className="px-2 py-2 text-right font-medium">Precio origen</th>
                 <th className="px-2 py-2 text-right font-medium">Adicionales</th>
-                <th className="px-2 py-2 text-right font-medium">Costo bruto</th>
-                <th className="px-2 py-2 text-right font-medium">Crédito</th>
-                <th className="px-2 py-2 text-right font-medium">Costo económico</th>
+                <th className="px-2 py-2 text-right font-medium">IVA contenido</th>
+                <th className="px-2 py-2 text-right font-medium">Costo total</th>
                 <th className="w-20" />
               </tr>
             </thead>
@@ -593,15 +586,15 @@ export function AlternativasComponente({ c, puede, abrirNueva = false }: { c: Co
                       {a.modalidad ? etiqueta(a.modalidad) : 'Sin modalidad'}
                       {a.codigoIncoterm && <> · <Codigo>{a.codigoIncoterm}</Codigo>{a.lugarConvenido && ` ${a.lugarConvenido}`}</>}
                       {a.metodoCostos === 'ESTIMACION_PORCENTUAL' && ` · estimación ${a.porcentajeEstimacion} %`}
+                      {a.metodoCostos === 'ESTIMACION_IMPORTE_FIJO' && ` · estimación fija ${formatMonto(a.importeEstimacion, a.moneda)}`}
                       {` · ${fecha(a.vigenteDesde)}`}{a.vigenteHasta && ` → ${fecha(a.vigenteHasta)}`}
                       {a._count?.usosEnPlanillas ? ` · usada en ${a._count.usosEnPlanillas} línea(s) de planilla` : ''}
                     </p>
                   </td>
                   <td className="num whitespace-nowrap px-2 text-right text-muted-foreground">{formatMonto(a.precioBrutoOrigen, a.moneda)}</td>
                   <td className="num whitespace-nowrap px-2 text-right text-muted-foreground">{formatMonto(a.totalAdicionales, a.moneda)}</td>
+                  <td className="num whitespace-nowrap px-2 text-right text-muted-foreground">{formatMonto((Number(a.ivaContenido) + Number(a.ivaAdicional)).toFixed(6), a.moneda)}</td>
                   <td className="whitespace-nowrap px-2 text-right"><Monto valor={a.costoAdquisicion} moneda={a.moneda} className="font-semibold" /></td>
-                  <td className="num whitespace-nowrap px-2 text-right text-success">{formatMonto(a.creditoReconocido, a.moneda)}</td>
-                  <td className="whitespace-nowrap px-2 text-right"><Monto valor={a.costoEconomico} moneda={a.moneda} className="font-semibold" /></td>
                   <td className="px-2 text-right">
                     {puede && (
                       <div className="flex justify-end">

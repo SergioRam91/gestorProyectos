@@ -125,7 +125,7 @@ describe('PRUEBA 5 — presupuesto del cliente ₲110.000.000 con IVA', () => {
     expect(r.costos.costoEconomico).toBe('60000000.0000');
     // 100.000.000 − 60.000.000 − 1.650.000 − 20.000.000 − 500.000
     expect(r.resultados.utilidadAntesImpuestos).toBe('17850000.0000');
-    expect(r.advertencias.join(' ')).toMatch(/no tienen configurada la acreditabilidad/);
+    expect(r.advertencias.join(' ')).toMatch(/no tienen acreditabilidad registrada/);
   });
   it('con IVA de costos 100 % acreditable: se separa el crédito antes del costo económico', () => {
     const r = calcularAnalisis(entrada({ costos: costos60('100'), polizas: [polizaFija500] }), { modo: 'PRESUPUESTO_CLIENTE', presupuesto: MILLONES(110) });

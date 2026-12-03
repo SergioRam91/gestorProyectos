@@ -55,9 +55,7 @@ export function PanelTotales({ p }: { p: Planilla }) {
         ['Componentes', p.costoGrupoComponentes],
         ['Servicios', p.costoGrupoServicios],
         ['Otros costos de ejecución', p.costoGrupoOtros],
-        ['IVA incluido', p.ivaIncluido, true],
-        ['Crédito fiscal recuperable', p.creditoFiscal, true],
-        ['Costo económico', p.costoEconomico, true],
+        ['IVA contenido en las adquisiciones', p.ivaIncluido, true],
       ];
   const ro = p.items.flatMap((i) => i.componentes).filter((c) => c.registroOportunidad).length;
   return (
@@ -146,16 +144,13 @@ export function ResumenFinal({ p }: { p: Planilla }) {
         </Card>
         {!legacy && (
           <Card>
-            <CardHeader title="IVA incluido en los costos" description="Desglose interno: el costo total no cambia." />
+            <CardHeader title="IVA contenido en los costos" description="Desglose interno: el costo total no cambia. El crédito fiscal se proyecta en el análisis financiero del proyecto." />
             <dl className="space-y-2.5 p-4 text-[13px]">
               {(
                 [
                   ['Costo total con IVA incluido', p.costoTotal, true],
                   ['Base imponible', p.baseImponible],
-                  ['IVA incluido', p.ivaIncluido],
-                  ['Crédito fiscal recuperable', p.creditoFiscal],
-                  ['IVA no recuperable', p.ivaNoRecuperable],
-                  ['Costo económico (costo − crédito fiscal)', p.costoEconomico, true],
+                  ['IVA contenido', p.ivaIncluido],
                 ] as [string, string, boolean?][]
               ).map(([k, v, b]) => (
                 <div key={k} className={cn('flex justify-between gap-3', b && 'border-t pt-2.5 font-medium')}>

@@ -146,9 +146,8 @@ export function FormComponente({ abierto, onAbierto, componente, onGuardado }: {
               <Field label="Tasa de IVA incluida (%)" error={err.tasaIva?.message}>
                 <Input inputMode="decimal" className="num text-right" {...f.register('tasaIva')} />
               </Field>
-              <Field label="IVA acreditable (%)" error={err.porcentajeCreditoFiscal?.message} hint="Vacío = no configurado: no se asume crédito fiscal">
-                <Input inputMode="decimal" className="num text-right" placeholder="no configurado" {...f.register('porcentajeCreditoFiscal', { setValueAs: (v: string) => (v === '' || v === null ? null : v) })} />
-              </Field>
+              {/* El crédito fiscal no se solicita al registrar el componente: se proyecta en el análisis financiero
+                  del proyecto. Un valor cargado antes se conserva sin cambios (no se edita ni se borra). */}
             </div>
           </fieldset>
           <div className="grid gap-4 sm:grid-cols-2">

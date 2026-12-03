@@ -158,7 +158,7 @@ CONTEXT:  PL/pgSQL function fn_servicio_recurso_validar() line 20 at RAISE
 ✓ I11 Acreditabilidad del IVA de los costos: no configurada = 0; 100 % separa el crédi
 ✓ I12 AE 60 % y utilidad 45 % del PV neto
 ERROR:  new row for relation "configuracion_financiera" violates check constraint "ck_conf_base_admin_externo"
-DETAIL:  Failing row contains (2, 5, 1, 1.500000, t, PRECIO_VENTA_BRUTO, 20.000000, t, PRECIO_VENTA_BRUTO, NETO_SOBRE_PRECIO_NETO, 35.000000, null, 10.000000, SEGUN_COMPONENTES, null, t, 30.000000, IVA_DEBITO, null, null, t, 10.000000, RESULTADO_ANTES_IMPUESTOS, null, 0.0000, t, 0.500000, PRECIO_VENTA_NETO, null, RETENCION_RECUPERABLE, 2026-12-03 14:56:12.918+00, Configuración predeterminada inicial: valores de referencia, no..., 1, 2026-12-03 14:56:12.918+00).
+DETAIL:  Failing row contains (2, 5, 1, 1.500000, t, PRECIO_VENTA_BRUTO, 20.000000, t, PRECIO_VENTA_BRUTO, NETO_SOBRE_PRECIO_NETO, 35.000000, null, 10.000000, SEGUN_COMPONENTES, null, t, 30.000000, IVA_DEBITO, null, null, t, 10.000000, RESULTADO_ANTES_IMPUESTOS, null, 0.0000, t, 0.500000, PRECIO_VENTA_NETO, null, RETENCION_RECUPERABLE, 2026-12-03 20:07:46.541+00, Configuración predeterminada inicial: valores de referencia, no..., 1, 2026-12-03 20:07:46.541+00, f, 0.000000, PRECIO_VENTA_NETO, null, 0.0000).
 ✓ I13 Porcentajes inválidos (-1, 100,01, texto, 7 decimales, vacío) y base de administ
 ✓ I14 Cambiar la cantidad de un componente: el análisis lo detecta y se recalcula
 ✓ I15 Recalcular 5 veces no duplica filas ni cambia importes

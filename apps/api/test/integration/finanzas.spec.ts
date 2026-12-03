@@ -119,7 +119,7 @@ describe('PRUEBAS 1 y 5 — presupuesto del cliente ₲110.000.000 con IVA', () 
     const detalle = r.detalle as { entrada: { parametros: { adminInterno: { porcentaje: string } } } };
     expect(detalle.entrada.parametros.adminInterno.porcentaje).toBe('1.5');
     const a = await admin.get(`/analisis/${ids.analisis}`);
-    expect(a.body.resultado.detalle.resultado.advertencias.join(' ')).toMatch(/no tienen configurada la acreditabilidad/);
+    expect(a.body.resultado.detalle.resultado.advertencias.join(' ')).toMatch(/no tienen acreditabilidad registrada/);
     expect(a.body.cumpleObjetivo).toBe(false);
   });
 });

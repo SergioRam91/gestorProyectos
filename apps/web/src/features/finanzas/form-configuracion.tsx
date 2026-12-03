@@ -96,15 +96,15 @@ export function FormConfiguracion({
         </div>
       </Card>
       <Card>
-        <CardHeader title="IVA" description="Los costos ya incluyen IVA; el precio de venta también. El IVA nunca se suma dos veces." />
+        <CardHeader title="IVA y crédito fiscal proyectado" description="El crédito fiscal no se carga en la adquisición: se proyecta aquí a partir del IVA contenido en las adquisiciones de la planilla. No se asume que todo el IVA sea acreditable." />
         <div className={cn(grid, 'p-4')}>
           {pctInput('tasaIva', 'Tasa de IVA de la venta', 'PV bruto = PV neto × (1 + tasa)')}
-          {select('tratamientoCredito', 'Crédito fiscal de los costos', TratamientoCredito)}
-          {v.tratamientoCredito === 'PORCENTAJE_UNIFORME' && pctInput('porcentajeCreditoUniforme', 'Crédito fiscal reconocido', 'IVA incluido en los costos')}
+          {select('tratamientoCredito', 'Determinación del crédito fiscal', TratamientoCredito)}
+          {v.tratamientoCredito === 'PORCENTAJE_UNIFORME' && pctInput('porcentajeCreditoUniforme', '% del IVA contenido proyectado como crédito', 'IVA contenido en las adquisiciones')}
         </div>
       </Card>
       <Card>
-        <CardHeader title="Impuestos y retenciones" description="Las retenciones afectan el flujo de caja; no son gastos definitivos." />
+        <CardHeader title="Impuestos y retenciones" description="Las retenciones recuperables afectan el efectivo disponible, no la utilidad. Ninguna tasa se aplica por defecto: active solo las que correspondan." />
         <div className="space-y-5 p-4">
           <div className={grid}>
             <div className="space-y-2">{aplica('rentaAplica', 'Aplica impuesto a la renta')}{pctInput('tasaRenta', 'Impuesto a la renta', etiqueta(String(v.baseRenta)), 'rentaAplica')}</div>
@@ -115,6 +115,17 @@ export function FormConfiguracion({
             <Field label="Ajuste fiscal (suma a la base)" error={errores.ajusteFiscalRenta}>
               <Input className="num text-right" inputMode="decimal" value={txt('ajusteFiscalRenta')} disabled={soloLectura || !v.rentaAplica} onChange={(e) => set('ajusteFiscalRenta', e.target.value)} />
             </Field>
+            <Field label="Deducciones aplicables (restan de la base)" error={errores.deduccionesRenta}>
+              <Input className="num text-right" inputMode="decimal" value={txt('deduccionesRenta')} disabled={soloLectura || !v.rentaAplica} onChange={(e) => set('deduccionesRenta', e.target.value)} />
+            </Field>
+          </div>
+          <div className={grid}>
+            <div className="space-y-2">{aplica('retencionRentaAplica', 'Aplica retención de renta')}{pctInput('porcentajeRetencionRenta', 'Retención de renta', etiqueta(String(v.baseRetencionRenta)), 'retencionRentaAplica')}</div>
+            {select('baseRetencionRenta', 'Base de la retención de renta', BaseRetencionDncp, !v.retencionRentaAplica)}
+            {v.baseRetencionRenta === 'MONTO_MANUAL' && (
+              <Field label="Monto base (retención de renta)" error={errores.montoBaseRetencionRenta}><Input className="num text-right" value={txt('montoBaseRetencionRenta')} disabled={soloLectura} onChange={(e) => set('montoBaseRetencionRenta', e.target.value)} /></Field>
+            )}
+            <p className="self-end text-xs text-muted-foreground">Se imputa al impuesto a la renta proyectado; el excedente queda como saldo a favor (no es gasto).</p>
           </div>
           <div className={grid}>
             <div className="space-y-2">{aplica('retencionIvaAplica', 'Aplica retención de IVA')}{pctInput('porcentajeRetencionIva', 'Retención de IVA', etiqueta(String(v.baseRetencionIva)), 'retencionIvaAplica')}</div>

@@ -126,7 +126,7 @@ export type BaseRenta = (typeof BaseRenta)[number];
 export const ModalidadConcepto = ['IMPORTE_FIJO', 'PCT_PRECIO_BRUTO', 'PCT_PRECIO_NETO'] as const;
 export type ModalidadConcepto = (typeof ModalidadConcepto)[number];
 
-export const ClasificacionConcepto = ['COSTO_DEFINITIVO', 'IMPUESTO_DEFINITIVO'] as const;
+export const ClasificacionConcepto = ['COSTO_DEFINITIVO', 'IMPUESTO_DEFINITIVO', 'RETENCION_RECUPERABLE', 'RETENCION_DEFINITIVA'] as const;
 export type ClasificacionConcepto = (typeof ClasificacionConcepto)[number];
 
 // ---------- Adquisición (nivel 1: costo de cada bien o servicio) ----------
@@ -185,7 +185,7 @@ export type BaseConceptoAdquisicion = (typeof BaseConceptoAdquisicion)[number];
 export const EstadoConceptoAdquisicion = ['ESTIMADO', 'CONFIRMADO', 'DESCARTADO'] as const;
 export type EstadoConceptoAdquisicion = (typeof EstadoConceptoAdquisicion)[number];
 
-export const MetodoCostosAdicionales = ['DETALLADO', 'ESTIMACION_PORCENTUAL'] as const;
+export const MetodoCostosAdicionales = ['DETALLADO', 'ESTIMACION_PORCENTUAL', 'ESTIMACION_IMPORTE_FIJO'] as const;
 export type MetodoCostosAdicionales = (typeof MetodoCostosAdicionales)[number];
 
 /** Estado del costo: confirmado, estimado, o migrado sin revisar (pendiente de revisión). */
@@ -258,7 +258,7 @@ export const ETIQUETAS: Record<string, string> = {
   VIATICOS: 'Viáticos', CONSUMIBLES: 'Consumibles', OTRO: 'Otro',
   COMPONENTES: 'Componentes', SERVICIOS: 'Servicios', OTROS: 'Otros costos de ejecución',
   GRAVADO: 'Gravado', EXENTO: 'Exento', NO_GRAVADO: 'No gravado',
-  SEGUN_COMPONENTES: 'Según cada componente', PORCENTAJE_UNIFORME: 'Porcentaje uniforme', SIN_CREDITO: 'Sin crédito fiscal',
+  SEGUN_COMPONENTES: 'Según la acreditabilidad registrada en cada adquisición (datos anteriores)', PORCENTAJE_UNIFORME: 'Porcentaje proyectado del IVA contenido en las adquisiciones', SIN_CREDITO: 'Sin crédito fiscal',
   UTILIDAD_DESEADA: 'Precio por utilidad deseada', PRESUPUESTO_CLIENTE: 'Presupuesto del cliente',
   NETO_SOBRE_PRECIO_NETO: 'Utilidad neta / precio neto', NETO_SOBRE_PRECIO_BRUTO: 'Utilidad neta / precio bruto',
   SOBRE_COSTO_ECONOMICO: 'Rentabilidad sobre costo económico', UTILIDAD_ABSOLUTA: 'Utilidad absoluta',
@@ -269,7 +269,7 @@ export const ETIQUETAS: Record<string, string> = {
   IVA_DEBITO: 'IVA débito', PRECIO_VENTA_NETO: 'Precio de venta neto', PRECIO_VENTA_BRUTO: 'Precio de venta bruto',
   RETENCION_RECUPERABLE: 'Retención recuperable', GASTO_DEFINITIVO: 'Gasto definitivo',
   RESULTADO_ANTES_IMPUESTOS: 'Resultado antes de impuestos',
-  COSTO_DEFINITIVO: 'Costo definitivo', IMPUESTO_DEFINITIVO: 'Impuesto definitivo',
+  COSTO_DEFINITIVO: 'Otro gasto definitivo', IMPUESTO_DEFINITIVO: 'Otro impuesto definitivo', RETENCION_DEFINITIVA: 'Retención definitiva (no recuperable)',
   INTERNA: 'Administración interna', EXTERNA: 'Administración externa',
   UTILIDAD_OBJETIVO: 'Utilidad objetivo',
   DISTRIBUIDOR_LOCAL: 'Compra a distribuidor local', DISTRIBUIDOR_EXTRANJERO: 'Compra a distribuidor extranjero',
@@ -285,7 +285,7 @@ export const ETIQUETAS: Record<string, string> = {
   PRECIO_ORIGEN: 'Precio de origen', VALOR_CIF: 'Valor CIF (origen + transporte internacional + seguro)',
   VALOR_ADUANA: 'Valor en aduana + aranceles + tasas', SUBTOTAL_ACUMULADO: 'Subtotal acumulado',
   ESTIMADO: 'Estimado', CONFIRMADO: 'Confirmado', DESCARTADO: 'Descartado', PENDIENTE_REVISION: 'Pendiente de revisión',
-  DETALLADO: 'Costos detallados', ESTIMACION_PORCENTUAL: 'Estimación porcentual',
+  DETALLADO: 'Costos detallados', ESTIMACION_PORCENTUAL: 'Estimación porcentual', ESTIMACION_IMPORTE_FIJO: 'Estimación por importe fijo',
 };
 
 /** Etiquetas de acreditabilidad (TOTAL/PARCIAL se repiten con otros enums). */

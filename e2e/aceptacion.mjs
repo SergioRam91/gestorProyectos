@@ -374,7 +374,7 @@ try {
     afirmar(Math.abs(Number(p.baseImponible) + Number(p.ivaIncluido) - Number(p.costoTotal)) < 0.0001, 'base imponible + IVA incluido = costo (no se suma IVA)');
     ids.total = p.costoTotal;
     await page.getByRole('tab', { name: 'Resumen' }).click();
-    await page.getByText('IVA incluido en los costos').waitFor();
+    await page.getByText('IVA contenido en los costos').waitFor();
     await foto('planilla-resumen-iva', { completa: true });
     await page.getByRole('tab', { name: /Ítems y componentes/ }).click();
   });

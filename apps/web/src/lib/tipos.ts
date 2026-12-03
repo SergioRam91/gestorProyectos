@@ -201,8 +201,9 @@ export interface Alternativa extends Precio {
   ivaModo: string;
   ivaAcreditabilidad: string;
   ivaPorcentajeAcreditable: Dec | null;
-  metodoCostos: 'DETALLADO' | 'ESTIMACION_PORCENTUAL';
+  metodoCostos: 'DETALLADO' | 'ESTIMACION_PORCENTUAL' | 'ESTIMACION_IMPORTE_FIJO';
   porcentajeEstimacion: Dec | null;
+  importeEstimacion: Dec | null;
   totalAdicionales: Dec;
   ivaContenido: Dec;
   ivaAdicional: Dec;
@@ -225,7 +226,7 @@ export interface ResultadoAdquisicionApi {
   precioOrigen: string;
   precio: { importe: string; ivaIncluido: string; ivaAdicional: string; iva: string; credito: string; total: string };
   metodo: string;
-  estimacion: { activa: boolean; porcentaje: string | null; importe: string | null; diferenciaConDetalle: string | null };
+  estimacion: { activa: boolean; tipo: 'PORCENTAJE' | 'IMPORTE_FIJO' | null; porcentaje: string | null; importe: string | null; diferenciaConDetalle: string | null };
   conceptos: { descripcion: string; categoria: string; grupo: string; estado: string; computado: boolean; motivoNoComputado: string | null; origen: string; importe: string; iva: string; credito: string; total: string }[];
   porGrupo: Record<string, string>;
   totalAdicionales: string;

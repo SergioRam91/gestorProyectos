@@ -65,6 +65,7 @@ export function inputDesdeDatos(d: Simulacion, pendienteRevision = false): Alter
     ivaPrecio: ivaDesdeDatos(d.ivaPrecio),
     metodo: d.metodoCostos,
     porcentajeEstimacion: d.porcentajeEstimacion ?? null,
+    importeEstimacion: d.importeEstimacion ?? null,
     pendienteRevision,
     conceptos: (d.conceptos ?? []).map((c) => ({
       descripcion: c.descripcion,
@@ -98,6 +99,7 @@ export function inputDesdeFila(a: FilaAlternativa): AlternativaAdquisicionInput 
     ivaPrecio: iva(a),
     metodo: a.metodoCostos,
     porcentajeEstimacion: s(a.porcentajeEstimacion),
+    importeEstimacion: s(a.importeEstimacion),
     pendienteRevision: a.pendienteRevision,
     conceptos: a.conceptos.map((c) => ({
       descripcion: c.descripcion,
@@ -271,6 +273,7 @@ export class AlternativasService {
       ivaPorcentajeAcreditable: d.ivaPrecio.acreditabilidad === 'PARCIAL' ? (d.ivaPrecio.porcentajeAcreditable ?? null) : null,
       metodoCostos: d.metodoCostos,
       porcentajeEstimacion: d.porcentajeEstimacion ?? null,
+      importeEstimacion: d.metodoCostos === 'ESTIMACION_IMPORTE_FIJO' ? (d.importeEstimacion ?? null) : null,
       // Guardada con modalidad y composición explícitas: queda revisada
       pendienteRevision: false,
       vigenteDesde: d.vigenteDesde ? new Date(d.vigenteDesde) : new Date(),

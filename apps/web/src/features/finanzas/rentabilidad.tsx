@@ -15,7 +15,7 @@ export const COLOR_GRUPO: Record<PasoCalculo['grupo'], { punto: string; texto: s
   IMPUESTO: { punto: 'bg-rose-500', texto: 'text-rose-700 dark:text-rose-300', etiqueta: 'Impuestos definitivos' },
   RETENCION: { punto: 'bg-orange-500', texto: 'text-orange-700 dark:text-orange-300', etiqueta: 'Retenciones' },
   UTILIDAD: { punto: 'bg-emerald-500', texto: 'text-emerald-700 dark:text-emerald-300', etiqueta: 'Utilidad' },
-  FLUJO: { punto: 'bg-teal-500', texto: 'text-teal-700 dark:text-teal-300', etiqueta: 'Flujo de caja' },
+  FLUJO: { punto: 'bg-teal-500', texto: 'text-teal-700 dark:text-teal-300', etiqueta: 'Efectivo disponible' },
 };
 
 export function Leyenda() {
@@ -29,41 +29,6 @@ export function Leyenda() {
 }
 
 const pct = (v: string | null) => (v === null ? '—' : formatPorcentaje(Number(v).toFixed(2)));
-
-function Kpi({ titulo, valor, moneda, sub, grupo, destacado }: { titulo: string; valor: string | null; moneda: string; sub?: React.ReactNode; grupo: PasoCalculo['grupo']; destacado?: boolean }) {
-  return (
-    <div className={cn('rounded-xl border bg-card p-3.5', destacado && 'border-primary/40 bg-primary-soft/40')}>
-      <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><span className={cn('size-2 rounded-full', COLOR_GRUPO[grupo].punto)} />{titulo}</p>
-      <Monto valor={valor} moneda={moneda} className={cn('mt-1 block font-semibold tracking-tight', destacado ? 'text-[22px]' : 'text-[17px]')} />
-      {sub && <p className="mt-0.5 text-xs text-muted-foreground">{sub}</p>}
-    </div>
-  );
-}
-
-/** Pantalla 1: resumen financiero. */
-export function ResumenFinanciero({ r, moneda }: { r: ResultadoCompleto; moneda: string }) {
-  const res = r.resultados;
-  return (
-    <div className="space-y-4">
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Kpi titulo="Precio de venta bruto (con IVA)" valor={r.precio.bruto} moneda={moneda} grupo="PRECIO" destacado sub={`IVA ${formatPorcentaje(Number(r.precio.tasaIva))} incluido`} />
-        <Kpi titulo="Utilidad neta" valor={res.utilidadNeta} moneda={moneda} grupo="UTILIDAD" destacado sub={<>Margen neto {pct(res.margenNeto)} · s/ costo {pct(res.rentabilidadSobreCosto)}</>} />
-        <Kpi titulo="Costo total del proyecto (con IVA)" valor={r.costos.costoProyecto} moneda={moneda} grupo="COSTO" sub={<>Costo económico <Monto valor={r.costos.costoEconomico} moneda={moneda} /></>} />
-        <Kpi titulo="Flujo de caja estimado" valor={r.flujo.flujoCaja} moneda={moneda} grupo="FLUJO" sub={<>Pendiente de recuperar <Monto valor={r.flujo.pendienteRecuperar} moneda={moneda} /></>} />
-      </div>
-      <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-6">
-        <Kpi titulo="Precio de venta neto" valor={r.precio.neto} moneda={moneda} grupo="PRECIO" />
-        <Kpi titulo="IVA débito" valor={r.precio.ivaDebito} moneda={moneda} grupo="IVA" />
-        <Kpi titulo={`Adm. interna (${formatPorcentaje(r.administracion.interna.porcentaje)} s/ bruto)`} valor={r.administracion.interna.importe} moneda={moneda} grupo="ADMINISTRACION" />
-        <Kpi titulo={`Adm. externa (${formatPorcentaje(r.administracion.externa.porcentaje)} s/ neto)`} valor={r.administracion.externa.importe} moneda={moneda} grupo="ADMINISTRACION" />
-        <Kpi titulo="Pólizas" valor={r.costoPolizas} moneda={moneda} grupo="POLIZA" />
-        <Kpi titulo="Impuesto a la renta" valor={res.impuestoRenta} moneda={moneda} grupo="IMPUESTO" />
-      </div>
-      <Objetivo r={r} moneda={moneda} />
-      {r.advertencias.map((a, i) => <Aviso key={i} tono="warning" icono={AlertTriangle}>{a}</Aviso>)}
-    </div>
-  );
-}
 
 export function Objetivo({ r, moneda }: { r: ResultadoCompleto; moneda: string }) {
   const o = r.objetivo;
@@ -103,7 +68,7 @@ export function AnalisisRentabilidad({ r, moneda }: { r: ResultadoCompleto; mone
       <Leyenda />
       <div className="grid gap-5 xl:grid-cols-2">
         <Card>
-          <CardHeader title="Estado de resultados económico" description="Ingresos netos de IVA. Las retenciones recuperables no se restan." />
+          <CardHeader title="Estado de resultados proyectado" description="Ingresos netos de IVA. Las retenciones recuperables no se restan." />
           <table className="w-full text-[13px]">
             <tbody>
               <Fila concepto="Ingresos netos de IVA (precio neto)" formula={formula('Precio de venta neto')} valor={r.precio.neto} moneda={moneda} grupo="PRECIO" />
@@ -118,30 +83,35 @@ export function AnalisisRentabilidad({ r, moneda }: { r: ResultadoCompleto; mone
               ))}
               {res.retencionDncpComoGasto !== '0.0000' && <Fila signo="−" concepto="Retención DNCP (gasto definitivo)" valor={res.retencionDncpComoGasto} moneda={moneda} grupo="IMPUESTO" />}
               <Fila signo="=" concepto="Utilidad antes de impuestos" formula={formula('Utilidad antes de impuestos')} valor={res.utilidadAntesImpuestos} moneda={moneda} grupo="UTILIDAD" fuerte />
-              <Fila signo="−" concepto="Impuesto a la renta" formula={formula('Impuesto a la renta')} valor={res.impuestoRenta} moneda={moneda} grupo="IMPUESTO" />
+              <Fila signo="−" concepto="Impuesto a la renta proyectado" formula={formula('Impuesto a la renta proyectado')} valor={res.impuestoRenta} moneda={moneda} grupo="IMPUESTO" />
               {r.conceptos.filter((c) => c.clasificacion === 'IMPUESTO_DEFINITIVO').map((c) => (
                 <Fila key={c.nombre} signo="−" concepto={c.nombre} formula="Impuesto definitivo adicional" valor={c.importe} moneda={moneda} grupo="IMPUESTO" />
               ))}
-              <Fila signo="=" concepto="Utilidad neta" formula={`Margen neto ${pct(res.margenNeto)} del precio neto · ${pct(res.margenSobrePrecioBruto)} del bruto · rentabilidad s/ costo ${pct(res.rentabilidadSobreCosto)}`} valor={res.utilidadNeta} moneda={moneda} grupo="UTILIDAD" fuerte />
+              {r.conceptos.filter((c) => c.clasificacion === 'RETENCION_DEFINITIVA').map((c) => (
+                <Fila key={c.nombre} signo="−" concepto={c.nombre} formula="Retención definitiva (no recuperable)" valor={c.importe} moneda={moneda} grupo="RETENCION" />
+              ))}
+              <Fila signo="=" concepto="Utilidad neta proyectada" formula={`Margen neto ${pct(res.margenNeto)} del precio neto · ${pct(res.margenSobrePrecioBruto)} del bruto · rentabilidad s/ costo ${pct(res.rentabilidadSobreCosto)}`} valor={res.utilidadNeta} moneda={moneda} grupo="UTILIDAD" fuerte />
             </tbody>
           </table>
         </Card>
         <Card>
-          <CardHeader title="Flujo financiero y fiscal" description="Lo que efectivamente entra y sale. No es la utilidad." />
+          <CardHeader title="Efectivo disponible proyectado" description="Lo que se estima que entra y sale. No es la utilidad ni un saldo de caja a una fecha." />
           <table className="w-full text-[13px]">
             <tbody>
               <Fila concepto="Precio final facturado (con IVA)" valor={f.precioFacturado} moneda={moneda} grupo="PRECIO" />
               <Fila signo="−" concepto="Retención de IVA" formula={formula('Retención de IVA')} valor={r.fiscal.retencionIva} moneda={moneda} grupo="RETENCION" />
               <Fila signo="−" concepto="Retención DNCP" formula={formula('Retención DNCP')} valor={r.fiscal.retencionDncp} moneda={moneda} grupo="RETENCION" />
+              {f.retenciones.renta !== '0.0000' && <Fila signo="−" concepto="Retención de renta" formula={formula('Retención de renta')} valor={f.retenciones.renta} moneda={moneda} grupo="RETENCION" />}
+              {f.retenciones.otras !== '0.0000' && <Fila signo="−" concepto="Otras retenciones" valor={f.retenciones.otras} moneda={moneda} grupo="RETENCION" />}
               <Fila signo="=" concepto="Importe efectivamente cobrado" valor={f.importeCobrado} moneda={moneda} grupo="FLUJO" fuerte />
               <Fila signo="−" concepto="Pagos a proveedores (con IVA)" valor={f.egresos.proveedores} moneda={moneda} grupo="COSTO" />
               <Fila signo="−" concepto="Administración" valor={f.egresos.administracion} moneda={moneda} grupo="ADMINISTRACION" />
               <Fila signo="−" concepto="Pólizas" valor={f.egresos.polizas} moneda={moneda} grupo="POLIZA" />
               {f.egresos.conceptos !== '0.0000' && <Fila signo="−" concepto="Otros conceptos" valor={f.egresos.conceptos} moneda={moneda} grupo="COSTO" />}
               <Fila signo="−" concepto="IVA a pagar" formula={formula('IVA a pagar')} valor={f.egresos.ivaAPagar} moneda={moneda} grupo="IVA" />
-              <Fila signo="−" concepto="Impuesto a la renta" valor={f.egresos.impuestoRenta} moneda={moneda} grupo="IMPUESTO" />
-              <Fila signo="=" concepto="Flujo de caja estimado" valor={f.flujoCaja} moneda={moneda} grupo="FLUJO" fuerte />
-              <Fila signo="+" concepto="Créditos fiscales pendientes (saldo de IVA a favor)" valor={f.creditosFiscalesPendientes} moneda={moneda} grupo="IVA" />
+              <Fila signo="−" concepto="Impuesto a la renta a pagar" formula={r.fiscal.retencionRenta !== '0.0000' ? 'Impuesto proyectado − retención de renta' : undefined} valor={f.egresos.impuestoRenta} moneda={moneda} grupo="IMPUESTO" />
+              <Fila signo="=" concepto="Efectivo disponible proyectado" valor={f.flujoCaja} moneda={moneda} grupo="FLUJO" fuerte />
+              <Fila signo="+" concepto="Saldos fiscales a favor (IVA y renta)" valor={f.creditosFiscalesPendientes} moneda={moneda} grupo="IVA" />
               <Fila signo="+" concepto="Retenciones pendientes de recuperar" valor={f.retencionesPendientes} moneda={moneda} grupo="RETENCION" />
               <Fila signo="=" concepto="Conciliación: flujo + pendiente de recuperar" formula={`Debe igualar la utilidad neta · diferencia ${f.conciliacion.diferencia}`} valor={f.conciliacion.flujoMasPendiente} moneda={moneda} grupo="UTILIDAD" fuerte />
             </tbody>
@@ -149,19 +119,22 @@ export function AnalisisRentabilidad({ r, moneda }: { r: ResultadoCompleto; mone
         </Card>
       </div>
       <Card>
-        <CardHeader title="Posición de IVA" />
+        <CardHeader title="Posición fiscal proyectada" />
         <dl className="grid gap-x-8 gap-y-2 p-4 text-[13px] sm:grid-cols-2 xl:grid-cols-3">
           {(
             [
               ['IVA débito (venta)', r.fiscal.ivaDebito],
-              ['IVA incluido en los costos', r.costos.ivaIncluido],
-              ['IVA crédito reconocido', r.fiscal.ivaCredito],
+              ['IVA contenido en las adquisiciones', r.costos.ivaIncluido],
+              ['IVA crédito proyectado', r.fiscal.ivaCredito],
               ['IVA no recuperable (en el costo)', r.costos.ivaNoRecuperable],
               ['IVA neto (débito − crédito)', r.fiscal.ivaNeto],
               ['Retención de IVA sufrida', r.fiscal.retencionIva],
               ['IVA a pagar', r.fiscal.ivaAPagar],
               ['Saldo de IVA a favor', r.fiscal.saldoIvaAFavor],
               ['Base imponible de renta', r.fiscal.baseImponibleRenta],
+              ['Retención de renta sufrida', r.fiscal.retencionRenta],
+              ['Impuesto a la renta a pagar', r.fiscal.rentaAPagar],
+              ['Saldo de renta a favor', r.fiscal.saldoRentaAFavor],
             ] as [string, string][]
           ).map(([k, v]) => (
             <div key={k} className="flex justify-between gap-3 border-b py-1.5"><dt className="text-muted-foreground">{k}</dt><dd><Monto valor={v} moneda={moneda} /></dd></div>
@@ -169,7 +142,7 @@ export function AnalisisRentabilidad({ r, moneda }: { r: ResultadoCompleto; mone
         </dl>
       </Card>
       <Aviso tono="info" icono={Info}>
-        El IVA débito no es ingreso propio y no se resta como gasto. El crédito fiscal ya está descontado en el costo económico y no se resta dos veces. Las retenciones recuperables afectan el flujo, no la utilidad.
+        Todos los importes son proyecciones. El IVA débito no es ingreso propio y no se resta como gasto. El crédito fiscal proyectado ya está descontado en el costo económico y no se resta dos veces. Las retenciones recuperables afectan el efectivo disponible, no la utilidad.
       </Aviso>
     </div>
   );

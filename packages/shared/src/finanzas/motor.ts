@@ -227,7 +227,9 @@ export interface ParametrosFinancieros {
   adminExterno: { activo: boolean; porcentaje: string };
   credito: { tratamiento: TratamientoCredito; porcentajeUniforme?: string | null };
   retencionIva: { aplica: boolean; porcentaje: string; base: BaseRetencionIva; montoBase?: string | null };
-  renta: { aplica: boolean; tasa: string; base: BaseRenta; montoBase?: string | null; ajusteFiscal?: string | null };
+  renta: { aplica: boolean; tasa: string; base: BaseRenta; montoBase?: string | null; ajusteFiscal?: string | null; deducciones?: string | null };
+  /** Retención del impuesto a la renta sufrida en el cobro: se imputa al impuesto proyectado (no es gasto). */
+  retencionRenta?: { aplica: boolean; porcentaje: string; base: BaseRetencionDncp; montoBase?: string | null };
   retencionDncp: { aplica: boolean; porcentaje: string; base: BaseRetencionDncp; montoBase?: string | null; tratamiento: TratamientoDncp };
   utilidad: { criterio: CriterioUtilidad; porcentaje?: string | null; absoluta?: string | null };
 }
@@ -315,6 +317,9 @@ export interface ResultadoAnalisis {
     impuestoRenta: string;
     impuestosDefinitivosAdicionales: string;
     impuestosDefinitivos: string;
+    deduccionesRenta: string;
+    /** Otras retenciones definitivas (no recuperables): afectan la utilidad. */
+    retencionesDefinitivas: string;
     utilidadNeta: string;
     /** Porcentajes con 4 decimales (35.0000 = 35 %); null si la base es cero. */
     margenNeto: string | null;
@@ -332,13 +337,22 @@ export interface ResultadoAnalisis {
     saldoIvaAFavor: string;
     baseImponibleRenta: string;
     impuestoRenta: string;
+    retencionRenta: string;
+    rentaAPagar: string;
+    saldoRentaAFavor: string;
+    otrasRetencionesRecuperables: string;
+    otrasRetencionesDefinitivas: string;
   };
   flujo: {
     precioFacturado: string;
     importeACobrar: string;
     importeCobrado: string;
+    retenciones: { iva: string; renta: string; dncp: string; otras: string; total: string };
     egresos: { proveedores: string; administracion: string; polizas: string; conceptos: string; ivaAPagar: string; impuestoRenta: string };
     totalEgresos: string;
+    /** Impuestos y pagos tributarios del período: IVA a pagar + renta a pagar + otros impuestos definitivos. */
+    impuestosYPagos: string;
+    /** Efectivo disponible proyectado (estimación consolidada, sin cronograma de cobros y pagos). */
     flujoCaja: string;
     retencionesPendientes: string;
     creditosFiscalesPendientes: string;
@@ -364,6 +378,7 @@ interface ParametrosValidados {
   costoEconomico: Dec;
   ri: Dec;
   rd: Dec;
+  rr: Dec;
   renta: Dec;
 }
 
@@ -391,6 +406,7 @@ function validar(e: EntradaAnalisis): ParametrosValidados {
     costoEconomico: costoBruto.sub(credito),
     ri: pct(p.retencionIva.porcentaje, 'Retención de IVA'),
     rd: pct(p.retencionDncp.porcentaje, 'Retención DNCP'),
+    rr: p.retencionRenta?.aplica ? pct(p.retencionRenta.porcentaje, 'Retención de renta') : new D(0),
     renta: pct(p.renta.tasa, 'Tasa del impuesto a la renta'),
   };
 }
@@ -489,10 +505,10 @@ function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): Resulta
   const C = v.costoEconomico;
   paso('COSTO', 'Costo total del proyecto (con IVA incluido)', 'Σ costos de ejecución de la planilla', v.costoBruto);
   paso('IVA', 'IVA incluido en los costos', 'Σ (costo − costo / (1 + tasa))', v.iva);
-  paso('IVA', 'Crédito fiscal recuperable', v.tratamientoCredito === 'SEGUN_COMPONENTES' ? 'Σ IVA × % acreditable de cada componente' : v.tratamientoCredito === 'PORCENTAJE_UNIFORME' ? `IVA incluido × ${p.credito.porcentajeUniforme} %` : 'Sin crédito fiscal', v.credito);
+  paso('IVA', 'Crédito fiscal proyectado', v.tratamientoCredito === 'SEGUN_COMPONENTES' ? 'Σ IVA × % acreditable registrado en cada adquisición (datos anteriores)' : v.tratamientoCredito === 'PORCENTAJE_UNIFORME' ? `IVA contenido en las adquisiciones × ${p.credito.porcentajeUniforme} % proyectado como acreditable` : 'Sin crédito fiscal', v.credito);
   paso('COSTO', 'Costo económico', 'Costo con IVA − crédito fiscal recuperable', C);
   if (v.tratamientoCredito === 'SEGUN_COMPONENTES' && (e.costos.lineasSinCreditoConfigurado ?? 0) > 0) {
-    adv.push(`${e.costos.lineasSinCreditoConfigurado} línea(s) de costo no tienen configurada la acreditabilidad del IVA: se tomó crédito fiscal 0 (no se asume acreditabilidad).`);
+    adv.push(`${e.costos.lineasSinCreditoConfigurado} línea(s) de costo no tienen acreditabilidad registrada: su crédito proyectado es 0 (no se asume que el IVA contenido sea acreditable). Defina en la configuración del escenario el % del IVA contenido que se proyecta acreditar.`);
   }
 
   // Administración (reglas invariables)
@@ -513,8 +529,17 @@ function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): Resulta
   // Conceptos adicionales
   const conceptos = (e.conceptos ?? []).filter((c) => c.activo !== false).map((c) => ({ nombre: c.nombre, clasificacion: c.clasificacion, importe: importeConcepto(c, pvb, pvn) }));
   const costosAd = conceptos.filter((c) => c.clasificacion === 'COSTO_DEFINITIVO').reduce((s, c) => s.add(c.importe), new D(0));
-  const impuestosAd = conceptos.filter((c) => c.clasificacion === 'IMPUESTO_DEFINITIVO').reduce((s, c) => s.add(c.importe), new D(0));
-  for (const c of conceptos) paso(c.clasificacion === 'COSTO_DEFINITIVO' ? 'COSTO' : 'IMPUESTO', c.nombre, c.clasificacion === 'COSTO_DEFINITIVO' ? 'Costo definitivo adicional' : 'Impuesto definitivo adicional', c.importe);
+  const sumaClase = (k: ClasificacionConcepto) => conceptos.filter((c) => c.clasificacion === k).reduce((s, c) => s.add(c.importe), new D(0));
+  const impuestosAd = sumaClase('IMPUESTO_DEFINITIVO');
+  const retOtrasRec = sumaClase('RETENCION_RECUPERABLE');
+  const retOtrasDef = sumaClase('RETENCION_DEFINITIVA');
+  const DESC_CONCEPTO: Record<ClasificacionConcepto, [PasoCalculo['grupo'], string]> = {
+    COSTO_DEFINITIVO: ['COSTO', 'Gasto definitivo adicional'],
+    IMPUESTO_DEFINITIVO: ['IMPUESTO', 'Impuesto definitivo adicional'],
+    RETENCION_RECUPERABLE: ['RETENCION', 'Otra retención recuperable: solo flujo'],
+    RETENCION_DEFINITIVA: ['RETENCION', 'Otra retención definitiva: afecta la utilidad'],
+  };
+  for (const c of conceptos) paso(DESC_CONCEPTO[c.clasificacion][0], c.nombre, DESC_CONCEPTO[c.clasificacion][1], c.importe);
 
   // Retenciones
   let RI = new D(0);
@@ -529,6 +554,13 @@ function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): Resulta
     RD = aplicarPct(base, v.rd);
     paso('RETENCION', 'Retención DNCP', `${NOMBRE_BASE[p.retencionDncp.base]} ${s4(base)} × ${v.rd} % (${p.retencionDncp.tratamiento === 'GASTO_DEFINITIVO' ? 'gasto definitivo' : 'recuperable: solo flujo'})`, RD);
   }
+  let RR = new D(0);
+  if (p.retencionRenta?.aplica) {
+    const rr = p.retencionRenta;
+    const base = rr.base === 'PRECIO_VENTA_NETO' ? pvn : rr.base === 'PRECIO_VENTA_BRUTO' ? pvb : noNeg(rr.montoBase, 'Monto base de retención de renta');
+    RR = aplicarPct(base, v.rr);
+    paso('RETENCION', 'Retención de renta', `${NOMBRE_BASE[rr.base]} ${s4(base)} × ${v.rr} % (imputable al impuesto a la renta)`, RR);
+  }
   const dncpGasto = p.retencionDncp.tratamiento === 'GASTO_DEFINITIVO' ? RD : new D(0);
   const dncpRecuperable = RD.sub(dncpGasto);
 
@@ -537,15 +569,18 @@ function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): Resulta
   paso('UTILIDAD', 'Utilidad antes de impuestos', 'PV neto − costo económico − adm. interna − adm. externa − pólizas − costos definitivos', RAI);
   let BIR = new D(0);
   let IR = new D(0);
+  let DED = new D(0);
   if (p.renta.aplica) {
     const base = p.renta.base === 'RESULTADO_ANTES_IMPUESTOS' ? RAI : p.renta.base === 'PRECIO_VENTA_NETO' ? pvn : num(p.renta.montoBase, 'Monto base del impuesto a la renta');
-    BIR = r4(base.add(p.renta.ajusteFiscal ? num(p.renta.ajusteFiscal, 'Ajuste fiscal') : 0));
+    DED = p.renta.deducciones ? noNeg(p.renta.deducciones, 'Deducciones del impuesto a la renta') : new D(0);
+    const ajuste = p.renta.ajusteFiscal ? num(p.renta.ajusteFiscal, 'Ajuste fiscal') : new D(0);
+    BIR = r4(base.add(ajuste).sub(DED));
     IR = aplicarPct(D.max(BIR, 0), v.renta);
-    paso('IMPUESTO', 'Base imponible del impuesto a la renta', `${NOMBRE_BASE[p.renta.base]}${p.renta.ajusteFiscal && !new D(p.renta.ajusteFiscal).isZero() ? ` + ajuste ${p.renta.ajusteFiscal}` : ''}`, BIR);
-    paso('IMPUESTO', 'Impuesto a la renta', `max(0, base) × ${v.renta} %`, IR);
+    paso('IMPUESTO', 'Base imponible del impuesto a la renta', `${NOMBRE_BASE[p.renta.base]}${!ajuste.isZero() ? ` + ajuste ${s4(ajuste)}` : ''}${!DED.isZero() ? ` − deducciones ${s4(DED)}` : ''}`, BIR);
+    paso('IMPUESTO', 'Impuesto a la renta proyectado', `max(0, base) × ${v.renta} %`, IR);
   }
-  const UN = RAI.sub(IR).sub(impuestosAd);
-  paso('UTILIDAD', 'Utilidad neta', 'Utilidad antes de impuestos − impuesto a la renta − otros impuestos definitivos', UN);
+  const UN = RAI.sub(IR).sub(impuestosAd).sub(retOtrasDef);
+  paso('UTILIDAD', 'Utilidad neta proyectada', 'Utilidad antes de impuestos − impuesto a la renta − otros impuestos y retenciones definitivas (las retenciones recuperables no se restan)', UN);
   const ratio = (a: Dec, b: Dec) => (b.isZero() ? null : s4(a.div(b).mul(CIEN)));
 
   // Fiscal y flujo
@@ -553,19 +588,24 @@ function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): Resulta
   const posicion = ivaNeto.sub(RI);
   const ivaAPagar = D.max(posicion, 0);
   const saldoFavor = D.max(posicion.neg(), 0);
-  const cobrado = pvb.sub(RI).sub(RD);
-  const egresos = { proveedores: v.costoBruto, administracion: AI.add(AE), polizas: POL, conceptos: costosAd.add(impuestosAd), ivaAPagar, impuestoRenta: IR };
+  // La retención de renta se imputa al impuesto proyectado; el excedente queda como saldo a favor (no es gasto).
+  const rentaAPagar = D.max(IR.sub(RR), 0);
+  const saldoRentaFavor = D.max(RR.sub(IR), 0);
+  const totalRet = RI.add(RD).add(RR).add(retOtrasRec).add(retOtrasDef);
+  const cobrado = pvb.sub(totalRet);
+  const egresos = { proveedores: v.costoBruto, administracion: AI.add(AE), polizas: POL, conceptos: costosAd.add(impuestosAd), ivaAPagar, impuestoRenta: rentaAPagar };
   const totalEgresos = Object.values(egresos).reduce((s, x) => s.add(x), new D(0));
   const flujoCaja = cobrado.sub(totalEgresos);
-  const pendiente = saldoFavor.add(dncpRecuperable);
-  paso('FLUJO', 'Importe efectivamente cobrado', 'PV bruto − retención de IVA − retención DNCP', cobrado);
-  paso('FLUJO', 'IVA a pagar', 'max(0, IVA débito − crédito fiscal − retención de IVA)', ivaAPagar);
-  paso('FLUJO', 'Flujo de caja estimado', 'Cobrado − (proveedores con IVA + administración + pólizas + otros + IVA a pagar + renta)', flujoCaja);
-  paso('FLUJO', 'Pendiente de recuperar', 'Saldo de IVA a favor + retención DNCP recuperable', pendiente);
+  const pendiente = saldoFavor.add(dncpRecuperable).add(saldoRentaFavor).add(retOtrasRec);
+  paso('FLUJO', 'Importe efectivamente cobrado', 'PV bruto − retenciones (IVA, renta, DNCP y otras)', cobrado);
+  paso('FLUJO', 'IVA a pagar', 'max(0, IVA débito − crédito fiscal proyectado − retención de IVA)', ivaAPagar);
+  if (RR.gt(0)) paso('FLUJO', 'Impuesto a la renta a pagar', 'max(0, impuesto a la renta − retención de renta)', rentaAPagar);
+  paso('FLUJO', 'Efectivo disponible proyectado', 'Cobrado − (proveedores con IVA + administración + pólizas + otros + IVA a pagar + renta a pagar)', flujoCaja);
+  paso('FLUJO', 'Pendiente de recuperar', 'Saldo de IVA a favor + saldo de renta a favor + retenciones recuperables (DNCP y otras)', pendiente);
   const flujoMasPendiente = flujoCaja.add(pendiente);
 
   const objetivo = objetivoUtilidad(e, pvb, pvn, C);
-  if (UN.lt(objetivo)) adv.push(`La utilidad neta (${s4(UN)}) es inferior a la deseada (${s4(objetivo)}); diferencia ${s4(objetivo.sub(UN))}.`);
+  if (UN.lt(objetivo)) adv.push(`La utilidad neta proyectada (${s4(UN)}) es inferior a la deseada (${s4(objetivo)}); diferencia ${s4(objetivo.sub(UN))}.`);
   if (UN.lt(0)) adv.push('El escenario produce pérdida.');
 
   return {
@@ -587,7 +627,9 @@ function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): Resulta
       baseImponibleRenta: s4(BIR),
       impuestoRenta: s4(IR),
       impuestosDefinitivosAdicionales: s4(impuestosAd),
-      impuestosDefinitivos: s4(IR.add(impuestosAd)),
+      impuestosDefinitivos: s4(IR.add(impuestosAd).add(retOtrasDef)),
+      deduccionesRenta: s4(DED),
+      retencionesDefinitivas: s4(retOtrasDef),
       utilidadNeta: s4(UN),
       margenNeto: ratio(UN, pvn),
       margenSobrePrecioBruto: ratio(UN, pvb),
@@ -604,11 +646,17 @@ function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): Resulta
       saldoIvaAFavor: s4(saldoFavor),
       baseImponibleRenta: s4(BIR),
       impuestoRenta: s4(IR),
+      retencionRenta: s4(RR),
+      rentaAPagar: s4(rentaAPagar),
+      saldoRentaAFavor: s4(saldoRentaFavor),
+      otrasRetencionesRecuperables: s4(retOtrasRec),
+      otrasRetencionesDefinitivas: s4(retOtrasDef),
     },
     flujo: {
       precioFacturado: s4(pvb),
       importeACobrar: s4(pvb),
       importeCobrado: s4(cobrado),
+      retenciones: { iva: s4(RI), renta: s4(RR), dncp: s4(RD), otras: s4(retOtrasRec.add(retOtrasDef)), total: s4(totalRet) },
       egresos: {
         proveedores: s4(egresos.proveedores),
         administracion: s4(egresos.administracion),
@@ -618,9 +666,10 @@ function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): Resulta
         impuestoRenta: s4(egresos.impuestoRenta),
       },
       totalEgresos: s4(totalEgresos),
+      impuestosYPagos: s4(ivaAPagar.add(rentaAPagar).add(impuestosAd)),
       flujoCaja: s4(flujoCaja),
-      retencionesPendientes: s4(dncpRecuperable),
-      creditosFiscalesPendientes: s4(saldoFavor),
+      retencionesPendientes: s4(dncpRecuperable.add(retOtrasRec)),
+      creditosFiscalesPendientes: s4(saldoFavor.add(saldoRentaFavor)),
       pendienteRecuperar: s4(pendiente),
       conciliacion: { utilidadNeta: s4(UN), flujoMasPendiente: s4(flujoMasPendiente), diferencia: s4(flujoMasPendiente.sub(UN)) },
     },

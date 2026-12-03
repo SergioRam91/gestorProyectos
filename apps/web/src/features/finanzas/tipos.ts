@@ -33,6 +33,11 @@ export interface ConfiguracionFin {
   baseRetencionDncp: string;
   montoBaseRetencionDncp: Dec | null;
   tratamientoDncp: string;
+  retencionRentaAplica: boolean;
+  porcentajeRetencionRenta: Dec;
+  baseRetencionRenta: string;
+  montoBaseRetencionRenta: Dec | null;
+  deduccionesRenta: Dec;
   fechaVigencia: string;
   observaciones: string | null;
   creador?: { nombre: string; apellido: string } | null;
@@ -199,7 +204,8 @@ export const CAMPOS_CONFIG = [
   'criterioUtilidad', 'porcentajeUtilidadDeseada', 'utilidadAbsolutaDeseada', 'tasaIva', 'tratamientoCredito',
   'porcentajeCreditoUniforme', 'retencionIvaAplica', 'porcentajeRetencionIva', 'baseRetencionIva', 'montoBaseRetencionIva',
   'condicionRetencionIva', 'rentaAplica', 'tasaRenta', 'baseRenta', 'montoBaseRenta', 'ajusteFiscalRenta',
-  'retencionDncpAplica', 'porcentajeRetencionDncp', 'baseRetencionDncp', 'montoBaseRetencionDncp', 'tratamientoDncp', 'observaciones',
+  'retencionDncpAplica', 'porcentajeRetencionDncp', 'baseRetencionDncp', 'montoBaseRetencionDncp', 'tratamientoDncp',
+  'retencionRentaAplica', 'porcentajeRetencionRenta', 'baseRetencionRenta', 'montoBaseRetencionRenta', 'deduccionesRenta', 'observaciones',
 ] as const;
 
 export function soloParametros(c: Partial<ConfiguracionFin>) {
