@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-12-03T11:49:15.869Z",
+  "fecha": "2026-12-03T15:09:03.816Z",
   "casos": [
     {
       "id": "X01",
@@ -11,7 +11,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 715,
+      "ms": 922,
       "verificaciones": [
         {
           "ok": true,
@@ -29,11 +29,11 @@
       "requisito": "RF 14.15 sin secretos en el repositorio",
       "descripcion": "Barrido de archivos versionados en git en busca de secretos",
       "esperado": "Sin claves reales; .env ignorados",
-      "obtenido": "266 archivos; .env versionados 0; secretos 0; .env y .entorno ignorados: 3/3",
+      "obtenido": "283 archivos; .env versionados 0; secretos 0; .env y .entorno ignorados: 3/3",
       "estado": "APROBADO",
       "evidencia": "Las pruebas automatizadas contienen contraseñas ficticias de cuentas de prueba (no son credenciales reales).",
       "defectos": [],
-      "ms": 17,
+      "ms": 37,
       "verificaciones": [
         {
           "ok": true,
@@ -47,11 +47,11 @@
       "requisito": "RF 14.14 migraciones",
       "descripcion": "Esquema de BD = migraciones = schema.prisma (sin deriva)",
       "esperado": "Sin diferencias",
-      "obtenido": "5 migraciones; diferencias: ninguna",
+      "obtenido": "6 migraciones; diferencias: ninguna",
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 994,
+      "ms": 1346,
       "verificaciones": [
         {
           "ok": true,
@@ -65,15 +65,15 @@
       "requisito": "RF 14.16 pruebas",
       "descripcion": "Suites automatizadas del proyecto (unitarias e integración)",
       "esperado": "Todas pasan",
-      "obtenido": "motor de cálculo: 41 pruebas; integración: 90 passed, 90 total",
+      "obtenido": "motor de cálculo: 66 pruebas; integración: 114 passed, 114 total",
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 28723,
+      "ms": 55002,
       "verificaciones": [
         {
           "ok": true,
-          "msg": "41 vitest; jest 90 passed, 90 total; fallidas: "
+          "msg": "66 vitest; jest 114 passed, 114 total; fallidas: "
         }
       ]
     },
@@ -83,11 +83,11 @@
       "requisito": "RF 14.18 documentación de endpoints",
       "descripcion": "Swagger documenta los endpoints (fuera de producción) y no se publica en producción",
       "esperado": "Producción: /api/docs 404; desarrollo: todas las rutas en el OpenAPI",
-      "obtenido": "producción: 404; desarrollo: 97 rutas, 123 operaciones (20 rutas de análisis financiero), 50 con esquema de cuerpo",
+      "obtenido": "producción: 404; desarrollo: 106 rutas, 136 operaciones (21 rutas de análisis financiero), 56 con esquema de cuerpo",
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1037,
+      "ms": 1051,
       "verificaciones": [
         {
           "ok": true,
@@ -95,7 +95,7 @@
         },
         {
           "ok": true,
-          "msg": "123 operaciones; rutas de finanzas 20"
+          "msg": "136 operaciones; rutas de finanzas 21"
         }
       ]
     },
@@ -109,7 +109,7 @@
       "estado": "APROBADO",
       "evidencia": "Instalador verificado en copia limpia y Docker verificado con adaptación de red el 2026-12-02 (sesión previa); en esta auditoría NO se repitió en Windows 11.",
       "defectos": [],
-      "ms": 23,
+      "ms": 36,
       "verificaciones": [
         {
           "ok": true,

@@ -195,7 +195,8 @@ try {
     await page.getByText('HK-DOMO-4MP').waitFor();
     await foto('catalogo-componentes');
     await page.goto(`${BASE}/catalogo/componentes/${ids.FG50}`);
-    await page.getByText('Menor costo').waitFor();
+    await page.getByText('Alternativas de adquisición', { exact: true }).waitFor();
+    await page.getByText(/alternativas migradas están pendientes de revisión/).waitFor();
     await foto('catalogo-ficha-componente');
   });
 
@@ -309,7 +310,7 @@ try {
     await page.getByRole('menuitem', { name: 'Agregar componente' }).click();
     await page.getByLabel('Buscar componente').fill('FG-50G');
     await page.getByRole('option').filter({ hasText: 'FG-50G' }).first().click();
-    await page.getByText('Origen del costo').waitFor();
+    await page.getByRole('dialog').getByText('Alternativa de adquisición', { exact: true }).waitFor();
     await foto('planilla-agregar-componente');
     await page.getByRole('dialog').getByRole('button', { name: 'Agregar', exact: true }).click();
     await page.getByRole('dialog').waitFor({ state: 'detached' });
@@ -321,7 +322,7 @@ try {
     await agregarComp('002', 'FG-50G', { cantidad: '2', dist: 'Mayorista Redes SRL', ro: true, nro: 'DR-FTNT-2026-0912' });
     await agregarComp('002', 'FC-50G-3Y', { cantidad: '2' });
     // 2 × 641,90 + 2 × 310,50 = 1.904,80
-    await page.getByText('US$ 1.904,80').waitFor();
+    await page.getByText('US$ 1.904,80').first().waitFor();
     await page.getByText('RO parcial').waitFor();
   });
 
@@ -346,7 +347,7 @@ try {
     const cant = page.getByLabel('Cantidad de UB-USW-24P');
     await cant.fill('4');
     await cant.press('Enter');
-    await page.getByText('US$ 1.516,00').waitFor(); // 4 × 379
+    await page.getByText('US$ 1.516,00').first().waitFor(); // 4 × 379
     await foto('planilla-editor-items', { completa: true });
   });
 

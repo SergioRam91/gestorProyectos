@@ -146,12 +146,98 @@ export interface Precio {
   id: number;
   idDistribuidor: number;
   codigoProveedor: string | null;
+  /** Costo total bruto de adquisición (precio de origen + adicionales + IVA adicional). */
   costoAdquisicion: Dec;
   moneda: 'USD' | 'PYG';
   vigenteDesde: string;
   vigenteHasta: string | null;
   estado: string;
   distribuidor: { id: number; razonSocial: string };
+}
+
+export type EstadoCosto = 'CONFIRMADO' | 'ESTIMADO' | 'PENDIENTE_REVISION';
+
+export interface ConceptoAdquisicion {
+  id: number;
+  orden: number;
+  descripcion: string;
+  categoria: string;
+  tipoCalculo: string;
+  importe: Dec | null;
+  moneda: 'USD' | 'PYG';
+  tipoCambio: Dec | null;
+  fechaTipoCambio: string | null;
+  fuenteTipoCambio: string | null;
+  base: string | null;
+  porcentaje: Dec | null;
+  formula: string | null;
+  ivaCondicion: string;
+  ivaTasa: Dec;
+  ivaModo: string;
+  ivaAcreditabilidad: string;
+  ivaPorcentajeAcreditable: Dec | null;
+  proveedorResponsable: string | null;
+  documentoRespaldo: string | null;
+  observaciones: string | null;
+  estado: string;
+  importeCalculado: Dec;
+  ivaCalculado: Dec;
+  creditoCalculado: Dec;
+  totalCalculado: Dec;
+  computado: boolean;
+}
+
+/** Alternativa de adquisición: cómo y a qué costo se adquiere un bien o servicio. */
+export interface Alternativa extends Precio {
+  idComponente: number;
+  nombre: string | null;
+  modalidad: string | null;
+  codigoIncoterm: string | null;
+  lugarConvenido: string | null;
+  idPaisOrigen: number | null;
+  precioBrutoOrigen: Dec;
+  ivaCondicion: string;
+  ivaTasa: Dec;
+  ivaModo: string;
+  ivaAcreditabilidad: string;
+  ivaPorcentajeAcreditable: Dec | null;
+  metodoCostos: 'DETALLADO' | 'ESTIMACION_PORCENTUAL';
+  porcentajeEstimacion: Dec | null;
+  totalAdicionales: Dec;
+  ivaContenido: Dec;
+  ivaAdicional: Dec;
+  creditoReconocido: Dec;
+  costoEconomico: Dec;
+  importeEstimado: Dec;
+  estadoCosto: EstadoCosto;
+  pendienteRevision: boolean;
+  preferida: boolean;
+  observaciones: string | null;
+  detalleCalculo: ResultadoAdquisicionApi | null;
+  incoterm: { codigo: string; nombre: string } | null;
+  paisOrigen: { id: number; nombre: string; codigo: string } | null;
+  conceptos: ConceptoAdquisicion[];
+  _count?: { usosEnPlanillas: number };
+}
+
+export interface ResultadoAdquisicionApi {
+  moneda: string;
+  precioOrigen: string;
+  precio: { importe: string; ivaIncluido: string; ivaAdicional: string; iva: string; credito: string; total: string };
+  metodo: string;
+  estimacion: { activa: boolean; porcentaje: string | null; importe: string | null; diferenciaConDetalle: string | null };
+  conceptos: { descripcion: string; categoria: string; grupo: string; estado: string; computado: boolean; motivoNoComputado: string | null; origen: string; importe: string; iva: string; credito: string; total: string }[];
+  porGrupo: Record<string, string>;
+  totalAdicionales: string;
+  ivaContenido: string;
+  ivaAdicional: string;
+  ivaTotal: string;
+  creditoReconocido: string;
+  costoTotalBruto: string;
+  costoEconomico: string;
+  importeEstimado: string;
+  estadoCosto: EstadoCosto;
+  advertencias: string[];
 }
 
 export interface LineaPlanilla {
@@ -187,6 +273,18 @@ export interface LineaPlanilla {
   ivaIncluido: Dec | null;
   creditoFiscal: Dec | null;
   costoEconomico: Dec | null;
+  // Snapshot de la alternativa de adquisición (importes unitarios en la moneda original)
+  idAlternativa: number | null;
+  modalidadSnapshot: string | null;
+  incotermSnapshot: string | null;
+  lugarConvenidoSnapshot: string | null;
+  precioOrigenSnapshot: Dec | null;
+  costosAdicionalesSnapshot: Dec | null;
+  ivaUnitarioSnapshot: Dec | null;
+  creditoUnitarioSnapshot: Dec | null;
+  costoEconomicoUnitarioSnapshot: Dec | null;
+  estadoCosto: EstadoCosto | null;
+  composicionSnapshot: (Record<string, unknown> & { nombre?: string | null; proveedor?: string; conceptos?: { descripcion: string; categoria: string; total: string; iva: string; credito: string; computado: boolean; estado: string }[] }) | null;
   recursos: {
     id: number;
     codigoSnapshot: string;
@@ -252,6 +350,9 @@ export interface Planilla {
   costoBienes: Dec;
   costoServicios: Dec;
   // Reingeniería: costo de ejecución con IVA incluido y su desglose
+  /** Calidad del costo: pendiente = costoEjecucion − costoConfirmado − costoEstimado. */
+  costoConfirmado: Dec;
+  costoEstimado: Dec;
   modeloCalculo: 'LEGACY_V1' | 'EJECUCION_V2';
   costoEjecucion: Dec;
   costoGrupoComponentes: Dec;

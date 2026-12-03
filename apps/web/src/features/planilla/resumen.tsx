@@ -1,5 +1,5 @@
 'use client';
-import { formatNumero } from '@erp/shared';
+import { formatMonto, formatNumero } from '@erp/shared';
 import Decimal from 'decimal.js';
 import { Calculator } from 'lucide-react';
 import Link from 'next/link';
@@ -11,6 +11,37 @@ import { cn } from '@/lib/utils';
 const esLegacy = (p: Planilla) => p.modeloCalculo === 'LEGACY_V1';
 
 /** Panel lateral con el costo de ejecución (valores del servidor; todos con IVA incluido). */
+/** Calidad del costo: qué parte está confirmada, estimada o pendiente (pendiente = total − confirmado − estimado). */
+function CalidadCosto({ p }: { p: Planilla }) {
+  const total = Number(p.costoEjecucion);
+  const conf = Number(p.costoConfirmado ?? 0);
+  const est = Number(p.costoEstimado ?? 0);
+  const pend = Math.max(0, total - conf - est);
+  if (!total) return null;
+  const seg: [string, number, string][] = [
+    ['Confirmado', conf, 'bg-success'],
+    ['Estimado', est, 'bg-warning'],
+    ['Pendiente', pend, 'bg-destructive/70'],
+  ];
+  return (
+    <div className="border-t px-4 py-3 text-xs" aria-label="Calidad del costo">
+      <p className="mb-1.5 font-medium text-foreground/80">Calidad del costo</p>
+      <div className="flex h-1.5 overflow-hidden rounded-full bg-muted">
+        {seg.map(([k, v, c]) => v > 0 && <div key={k} className={c} style={{ width: `${(v / total) * 100}%` }} />)}
+      </div>
+      <dl className="mt-2 space-y-1">
+        {seg.map(([k, v, c]) => (
+          <div key={k} className="flex items-center justify-between gap-2">
+            <dt className="flex items-center gap-1.5 text-muted-foreground"><span className={cn('size-2 rounded-full', c)} />{k}</dt>
+            <dd className="num">{formatMonto(v.toFixed(4))} <span className="text-muted-foreground">({((v / total) * 100).toFixed(1)} %)</span></dd>
+          </div>
+        ))}
+      </dl>
+      {pend > 0 && <p className="mt-1.5 text-muted-foreground">Pendiente: líneas con costo de referencia, servicios por recursos, costos modificados o alternativas migradas sin revisar.</p>}
+    </div>
+  );
+}
+
 export function PanelTotales({ p }: { p: Planilla }) {
   const legacy = esLegacy(p);
   const filas: [string, string, boolean?][] = legacy
@@ -46,6 +77,7 @@ export function PanelTotales({ p }: { p: Planilla }) {
           </div>
         ))}
       </dl>
+      {!legacy && <CalidadCosto p={p} />}
       {!legacy && p.lineasSinCredito > 0 && (
         <p className="border-t px-4 py-2 text-xs text-warning">{p.lineasSinCredito} línea(s) sin acreditabilidad de IVA configurada: no se asume crédito fiscal.</p>
       )}

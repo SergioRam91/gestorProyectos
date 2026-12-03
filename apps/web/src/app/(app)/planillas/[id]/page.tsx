@@ -190,7 +190,7 @@ export default function EditorPlanilla({ params }: { params: Promise<{ id: strin
         </Aviso>
       )}
 
-      <div className="grid gap-5 xl:grid-cols-[1fr_300px]">
+      <div className="grid gap-5 2xl:grid-cols-[1fr_300px]">
         <Tabs defaultValue="items" className="min-w-0">
           <TabsList className="mb-4">
             <TabsTrigger value="items"><Layers /> Ítems y componentes <span className="num text-xs text-muted-foreground">{p.items.length}</span></TabsTrigger>
@@ -203,7 +203,7 @@ export default function EditorPlanilla({ params }: { params: Promise<{ id: strin
           <TabsContent value="admin"><CostosAdministrativosHistoricos planilla={p} /></TabsContent>
           <TabsContent value="resumen"><ResumenFinal p={p} /></TabsContent>
         </Tabs>
-        <aside className="xl:sticky xl:top-6 xl:self-start xl:pt-[52px]">
+        <aside className="2xl:sticky 2xl:top-6 2xl:self-start 2xl:pt-[52px]">
           <PanelTotales p={p} />
           {p.observaciones && <p className="mt-3 rounded-lg border bg-card p-3 text-xs text-muted-foreground">{p.observaciones}</p>}
         </aside>

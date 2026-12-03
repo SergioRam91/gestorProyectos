@@ -98,6 +98,25 @@ cp .env.example .env   # completar todos los valores
 docker compose up -d --build
 ```
 
+**Actualizar una instalación existente.** El servicio `migrar` aplica las migraciones nuevas con `prisma migrate deploy` y luego ejecuta la semilla, que es idempotente. La migración del costo de adquisición:
+- no borra datos;
+- convierte cada precio existente en una alternativa **pendiente de revisión**;
+- deja intactas las planillas aprobadas y los análisis.
+
+```bash
+git pull
+```
+
+```bash
+docker compose up -d --build
+```
+
+```bash
+docker compose logs migrar
+```
+
+Después, revise en *Catálogo › componente › Ficha y adquisición* las alternativas marcadas "Pendiente de revisión": elija la modalidad y cargue los costos adicionales.
+
 Servicios: `db` (PostgreSQL), `migrar` (migraciones + seed, se ejecuta una vez), `api`, `web` (http://localhost:3000). En producción, publicar la web detrás de HTTPS y dejar `COOKIE_SECURE=true`.
 
 > Los Dockerfiles y el compose se validaron sintácticamente (`docker compose config`), pero el build de imágenes **no pudo ejecutarse** en el entorno donde se desarrolló (sin daemon de Docker). Probar `docker compose up --build` en una máquina con Docker antes del primer despliegue.
@@ -106,9 +125,10 @@ Servicios: `db` (PostgreSQL), `migrar` (migraciones + seed, se ejecuta una vez),
 
 | Suite | Comando | Qué verifica |
 |---|---|---|
-| Motores de cálculo (41) | `pnpm --filter @erp/shared test` | Pruebas matemáticas obligatorias 1–10 con valores calculados a mano, solver inverso, escenario imposible, IVA, retenciones, redondeo |
-| Integración API + PostgreSQL (90) | `pnpm --filter @erp/api test` | Integridad de BD, flujo completo, análisis financiero (prueba 11 de versionado, persistencia de bases y resultados) y regresión de cada hallazgo de la auditoría QA |
+| Motores de cálculo (66) | `pnpm --filter @erp/shared test` | Pruebas matemáticas obligatorias 1–10 con valores calculados a mano, solver inverso, escenario imposible, IVA, retenciones, redondeo |
+| Integración API + PostgreSQL (114) | `pnpm --filter @erp/api test` | Integridad de BD, flujo completo, análisis financiero (prueba 11 de versionado, persistencia de bases y resultados) y regresión de cada hallazgo de la auditoría QA |
 | Aceptación por la interfaz (23 pasos) | `./e2e/ejecutar.sh` | Los criterios de aceptación en un navegador real, incluido el análisis financiero, con capturas |
+| Adquisición y análisis por proyecto (E2E) | `E2E_SCRIPT=adquisicion ./e2e/ejecutar.sh` | Formulario de 8 secciones, elección de alternativa en la planilla, calidad del costo, escenario desactualizado y proyección con la versión vigente |
 | Regresión de la auditoría (237 casos) | `auditoria/pruebas/ejecutar-todo.sh` | Repite los escenarios que detectaron cada defecto (base aislada `erp_auditoria`) |
 
 Las pruebas de integración usan la base `erp_test` (`apps/api/.env.test`); la prueba E2E recrea su propia base `erp_e2e`. Ninguna toca la base de desarrollo.
@@ -126,15 +146,28 @@ Una empresa tiene N proyectos. Un proyecto puede no tener venta (etapa de análi
 - Quien tiene `core.proyecto.ver` como rol **global** ve todos los proyectos; los demás, solo aquellos de los que son miembros.
 - El Administrador tiene siempre todos los permisos. La matriz se edita en *Administración › Roles y permisos*.
 
+### Costo de adquisición (nivel 1: cada bien o servicio)
+- Cada componente tiene **N alternativas de adquisición**, incluso con el mismo proveedor (*Catálogo › componente › Ficha y adquisición*). El formulario se organiza en 8 secciones: componente, proveedor, modalidad (distribuidor local, distribuidor extranjero, importación directa, precio de lista), condiciones comerciales e Incoterm, precio bruto, composición, tratamiento tributario y resultado.
+- **Precio bruto de origen** con su IVA: incluido (se desglosa), adicional (se suma una vez), exento o no gravado, con acreditabilidad total, parcial, nula o no definida (no definida = sin crédito, con advertencia).
+- **Conceptos adicionales sin límite**: importe manual (con TC, fecha y fuente si es otra moneda), % sobre una base (precio, CIF, valor en aduana, acumulado), fórmula segura (`CIF * 10 / 100`) o informativo. Cada concepto tiene estado estimado, confirmado o descartado, y su propio tratamiento de IVA (el *IVA de importación* es todo IVA).
+- **Estimación porcentual** (sugerida 35 % desde parámetros por modalidad, país, proveedor y rubro): es editable y **nunca** se suma junto con el detalle.
+- Resultado calculado por el servidor: **costo total bruto**, IVA, crédito reconocido y **costo económico** (bruto − crédito), con estado confirmado, estimado o pendiente de revisión.
+- Los precios anteriores a esta versión se migraron como alternativas **pendientes de revisión**: no se inventan modalidad, Incoterm ni costos adicionales.
+- Fórmulas: [`docs/adquisicion/FORMULAS_COSTO_ADQUISICION.md`](docs/adquisicion/FORMULAS_COSTO_ADQUISICION.md). Modelo y migración: [`docs/adquisicion/MODELO_DATOS_Y_MIGRACION.md`](docs/adquisicion/MODELO_DATOS_Y_MIGRACION.md).
+
 ### Planillas de costos (costo de ejecución)
 - La planilla registra **solo el costo de ejecución**. La administración, las pólizas, los impuestos y la utilidad pertenecen al **análisis financiero**.
 - Moneda de cálculo **USD**. Cada costo conserva su moneda original; los costos en PYG se convierten con el **tipo de cambio guardado en la planilla**. El total en guaraníes es informativo.
-- **Los costos ya incluyen IVA.** Cada línea guarda su tasa (0/5/10 %) y el porcentaje acreditable; el sistema desglosa base imponible e IVA incluido (redondeo por línea) sin sumar IVA otra vez. Si la acreditabilidad no está informada, el crédito fiscal es 0 y se muestra una advertencia.
+- Al agregar un componente se **elige la alternativa** de adquisición (por defecto, la preferida). La línea guarda una copia congelada de su composición. El IVA y el crédito de la línea salen de esa composición, no se vuelven a desglosar. Columnas: costo bruto y económico unitarios, y subtotales bruto y económico.
+- Las líneas sin alternativa (costo de referencia, servicios por recursos, costos modificados a mano) siguen la regla anterior: **costos con IVA incluido** a la tasa de la línea. Se informan como *pendientes de confirmación*.
+- **Calidad del costo** de la planilla: confirmado, estimado y pendiente.
 - Estados: Borrador → En revisión → Aprobada → Reemplazada; Anulada (con motivo). Solo el borrador es editable; una planilla aprobada no se modifica (triggers en la BD). Las ediciones exigen la revisión vigente (`If-Match`) para evitar sobrescrituras entre pestañas.
 - Las planillas históricas con costos administrativos se conservan intactas (modelo `LEGACY_V1`, de solo lectura); sus nuevas versiones adoptan el modelo de ejecución.
 - Snapshot del componente al incorporarlo; cambiar el catálogo no altera planillas existentes.
 
 ### Análisis financiero y rentabilidad
+- Es **solo a nivel de proyecto**: no hay rentabilidad por componente. Muestra la base de costos consolidada: bienes, servicios, otros, bruto, crédito, económico, confirmado, estimado y pendiente.
+- Cada escenario queda **ligado a una versión de planilla**. Si la planilla se reemplaza o sus costos cambian, el escenario se marca *vinculado a una versión anterior*, conserva sus resultados y permite **proyectar un escenario nuevo** con la versión vigente. Tipos de escenario: base, optimista, pesimista, presupuesto del cliente y **utilidad objetivo**.
 - Se crea sobre una planilla (preferentemente aprobada) y **copia** su costo: es inmutable una vez aprobado; los cambios generan una versión nueva (Borrador → Aprobado → Reemplazado, o Anulado).
 - Reglas: **PVB = PVN × (1 + IVA)**; **administración interna = PVB × % interno**; **administración externa = PVN × % externo**; pólizas con 6 modalidades (el monto asegurado no es un costo); IVA débito − crédito; impuesto a la renta; las **retenciones afectan el flujo de caja, no la utilidad**.
 - Modos: *utilidad deseada* (cálculo inverso con solver numérico: tramo lineal directo y bisección de respaldo, tolerancia y límite de iteraciones; detecta escenarios imposibles) y *presupuesto del cliente* (utilidad resultante, precio mínimo, margen de negociación).
