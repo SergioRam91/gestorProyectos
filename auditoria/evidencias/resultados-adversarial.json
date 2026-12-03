@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-12-03T15:04:04.303Z",
+  "fecha": "2026-12-03T20:22:05.806Z",
   "casos": [
     {
       "id": "AD01",
@@ -7,15 +7,15 @@
       "requisito": "Concurrencia",
       "descripcion": "Dos usuarios modifican simultáneamente la misma línea de una planilla",
       "esperado": "Detección de conflicto (versión/ETag) o, al menos, aviso al segundo usuario",
-      "obtenido": "409/200; final 5.0000; cabecera con revisión vieja 409",
+      "obtenido": "200/409; final 2.0000; cabecera con revisión vieja 409",
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 314,
+      "ms": 209,
       "verificaciones": [
         {
           "ok": true,
-          "msg": "ambas respuestas 409/200; valor final 5.0000; ninguna detectó el conflicto"
+          "msg": "ambas respuestas 200/409; valor final 2.0000; ninguna detectó el conflicto"
         }
       ]
     },
@@ -29,7 +29,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1188,
+      "ms": 919,
       "verificaciones": [
         {
           "ok": true,
@@ -47,7 +47,7 @@
       "estado": "APROBADO",
       "evidencia": "La UI mantiene en caché el perfil 60 s (los botones pueden verse hasta refrescar), pero el backend rechaza de inmediato.",
       "defectos": [],
-      "ms": 377,
+      "ms": 273,
       "verificaciones": [
         {
           "ok": true,
@@ -65,7 +65,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1717,
+      "ms": 1647,
       "verificaciones": [
         {
           "ok": true,
@@ -83,7 +83,7 @@
       "estado": "APROBADO",
       "evidencia": "respuestas ítems 201/409. Mismo defecto de raíz que D-AD04 (sin idempotencia). La UI deshabilita botones mientras guarda (ver UI-DOBLE).",
       "defectos": [],
-      "ms": 524,
+      "ms": 346,
       "verificaciones": [
         {
           "ok": true,
@@ -101,7 +101,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 573,
+      "ms": 399,
       "verificaciones": [
         {
           "ok": true,
@@ -127,7 +127,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 476,
+      "ms": 346,
       "verificaciones": [
         {
           "ok": true,
@@ -149,7 +149,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 564,
+      "ms": 425,
       "verificaciones": [
         {
           "ok": true,
@@ -167,7 +167,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 574,
+      "ms": 420,
       "verificaciones": [
         {
           "ok": true,
@@ -189,7 +189,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 766,
+      "ms": 523,
       "verificaciones": [
         {
           "ok": true,
@@ -207,7 +207,7 @@
       "estado": "APROBADO",
       "evidencia": "componentes 10024 → 10024",
       "defectos": [],
-      "ms": 2538,
+      "ms": 2298,
       "verificaciones": [
         {
           "ok": true,
@@ -237,7 +237,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 482,
+      "ms": 343,
       "verificaciones": [
         {
           "ok": true,
@@ -255,7 +255,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 218,
+      "ms": 155,
       "verificaciones": [
         {
           "ok": true,
@@ -273,7 +273,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 62705,
+      "ms": 62483,
       "verificaciones": [
         {
           "ok": true,
@@ -291,7 +291,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 169,
+      "ms": 122,
       "verificaciones": [
         {
           "ok": true,
@@ -313,7 +313,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 368,
+      "ms": 253,
       "verificaciones": [
         {
           "ok": true,
@@ -331,7 +331,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 150,
+      "ms": 91,
       "verificaciones": [
         {
           "ok": true,
@@ -349,7 +349,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 61,
+      "ms": 35,
       "verificaciones": [
         {
           "ok": true,
