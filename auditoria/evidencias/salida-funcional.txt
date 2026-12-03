@@ -55,9 +55,9 @@ CONTEXT:  PL/pgSQL function fn_sin_borrado_fisico() line 3 at RAISE
 ✓ D08 Aprobar una planilla sin permisos
 ✓ D09 El administrador tiene acceso total
 ✓ D10 El administrador gestiona usuarios (bloqueo, reset MFA/contraseña, sesiones)
-✗ D11 Un usuario no puede elevar sus propios privilegios → RECHAZADO: global 403; permisos 403; ADMIN en proyecto 422; GERENCIA en proyecto 201; anular 201 | FALLA: coordinador se auto-asigna GERENCIA (201) y luego ANULA planillas (201), permiso que su rol no tenía
+✓ D11 Un usuario no puede elevar sus propios privilegios
 ✓ D12 Restricciones aplicadas en el backend (no solo UI)
-✗ D13 Datos de un proyecto no consultables sin autorización → RECHAZADO: directas 403; indirectas: ventas 3, empresa 3, trazabilidad 1, correos 7 | FALLA: fuga de datos de otros proyectos: ventas 3, empresa 3, trazabilidad 1
+✓ D13 Datos de un proyecto no consultables sin autorización
 
 ── Módulo E
 ✓ E01 Iniciar sesión con credenciales válidas
@@ -104,7 +104,7 @@ CONTEXT:  PL/pgSQL function fn_sin_borrado_fisico() line 3 at RAISE
 ✓ G04 Planilla nueva en estado borrador
 ✓ G05 Crear un ítem
 ✓ G06 Crear varios ítems
-✗ G07 Numeración de ítems (incl. eliminar y reordenar) → RECHAZADO: 1:001, 2:002, 3:003 | FALLA: código del ítem eliminado reutilizado (1:001,2:002,3:003)
+✓ G07 Numeración de ítems (incl. eliminar y reordenar)
 ERROR:  duplicate key value violates unique constraint "costo_item_id_planilla_codigo_item_key"
 DETAIL:  Key (id_planilla, codigo_item)=(8, 001) already exists.
 ✓ G08 Duplicar identificador de ítem en la misma planilla
@@ -140,25 +140,33 @@ CONTEXT:  PL/pgSQL function fn_servicio_recurso_validar() line 20 at RAISE
 ✓ H08 Servicio asociado consigo mismo
 ✓ H09 Referencias circulares entre servicios (A→B→A, A→B→C→A)
 ✓ H10 Servicio incorporado a un ítem
-✗ H10b Mismo servicio: costo unitario en catálogo = en planilla (mismo TC) → RECHAZADO: catálogo 343.877552 / planilla 343.877600 | FALLA: catálogo 343.877552 vs planilla 343.877600
+✓ H10b Mismo servicio: costo unitario en catálogo = en planilla (mismo TC)
 ✓ H11 Costos de recursos se conservan en la planilla
-✗ H12 Costo de servicio del catálogo tras registrar un nuevo tipo de cambio → RECHAZADO: catálogo 343.877552 / desglose 338.000000 | FALLA: catálogo 343.877552 vs desglose con TC vigente 338.000000
+✓ H12 Costo de servicio del catálogo tras registrar un nuevo tipo de cambio
 
 ── Módulo I
-✓ I01 Póliza de garantía (1 % sobre monto manual 30 000)
-✓ I02 Póliza de fiel cumplimiento (2 % sobre monto referencial de la venta 10 000 USD)
-✓ I03 Costo por porcentaje (externo 3 % sobre componentes+gestiones)
-✓ I04 Costo por importe fijo
-✓ I05 Importe manual (exige justificación)
-✓ I09 Costo interno 5 % sobre subtotal con externos
-✓ I08 Agregar costos administrativos externos
-✓ I10-I13 Sumas por categoría y costo total
-✓ I06 Cambiar la base de cálculo
-✓ I07 Cambiar un porcentaje
-✓ I14 Porcentajes inválidos (-1, 100,01, texto, 7 decimales, vacío) y base circular
-✓ I15 Cambio en componentes actualiza costos administrativos
-✓ I16 Recalcular repetidamente no duplica importes
-✓ I17 Fórmulas consistentes frontend/backend (mismo motor)
+✓ I01 La planilla es costo de ejecución con IVA incluido; no admite costos administrat
+✗ I02 Administración interna sobre PV bruto y externa sobre PV neto (presupuesto USD 5 → RECHAZADO: INTERNA PRECIO_VENTA_BRUTO 5500.0000 82.5000 · EXTERNA PRECIO_VENTA_NETO 5000.0000 1000.0000 | FALLA: [["INTERNA","PRECIO_VENTA_BRUTO","5500.0000","82.5000"],["EXTERNA","PRECIO_VENTA_NETO","5000.0000","1000.0000"]]
+✓ I03 Fiel cumplimiento 30 % × 0,4 % y mantenimiento de oferta 5 % × 0,7 % sobre PV br
+✓ I04 Póliza por cotización (accidentes personales): cobertura USD 100.000, costo USD 
+✓ I05 Póliza manual exige observación; modalidades validan sus datos
+✓ I06 Estado de resultados recalculado de forma independiente desde las tablas
+✗ I07 Cambiar el presupuesto a 6.600: AI, AE y pólizas sobre precio se recalculan; la  → RECHAZADO: adm 99.0000, 1200.0000; pólizas 7.9200, 2.3100, 450.0000, 20.0000 | FALLA: 99.0000,1200.0000 / 7.9200,2.3100,450.0000,20.0000
+✓ I08 Cambiar porcentajes (AE 15 %, AI 2 %, IVA 5 %)
+✓ I09 Precio por utilidad deseada 35 % del PV neto
+✓ I10 Retención de IVA 30 % y DNCP 0,5 %: utilidad igual; flujo de caja menor; concili
+✓ I11 Acreditabilidad del IVA de los costos: no configurada = 0; 100 % separa el crédi
+✓ I12 AE 60 % y utilidad 45 % del PV neto
+ERROR:  new row for relation "configuracion_financiera" violates check constraint "ck_conf_base_admin_externo"
+DETAIL:  Failing row contains (2, 5, 1, 1.500000, t, PRECIO_VENTA_BRUTO, 20.000000, t, PRECIO_VENTA_BRUTO, NETO_SOBRE_PRECIO_NETO, 35.000000, null, 10.000000, SEGUN_COMPONENTES, null, t, 30.000000, IVA_DEBITO, null, null, t, 10.000000, RESULTADO_ANTES_IMPUESTOS, null, 0.0000, t, 0.500000, PRECIO_VENTA_NETO, null, RETENCION_RECUPERABLE, 2026-12-02 20:03:01.115+00, Configuración predeterminada inicial: valores de referencia, no..., 1, 2026-12-02 20:03:01.115+00).
+✓ I13 Porcentajes inválidos (-1, 100,01, texto, 7 decimales, vacío) y base de administ
+✓ I14 Cambiar la cantidad de un componente: el análisis lo detecta y se recalcula
+✓ I15 Recalcular 5 veces no duplica filas ni cambia importes
+✓ I16 Motor compartido (el que usa la UI) = resultado persistido por la API
+✓ I17 Simular no guarda
+ERROR:  El análisis financiero está en estado APROBADO y su detalle no puede modificarse
+CONTEXT:  PL/pgSQL function fn_detalle_analisis_editable() line 12 at RAISE
+✓ I18 Aprobado inmutable (API y SQL); nueva versión deja la anterior intacta
 
 ── Módulo J
 ✓ J01-J02 Total de proyectos y activos
@@ -171,11 +179,13 @@ CONTEXT:  PL/pgSQL function fn_servicio_recurso_validar() line 20 at RAISE
 ✓ J10 Indicadores respetan visibilidad del usuario
 
 ── Módulo K
-✓ K01 Exportar planilla a Excel
-✓ K02 Exportar planilla a PDF
-✓ K03 Importes del Excel = BD (cada línea y totales)
-✓ K04 Descripciones no truncadas (Excel y PDF)
-✓ K05 Totales del PDF = planilla original
-✓ K06 La exportación respeta permisos
+file:///home/user/erp-costeo/auditoria/pruebas/func-costeo.mjs:838
+  const it = (await A.post(`/planillas/${pl}/items`, { descripcion: 'Ítem con descripción larga ' + 'x'.repeat(200) + ' FIN-ITEM' })).body.items.at(-1).id;
+                                                                                                                                                 ^
 
-funcional: 147 casos · 142 aprobados · 5 rechazados · 0 no ejecutados · 0 bloqueados · 0 errores de arnés · 6 defectos
+TypeError: Cannot read properties of undefined (reading 'at')
+    at moduloK (file:///home/user/erp-costeo/auditoria/pruebas/func-costeo.mjs:838:146)
+    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
+    at async file:///home/user/erp-costeo/auditoria/pruebas/ejecutar-funcional.mjs:19:3
+
+Node.js v22.23.5

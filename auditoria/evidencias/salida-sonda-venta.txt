@@ -1,1 +1,14 @@
-{"lectura":[{"ms":300,"valor":"","opcion":0},{"ms":1000,"valor":"","opcion":0},{"ms":3000,"valor":"","opcion":0},{"ms":6000,"valor":"","opcion":0}],"ventaEnBD":"Venta sonda"}
+node:internal/modules/run_main:123
+    triggerUncaughtException(
+    ^
+
+locator.fill: Timeout 30000ms exceeded.
+Call log:
+[2m  - waiting for getByLabel('Código de verificación')[22m
+
+    at /home/user/erp-costeo/auditoria/pruebas/sonda-venta.mjs:14:46 {
+  log: [ "  - waiting for getByLabel('Código de verificación')" ],
+  name: 'TimeoutError'
+}
+
+Node.js v22.23.5

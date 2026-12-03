@@ -13,23 +13,36 @@ const igual = (a, b) => D(a).eq(D(b));
 /** Recalcula una planilla desde SQL, de forma independiente al código de la aplicación. */
 export function recalculoIndependiente(idPlanilla) {
   const lineas = sql(
-    `SELECT ci.id_item, ci.estado, ic.cantidad, ic.costo_unitario_snapshot, ic.costo_total, ic.tipo_snapshot
+    `SELECT ci.id_item, ci.estado, ic.cantidad, ic.costo_unitario_snapshot, ic.costo_total, ic.tipo_snapshot,
+            ic.condicion_iva, ic.tasa_iva, ic.porcentaje_credito_fiscal
        FROM costo_item ci LEFT JOIN item_componente ic USING (id_item) WHERE ci.id_planilla = :'p1'`,
     idPlanilla,
   );
   let comp = D(0);
+  // Desglose de IVA (reingeniería): el costo INCLUYE IVA; base = costo / (1 + tasa); crédito = IVA × % acreditable
+  let iva = D(0);
+  let credito = D(0);
   const items = new Map();
   let lineasMal = 0;
-  for (const [idItem, estado, q, u, tot] of lineas) {
+  for (const [idItem, estado, q, u, tot, , condicion, tasa, pctCredito] of lineas) {
     if (!q) continue;
     const t = r4(D(q).mul(u));
     if (!t.eq(tot)) lineasMal++;
     items.set(idItem, (items.get(idItem) ?? D(0)).add(t));
-    if (estado === 'ACTIVO') comp = comp.add(t);
+    if (estado === 'ACTIVO') {
+      comp = comp.add(t);
+      if (tasa) {
+        const base = condicion === 'GRAVADO' ? r4(t.div(D(1).add(D(tasa).div(100)))) : t;
+        const ivaL = t.sub(base);
+        iva = iva.add(ivaL);
+        credito = credito.add(pctCredito ? r4(ivaL.mul(pctCredito).div(100)) : D(0));
+      }
+    }
   }
   const itemsMal = sql(`SELECT id_item, costo_total FROM costo_item WHERE id_planilla=:'p1'`, idPlanilla).filter(([id, t]) => !(items.get(id) ?? D(0)).eq(t)).length;
   const p = sql(
-    `SELECT costo_componentes, costo_gestiones, costo_administrativo_externo, costo_administrativo_interno, costo_total, costo_total_local, tipo_cambio FROM planilla_costo WHERE id_planilla=:'p1'`,
+    `SELECT costo_componentes, costo_gestiones, costo_administrativo_externo, costo_administrativo_interno, costo_total, costo_total_local, tipo_cambio,
+            modelo_calculo, iva_incluido, credito_fiscal, costo_economico FROM planilla_costo WHERE id_planilla=:'p1'`,
     idPlanilla,
   )[0];
   const admin = sql(`SELECT categoria, importe FROM costo_administrativo WHERE id_planilla=:'p1'`, idPlanilla);
@@ -44,7 +57,14 @@ export function recalculoIndependiente(idPlanilla) {
     localBD: p[5],
     lineasMal,
     itemsMal,
-    consistente: lineasMal === 0 && itemsMal === 0 && comp.eq(p[0]) && total.eq(p[4]) && suma('GESTION').eq(p[1]) && suma('ADMIN_EXTERNO').eq(p[2]) && suma('ADMIN_INTERNO').eq(p[3]),
+    ivaCalc: iva.toFixed(4),
+    ivaBD: p[8],
+    creditoCalc: credito.toFixed(4),
+    creditoBD: p[9],
+    ivaConsistente: p[7] !== 'EJECUCION_V2' || (iva.eq(p[8]) && credito.eq(p[9]) && comp.sub(credito).eq(p[10])),
+    consistente:
+      lineasMal === 0 && itemsMal === 0 && comp.eq(p[0]) && total.eq(p[4]) && suma('GESTION').eq(p[1]) && suma('ADMIN_EXTERNO').eq(p[2]) && suma('ADMIN_INTERNO').eq(p[3]) &&
+      (p[7] !== 'EJECUCION_V2' || (iva.eq(p[8]) && credito.eq(p[9]) && comp.sub(credito).eq(p[10]))),
   };
 }
 
@@ -375,7 +395,8 @@ async function moduloG(ctx) {
       await A.post(`/planillas/${pl}/costos-admin`, { categoria: 'GESTION', descripcion: 'x', tipoCalculo: 'IMPORTE_FIJO', importe: '1' }),
     ].map((r) => r.status);
     const e = sqlError(`UPDATE item_componente SET cantidad=9, costo_total=round(9*costo_unitario_snapshot,4) WHERE id_item_componente=${lFg.id}`);
-    v(ops.every((s) => s === 409) && /no puede modificarse/.test(e ?? ''), `API ${ops.join(',')}; SQL ${e}`);
+    // Los costos administrativos ya no existen en la planilla (reingeniería): ese endpoint responde 422
+    v(ops.slice(0, 4).every((s) => s === 409) && ops[4] === 422 && /no puede modificarse/.test(e ?? ''), `API ${ops.join(',')}; SQL ${e}`);
     v(foto(pl) === fotoV1, 'contenido idéntico');
     return { obtenido: `API ${ops.join(',')}; SQL: ${e}` };
   });
@@ -447,15 +468,17 @@ async function moduloH(ctx) {
     v(r.status === 200 && sql1(`SELECT count(*) FROM servicio_recurso WHERE id_servicio=:'p1'`, srv) === '3', `${r.status}`);
     return { obtenido: `servicio ${srv}` };
   });
-  await caso('H04', M, 'RF 8.4 cálculo', 'Costo del servicio según recursos (PYG→USD con TC 7350)', 'Σ cantidad × (costo PYG / 7350 a 6 decimales) + 40 = 284,897960 (regla del catálogo)', async (v) => {
-    const esperado = r6(D(8).mul(r6(D(180000).div(7350))).add(D(4).mul(r6(D(90000).div(7350)))).add(40));
+  // DEF-020: regla única (catálogo = planilla): cada recurso se redondea como una línea a 4 decimales y luego se suma
+  const linea = (q, pyg) => r4(D(q).mul(r6(D(pyg).div(7350))));
+  await caso('H04', M, 'RF 8.4 cálculo', 'Costo del servicio según recursos (PYG→USD con TC 7350)', 'Σ round4(cantidad × costo PYG / 7350) + 40 = 284,8980 (misma regla que la planilla)', async (v) => {
+    const esperado = linea(8, 180000).add(linea(4, 90000)).add(40);
     const c = sql1(`SELECT costo_unitario_referencia FROM componente WHERE id_componente=:'p1'`, srv);
     v(igual(c, esperado), `BD ${c} / esperado ${esperado}`);
     return { obtenido: `BD ${c}; esperado ${esperado.toFixed(6)}` };
   });
   await caso('H05', M, 'RF 8.4', 'Modificar cantidad de un recurso', 'Costo recalculado y en historial (RECALCULO_RECURSOS)', async (v) => {
     await A.put(`/componentes/${srv}/recursos`, { recursos: [{ idRecurso: ctx.hhIng, cantidad: '10' }, { idRecurso: tec, cantidad: '4' }, { idRecurso: viat, cantidad: '1' }] });
-    const esperado = r6(D(10).mul(r6(D(180000).div(7350))).add(D(4).mul(r6(D(90000).div(7350)))).add(40));
+    const esperado = linea(10, 180000).add(linea(4, 90000)).add(40);
     const c = sql1(`SELECT costo_unitario_referencia FROM componente WHERE id_componente=:'p1'`, srv);
     const h = sql1(`SELECT count(*) FROM historial_precio WHERE id_componente=:'p1' AND origen='RECALCULO_RECURSOS'`, srv);
     v(igual(c, esperado) && Number(h) >= 2, `BD ${c}/${esperado}; historial ${h}`);
@@ -463,7 +486,7 @@ async function moduloH(ctx) {
   });
   await caso('H06', M, 'RF 8.4 propagación', 'Modificar el costo de un recurso propaga al servicio', 'Servicio recalculado', async (v) => {
     await A.patch(`/componentes/${viat}`, { costoUnitarioReferencia: '50' });
-    const esperado = r6(D(10).mul(r6(D(180000).div(7350))).add(D(4).mul(r6(D(90000).div(7350)))).add(50));
+    const esperado = linea(10, 180000).add(linea(4, 90000)).add(50);
     const c = sql1(`SELECT costo_unitario_referencia FROM componente WHERE id_componente=:'p1'`, srv);
     v(igual(c, esperado), `${c}/${esperado}`);
     return { obtenido: c };
@@ -556,116 +579,183 @@ async function moduloH(ctx) {
   });
 }
 
+/**
+ * Módulo I (reingeniería 2026-12): administración, pólizas y análisis financiero.
+ * Reemplaza los "costos administrativos" de la planilla. Cada caso verifica con SQL independiente.
+ *   ADMINISTRACIÓN INTERNA = PV BRUTO × %   ·   ADMINISTRACIÓN EXTERNA = PV NETO × %
+ */
 async function moduloI(ctx) {
   const A = ctx.admin;
-  const M = 'I. Costos administrativos';
-  // Planilla con componentes en USD conocidos: 2×1000 + 1×500 = 2500
+  const M = 'I. Administración, pólizas y análisis financiero';
+  // Planilla con costos en USD conocidos (IVA 10 % incluido): 2×1000 + 1×500 = 2500
   const b1 = (await A.post('/componentes', { codigoComponente: 'I-BIEN', descripcion: 'Bien para I', tipoComponente: 'BIEN', costoUnitarioReferencia: '1000', idUnidadMedida: ctx.un.u })).body.id;
   const s1 = (await A.post('/componentes', { codigoComponente: 'I-SERV', descripcion: 'Servicio para I', tipoComponente: 'SERVICIO', modoCosto: 'DIRECTO', costoUnitarioReferencia: '500', idUnidadMedida: ctx.un.gl })).body.id;
-  await A.patch(`/ventas/${ctx.vPriv}`, { montoReferencial: '10000', monedaMonto: 'USD' });
   const pl = (await A.post(`/proyectos/${ctx.p5}/planillas`, { nombre: 'Planilla I' })).body.id;
   ctx.plI = pl;
   const it = (await A.post(`/planillas/${pl}/items`, { descripcion: 'Ítem I' })).body.items[0].id;
   await A.post(`/items/${it}/componentes`, { idComponente: b1, cantidad: '2' });
   const base = await A.post(`/items/${it}/componentes`, { idComponente: s1, cantidad: '1' });
   const lineaBien = base.body.items[0].componentes[0].id;
-  const add = (b) => A.post(`/planillas/${pl}/costos-admin`, b);
-  const B = ctx.bases;
-  const tot = () => sql(`SELECT costo_gestiones, costo_administrativo_externo, costo_administrativo_interno, costo_total FROM planilla_costo WHERE id_planilla=:'p1'`, pl)[0];
-  let polizaGar;
-  await caso('I01', M, 'RF 9 A', 'Póliza de garantía (1 % sobre monto manual 30 000)', 'Importe 300', async (v) => {
-    const r = await add({ categoria: 'GESTION', descripcion: 'Póliza garantía', tipoCalculo: 'PORCENTAJE', porcentaje: '1', idBaseCalculo: B.MONTO_MANUAL, montoBase: '30000' });
-    polizaGar = r.body.costosAdmin.find((a) => a.descripcion === 'Póliza garantía').id;
-    v(r.status === 201 && sql1(`SELECT importe FROM costo_administrativo WHERE id_costo_admin=:'p1'`, polizaGar) === '300.0000', `${r.status}`);
-    return { obtenido: '300' };
+  const tipos = (await A.get('/finanzas/tipos-poliza')).body;
+  const tipo = (c) => tipos.find((t) => t.codigo === c).id;
+  const res = (id) => sql(`SELECT precio_venta_bruto, precio_venta_neto, costo_economico, costo_administrativo_interno, costo_administrativo_externo, costo_polizas,
+      otros_costos_definitivos, utilidad_antes_impuestos, impuestos_definitivos, utilidad_despues_impuestos, flujo_caja, pendiente_recuperar, costo_proyecto, credito_fiscal
+      FROM resultado_financiero WHERE id_analisis=:'p1'`, id)[0];
+  const n = (x) => D(x ?? 0);
+  /** Recálculo independiente desde las filas persistidas (no usa el motor de la aplicación). */
+  const verificar = (id) => {
+    const r = res(id);
+    const conf = sql(`SELECT tasa_iva, porcentaje_admin_interno, admin_interno_activo, porcentaje_admin_externo, admin_externo_activo, renta_aplica, tasa_renta FROM configuracion_financiera WHERE id_analisis=:'p1'`, id)[0];
+    const pvb = n(r[0]);
+    const pvn = r4(pvb.div(D(1).add(n(conf[0]).div(100))));
+    const ai = conf[2] === 't' ? r4(pvb.mul(conf[1]).div(100)) : D(0);
+    const ae = conf[4] === 't' ? r4(pvn.mul(conf[3]).div(100)) : D(0);
+    const pol = sql(`SELECT coalesce(sum(costo_calculado),0) FROM analisis_poliza WHERE id_analisis=:'p1' AND activa`, id)[0][0];
+    const rai = pvn.sub(r[2]).sub(ai).sub(ae).sub(pol).sub(r[6]);
+    const ir = conf[5] === 't' ? r4(Decimal.max(rai, 0).mul(conf[6]).div(100)) : D(0);
+    const un = rai.sub(ir);
+    const ok = pvn.eq(r[1]) && ai.eq(r[3]) && ae.eq(r[4]) && n(pol).eq(r[5]) && rai.eq(r[7]) && ir.eq(r[8]) && un.eq(r[9]);
+    return { ok, pvb, pvn, ai, ae, pol: n(pol), rai, ir, un, r };
+  };
+  let an;
+  await caso('I01', M, 'Reingeniería: costo de ejecución', 'La planilla es costo de ejecución con IVA incluido; no admite costos administrativos', 'costo_total = 2500 (sin adm. ni pólizas); IVA desglosado; endpoint de costos administrativos → 422', async (v) => {
+    const r = await A.post(`/planillas/${pl}/costos-admin`, { categoria: 'GESTION', descripcion: 'x', tipoCalculo: 'IMPORTE_FIJO', importe: '10' });
+    const ind = recalculoIndependiente(pl);
+    v(r.status === 422 && r.body.codigo === 'COSTOS_ADMIN_REEMPLAZADOS', `costos-admin ${r.status} ${r.body.codigo}`);
+    v(ind.consistente && ind.totalBD === '2500.0000' && ind.ivaCalc === '227.2727', JSON.stringify(ind));
+    return { obtenido: `total ${ind.totalBD}; IVA incluido ${ind.ivaBD} (calc. independiente ${ind.ivaCalc}); crédito ${ind.creditoBD}` };
   });
-  await caso('I02', M, 'RF 9 A', 'Póliza de fiel cumplimiento (2 % sobre monto referencial de la venta 10 000 USD)', 'Importe 200', async (v) => {
-    const r = await add({ categoria: 'GESTION', descripcion: 'Fiel cumplimiento', tipoCalculo: 'PORCENTAJE', porcentaje: '2', idBaseCalculo: B.MONTO_REFERENCIAL_VENTA });
-    v(r.status === 201 && tot()[0] === '500.0000', `gestiones ${tot()[0]}`);
-    return { obtenido: `gestiones ${tot()[0]}` };
+  await caso('I02', M, 'Regla 2.3/2.4', 'Administración interna sobre PV bruto y externa sobre PV neto (presupuesto USD 5.500 con IVA)', 'AI 1,5 % × 5.500 = 82,5; AE 20 % × 5.000 = 1.000; bases guardadas', async (v) => {
+    const r = await A.post(`/proyectos/${ctx.p5}/analisis`, { idPlanilla: pl, nombreEscenario: 'Auditoría I', modoCalculo: 'PRESUPUESTO_CLIENTE', presupuestoCliente: '5500', moneda: 'USD' });
+    an = r.body.id;
+    ctx.analisisI = an;
+    await A.patch(`/analisis/${an}/configuracion`, { porcentajeAdminInterno: '1.5', porcentajeAdminExterno: '20', tasaIva: '10', rentaAplica: true, tasaRenta: '10', retencionIvaAplica: false, retencionDncpAplica: false, criterioUtilidad: 'NETO_SOBRE_PRECIO_NETO', porcentajeUtilidadDeseada: '35' });
+    const adm = sql(`SELECT tipo_administracion, base_calculo, base_utilizada, importe_calculado FROM administracion_financiera WHERE id_analisis=:'p1' ORDER BY 1::text`, an);
+    v(r.status === 201, `${r.status}`);
+    v(adm.map((x) => x.join('|')).join(';') === 'EXTERNA|PRECIO_VENTA_NETO|5000.0000|1000.0000;INTERNA|PRECIO_VENTA_BRUTO|5500.0000|82.5000', JSON.stringify(adm));
+    return { obtenido: adm.map((x) => x.join(' ')).join(' · ') };
   });
-  await caso('I03', M, 'RF 9 B', 'Costo por porcentaje (externo 3 % sobre componentes+gestiones)', '(2500+500)×3 % = 90', async (v) => {
-    const r = await add({ categoria: 'ADMIN_EXTERNO', descripcion: 'Externo %', tipoCalculo: 'PORCENTAJE', porcentaje: '3', idBaseCalculo: B.SUBTOTAL_CON_GESTIONES });
-    v(r.status === 201 && tot()[1] === '90.0000', `externo ${tot()[1]}`);
-    return { obtenido: tot()[1] };
+  await caso('I03', M, 'Pólizas 6.1', 'Fiel cumplimiento 30 % × 0,4 % y mantenimiento de oferta 5 % × 0,7 % sobre PV bruto', '6,6 y 1,925 (montos asegurados 1.650 y 275 no suman)', async (v) => {
+    await A.post(`/analisis/${an}/polizas`, { idTipoPoliza: tipo('FIEL_CUMPLIMIENTO'), modalidadCalculo: 'PCT_PRECIO_BRUTO', porcentajeBaseAsegurada: '30', tarifaAseguradora: '0.4' });
+    await A.post(`/analisis/${an}/polizas`, { idTipoPoliza: tipo('MANTENIMIENTO_OFERTA'), modalidadCalculo: 'PCT_PRECIO_BRUTO', porcentajeBaseAsegurada: '5', tarifaAseguradora: '0.7' });
+    const p = sql(`SELECT costo_calculado, monto_asegurado_calculado FROM analisis_poliza WHERE id_analisis=:'p1' ORDER BY orden`, an);
+    v(p.map((x) => x.join('|')).join(';') === '6.6000|1650.0000;1.9250|275.0000', JSON.stringify(p));
+    return { obtenido: JSON.stringify(p) };
   });
-  await caso('I04', M, 'RF 9 tipo de cálculo', 'Costo por importe fijo', 'Suma 15,5 al externo', async (v) => {
-    const r = await add({ categoria: 'ADMIN_EXTERNO', descripcion: 'Externo fijo', tipoCalculo: 'IMPORTE_FIJO', importe: '15.5' });
-    v(r.status === 201 && tot()[1] === '105.5000', `externo ${tot()[1]}`);
-    return { obtenido: tot()[1] };
+  await caso('I04', M, 'Pólizas 6.2', 'Póliza por cotización (accidentes personales): cobertura USD 100.000, costo USD 450', 'Costo 450; total pólizas 458,525; el monto asegurado no se suma', async (v) => {
+    await A.post(`/analisis/${an}/polizas`, { idTipoPoliza: tipo('ACCIDENTES_PERSONALES'), modalidadCalculo: 'COTIZACION', montoAsegurado: '100000', monedaCobertura: 'USD', costoCotizado: '450', monedaCotizacion: 'USD', vigenciaHasta: '2099-12-31' });
+    const r = res(an);
+    v(r[5] === '458.5250', `pólizas ${r[5]}`);
+    return { obtenido: `costo pólizas ${r[5]}` };
   });
-  await caso('I05', M, 'RF 9 tipo de cálculo', 'Importe manual (exige justificación)', 'Sin observaciones → 400; con observaciones → 201', async (v) => {
-    const sin = await add({ categoria: 'ADMIN_INTERNO', descripcion: 'Manual', tipoCalculo: 'MANUAL', importe: '20' });
-    const con = await add({ categoria: 'ADMIN_INTERNO', descripcion: 'Manual', tipoCalculo: 'MANUAL', importe: '20', observaciones: 'Cotización aseguradora' });
-    v(sin.status === 400 && con.status === 201, `${sin.status}/${con.status}`);
-    return { obtenido: `${sin.status}/${con.status}` };
+  await caso('I05', M, 'Pólizas 6.4', 'Póliza manual exige observación; modalidades validan sus datos', 'Sin observación → 400; % sin tarifa → 400; con datos → 201', async (v) => {
+    const sin = await A.post(`/analisis/${an}/polizas`, { idTipoPoliza: tipo('OTRA'), modalidadCalculo: 'MANUAL', costoCotizado: '20' });
+    const pct = await A.post(`/analisis/${an}/polizas`, { idTipoPoliza: tipo('OTRA'), modalidadCalculo: 'PCT_PRECIO_NETO', porcentajeBaseAsegurada: '5' });
+    const con = await A.post(`/analisis/${an}/polizas`, { idTipoPoliza: tipo('OTRA'), modalidadCalculo: 'MANUAL', costoCotizado: '20', observaciones: 'Cotización telefónica' });
+    v(sin.status === 400 && pct.status === 400 && con.status === 201, `${sin.status}/${pct.status}/${con.status}`);
+    return { obtenido: `${sin.status}/${pct.status}/${con.status}` };
   });
-  await caso('I09', M, 'RF 9 C', 'Costo interno 5 % sobre subtotal con externos', '(2500+500+105,5)×5 % = 155,275', async (v) => {
-    const r = await add({ categoria: 'ADMIN_INTERNO', descripcion: 'Interno %', tipoCalculo: 'PORCENTAJE', porcentaje: '5', idBaseCalculo: B.SUBTOTAL_CON_EXTERNOS });
-    v(r.status === 201 && tot()[2] === '175.2750', `interno ${tot()[2]} (155,275 + 20 manual)`);
-    return { obtenido: tot()[2] };
+  await caso('I06', M, 'Motor 10.2', 'Estado de resultados recalculado de forma independiente desde las tablas', 'PVN, AI, AE, pólizas, resultado, renta y utilidad = recálculo SQL', async (v) => {
+    const x = verificar(an);
+    v(x.ok, JSON.stringify({ pvn: x.pvn, ai: x.ai, ae: x.ae, pol: x.pol, rai: x.rai, ir: x.ir, un: x.un, bd: x.r }));
+    return { obtenido: `PVB ${x.pvb} · PVN ${x.pvn} · AI ${x.ai} · AE ${x.ae} · pólizas ${x.pol} · RAI ${x.rai} · renta ${x.ir} · utilidad ${x.un}` };
   });
-  await caso('I08', M, 'RF 9 B', 'Agregar costos administrativos externos', 'Dos líneas externas suman 105,5', async (v) => {
-    v(sql1(`SELECT count(*) FROM costo_administrativo WHERE id_planilla=:'p1' AND categoria='ADMIN_EXTERNO'`, pl) === '2', 'dos filas');
-    return { obtenido: '2 filas' };
+  await caso('I07', M, 'Actualización 6.5', 'Cambiar el presupuesto a 6.600: AI, AE y pólizas sobre precio se recalculan; la cotización se conserva', 'AI 99; AE 1.200; fiel 7,92; oferta 2,31; cotización 450', async (v) => {
+    await A.patch(`/analisis/${an}`, { presupuestoCliente: '6600' });
+    const adm = sql(`SELECT importe_calculado FROM administracion_financiera WHERE id_analisis=:'p1' ORDER BY tipo_administracion::text`, an).map((x) => x[0]);
+    const p = sql(`SELECT costo_calculado FROM analisis_poliza WHERE id_analisis=:'p1' ORDER BY orden`, an).map((x) => x[0]);
+    v(adm.join('|') === '1200.0000|99.0000' && p.slice(0, 3).join('|') === '7.9200|2.3100|450.0000' && verificar(an).ok, `${adm} / ${p}`);
+    return { obtenido: `adm ${adm.join(', ')}; pólizas ${p.join(', ')}` };
   });
-  await caso('I10-I13', M, 'RF 9 sumas', 'Sumas por categoría y costo total', 'Totales = SQL suma de líneas = recálculo independiente', async (v) => {
-    const r = recalculoIndependiente(pl);
-    const t = tot();
-    v(r.consistente && t.join('|') === '500.0000|105.5000|175.2750|3280.7750', `${t.join('|')}; ${JSON.stringify(r)}`);
-    return { obtenido: `gestiones ${t[0]}, externo ${t[1]}, interno ${t[2]}, total ${t[3]}` };
+  await caso('I08', M, 'Porcentajes variables 2.5', 'Cambiar porcentajes (AE 15 %, AI 2 %, IVA 5 %)', 'Cada importe usa su base con el nuevo porcentaje; sin valores rígidos', async (v) => {
+    await A.patch(`/analisis/${an}/configuracion`, { porcentajeAdminExterno: '15', porcentajeAdminInterno: '2', tasaIva: '5' });
+    const x = verificar(an);
+    v(x.ok && x.pvn.eq(r4(D(6600).div(1.05))) && x.ae.eq(r4(x.pvn.mul(0.15))) && x.ai.eq(r4(D(6600).mul(0.02))), JSON.stringify(x));
+    await A.patch(`/analisis/${an}/configuracion`, { porcentajeAdminExterno: '20', porcentajeAdminInterno: '1.5', tasaIva: '10' });
+    return { obtenido: `PVN ${x.pvn}; AI ${x.ai}; AE ${x.ae}` };
   });
-  await caso('I06', M, 'RF 9 bases configurables', 'Cambiar la base de cálculo', 'Póliza pasa a 1 % de componentes = 25; cascada recalculada', async (v) => {
-    const r = await A.patch(`/costos-admin/${polizaGar}`, { categoria: 'GESTION', descripcion: 'Póliza garantía', tipoCalculo: 'PORCENTAJE', porcentaje: '1', idBaseCalculo: B.COSTO_COMPONENTES });
-    const t = tot();
-    // gestiones 25+200=225; ext (2725)*3%=81.75+15.5=97.25; int (2822.25)*5%=141.1125+20=161.1125; total 2500+225+97.25+161.1125
-    v(r.status === 200 && t.join('|') === '225.0000|97.2500|161.1125|2983.3625', t.join('|'));
-    return { obtenido: t.join(' | ') };
+  await caso('I09', M, 'Cálculo inverso 10', 'Precio por utilidad deseada 35 % del PV neto', 'Utilidad ≥ 35 % × PVN y exceso < US$ 0,01 × factor; PVB con 2 decimales', async (v) => {
+    await A.patch(`/analisis/${an}`, { modoCalculo: 'UTILIDAD_DESEADA' });
+    const x = verificar(an);
+    const objetivo = r4(x.pvn.mul(0.35));
+    v(x.ok && x.un.gte(objetivo) && x.un.sub(objetivo).lt(0.01) && x.pvb.decimalPlaces() <= 2, `UN ${x.un} / objetivo ${objetivo}; PVB ${x.pvb}`);
+    return { obtenido: `PVB ${x.pvb}; utilidad ${x.un}; objetivo ${objetivo}` };
   });
-  await caso('I07', M, 'RF 9', 'Cambiar un porcentaje', '1 % → 2 %: póliza 50', async (v) => {
-    await A.patch(`/costos-admin/${polizaGar}`, { categoria: 'GESTION', descripcion: 'Póliza garantía', tipoCalculo: 'PORCENTAJE', porcentaje: '2', idBaseCalculo: B.COSTO_COMPONENTES });
-    v(sql1(`SELECT importe FROM costo_administrativo WHERE id_costo_admin=:'p1'`, polizaGar) === '50.0000' && recalculoIndependiente(pl).consistente, 'recalculado');
-    const aud = sql1(`SELECT count(*) FROM auditoria WHERE accion='COSTO_ADMIN_EDITADO' AND id_registro=:'p1'`, polizaGar);
-    v(Number(aud) >= 2, `cambios de porcentaje auditados (${aud})`);
-    return { obtenido: `importe 50; auditoría ${aud}` };
+  await caso('I10', M, 'Retenciones 9 y 13', 'Retención de IVA 30 % y DNCP 0,5 %: utilidad igual; flujo de caja menor; conciliación', 'utilidad sin cambio; flujo + pendiente = utilidad', async (v) => {
+    await A.patch(`/analisis/${an}`, { modoCalculo: 'PRESUPUESTO_CLIENTE' });
+    const antes = res(an);
+    await A.patch(`/analisis/${an}/configuracion`, { retencionIvaAplica: true, porcentajeRetencionIva: '30', retencionDncpAplica: true, porcentajeRetencionDncp: '0.5' });
+    const despues = res(an);
+    const f = sql(`SELECT retencion_iva, retencion_dncp FROM resultado_fiscal WHERE id_analisis=:'p1'`, an)[0];
+    v(antes[9] === despues[9] && n(despues[10]).lt(antes[10]) && n(despues[10]).add(despues[11]).eq(despues[9]), `UN ${antes[9]}→${despues[9]}; flujo ${antes[10]}→${despues[10]}; pendiente ${despues[11]}`);
+    return { obtenido: `retención IVA ${f[0]}, DNCP ${f[1]}; utilidad ${despues[9]}; flujo ${despues[10]} + pendiente ${despues[11]}` };
   });
-  await caso('I14', M, 'Validación', 'Porcentajes inválidos (-1, 100,01, texto, 7 decimales, vacío) y base circular', 'Todos rechazados sin filas nuevas', async (v) => {
-    const n0 = sql1(`SELECT count(*) FROM costo_administrativo WHERE id_planilla=:'p1'`, pl);
-    const casosPct = ['-1', '100.01', 'abc', '1.1234567', ''];
-    const res = [];
-    for (const p of casosPct) res.push((await add({ categoria: 'GESTION', descripcion: 'x', tipoCalculo: 'PORCENTAJE', porcentaje: p, idBaseCalculo: B.COSTO_COMPONENTES })).status);
-    const circ = await add({ categoria: 'GESTION', descripcion: 'x', tipoCalculo: 'PORCENTAJE', porcentaje: '1', idBaseCalculo: B.SUBTOTAL_CON_GESTIONES });
-    const neg = await add({ categoria: 'GESTION', descripcion: 'x', tipoCalculo: 'IMPORTE_FIJO', importe: '-5' });
-    v(res.every((s) => s === 400) && circ.status === 422 && neg.status === 400, `${res.join(',')}; circular ${circ.status}; negativo ${neg.status}`);
-    v(sql1(`SELECT count(*) FROM costo_administrativo WHERE id_planilla=:'p1'`, pl) === n0, 'sin filas nuevas');
-    return { obtenido: `${res.join(',')}; circular ${circ.status}; importe negativo ${neg.status}` };
+  await caso('I11', M, 'IVA 8.1', 'Acreditabilidad del IVA de los costos: no configurada = 0; 100 % separa el crédito', 'Crédito 0 → 227,2727; costo económico 2.272,7273', async (v) => {
+    const c0 = res(an)[13];
+    await A.patch(`/item-componentes/${lineaBien}`, { porcentajeCreditoFiscal: '100' });
+    await A.patch(`/item-componentes/${base.body.items[0].componentes[1].id}`, { porcentajeCreditoFiscal: '100' });
+    await A.post(`/analisis/${an}/recalcular`);
+    const r = res(an);
+    const ind = recalculoIndependiente(pl);
+    v(c0 === '0.0000' && r[13] === '227.2727' && r[2] === '2272.7273' && ind.ivaConsistente, `crédito ${c0}→${r[13]}; CE ${r[2]}; ${JSON.stringify(ind)}`);
+    return { obtenido: `crédito ${c0} → ${r[13]}; costo económico ${r[2]}` };
   });
-  await caso('I15', M, 'RF 9', 'Cambio en componentes actualiza costos administrativos', 'Porcentajes recalculados al cambiar cantidad', async (v) => {
-    const antes = tot()[3];
+  await caso('I12', M, 'Escenarios imposibles 10.3', 'AE 60 % y utilidad 45 % del PV neto', 'Se guarda sin resultado y con explicación', async (v) => {
+    await A.patch(`/analisis/${an}`, { modoCalculo: 'UTILIDAD_DESEADA' });
+    const r = await A.patch(`/analisis/${an}/configuracion`, { porcentajeAdminExterno: '60', porcentajeUtilidadDeseada: '45' });
+    const filas = sql1(`SELECT count(*) FROM resultado_financiero WHERE id_analisis=:'p1'`, an);
+    v(r.status === 200 && /imposible/i.test(r.body.errorCalculo ?? '') && filas === '0', `${r.status} ${r.body.errorCalculo}; filas ${filas}`);
+    await A.patch(`/analisis/${an}/configuracion`, { porcentajeAdminExterno: '20', porcentajeUtilidadDeseada: '35' });
+    await A.patch(`/analisis/${an}`, { modoCalculo: 'PRESUPUESTO_CLIENTE' });
+    return { obtenido: r.body.errorCalculo };
+  });
+  await caso('I13', M, 'Validación', 'Porcentajes inválidos (-1, 100,01, texto, 7 decimales, vacío) y base de administración cambiada por SQL', 'API 400 sin cambios; CHECK de la BD rechaza otra base', async (v) => {
+    const antes = res(an)[4];
+    const st = [];
+    for (const p of ['-1', '100.01', 'abc', '1.1234567', '']) st.push((await A.patch(`/analisis/${an}/configuracion`, { porcentajeAdminExterno: p })).status);
+    const e = sqlError(`UPDATE configuracion_financiera SET base_admin_externo='PRECIO_VENTA_BRUTO' WHERE id_analisis=${an}`);
+    v(st.every((x) => x === 400) && res(an)[4] === antes && /ck_conf_base_admin_externo/.test(e ?? ''), `${st.join(',')}; SQL ${e}`);
+    return { obtenido: `${st.join(',')}; SQL: ${e}` };
+  });
+  await caso('I14', M, 'Costos de la planilla', 'Cambiar la cantidad de un componente: el análisis lo detecta y se recalcula', 'costosDesactualizados = true; tras recalcular el costo del proyecto es el nuevo', async (v) => {
     await A.patch(`/item-componentes/${lineaBien}`, { cantidad: '3' });
-    const r = recalculoIndependiente(pl);
-    v(tot()[3] !== antes && r.consistente, `total ${antes} → ${tot()[3]}`);
-    return { obtenido: `${antes} → ${tot()[3]}` };
+    const g = await A.get(`/analisis/${an}`);
+    await A.post(`/analisis/${an}/recalcular`);
+    const r = res(an);
+    v(g.body.costosDesactualizados === true && r[12] === '3500.0000' && verificar(an).ok, `desactualizado ${g.body.costosDesactualizados}; costo ${r[12]}`);
+    return { obtenido: `desactualizado ${g.body.costosDesactualizados}; costo ${r[12]}` };
   });
-  await caso('I16', M, 'RF 9', 'Recalcular repetidamente no duplica importes', 'Totales y filas idénticos tras 5 recálculos', async (v) => {
-    const antes = [tot().join('|'), sql1(`SELECT count(*) FROM costo_administrativo WHERE id_planilla=:'p1'`, pl)];
-    for (let i = 0; i < 5; i++) await A.post(`/planillas/${pl}/actualizar-costos`);
-    for (let i = 0; i < 3; i++) await A.patch(`/planillas/${pl}`, { nombre: 'Planilla I' });
-    const despues = [tot().join('|'), sql1(`SELECT count(*) FROM costo_administrativo WHERE id_planilla=:'p1'`, pl)];
-    v(antes.join('#') === despues.join('#'), `${antes} / ${despues}`);
-    return { obtenido: despues.join(' ; ') };
+  await caso('I15', M, 'Idempotencia del cálculo', 'Recalcular 5 veces no duplica filas ni cambia importes', 'Mismas filas e importes', async (v) => {
+    const foto = () => [JSON.stringify(res(an)), sql1(`SELECT count(*) FROM administracion_financiera WHERE id_analisis=:'p1'`, an), sql1(`SELECT count(*) FROM analisis_poliza WHERE id_analisis=:'p1'`, an)].join('#');
+    const antes = foto();
+    for (let i = 0; i < 5; i++) await A.post(`/analisis/${an}/recalcular`);
+    v(foto() === antes, 'sin cambios');
+    return { obtenido: 'idéntico tras 5 recálculos' };
   });
-  await caso('I17', M, 'RF 9 consistencia', 'Fórmulas consistentes frontend/backend (mismo motor)', 'Motor compartido usado por la UI = importes de la API', async (v) => {
-    const { calcularPlanilla } = await import('../../packages/shared/dist/index.js').then((m) => m.default ?? m);
-    const p = (await A.get(`/planillas/${pl}`)).body;
-    const r = calcularPlanilla({
-      tipoCambio: p.tipoCambio,
-      montoReferencialVentaUsd: '10000',
-      items: p.items.map((i) => ({ estado: i.estado, componentes: i.componentes.map((c) => ({ tipo: c.tipoSnapshot, cantidad: c.cantidad, costoUnitarioUsd: c.costoUnitarioSnapshot, registroOportunidad: c.registroOportunidad })) })),
-      costosAdmin: p.costosAdmin.map((a) => ({ categoria: a.categoria, tipoCalculo: a.tipoCalculo, porcentaje: a.porcentaje, estrategiaBase: a.baseCalculo?.estrategia, montoBaseManual: a.montoBase, importe: a.importe })),
-    });
-    v(igual(r.totales.costoTotal, p.costoTotal), `motor UI ${r.totales.costoTotal} / API ${p.costoTotal}`);
-    return { obtenido: `${r.totales.costoTotal} = ${p.costoTotal}. La vista previa del diálogo de la UI se audita en la suite UI (I17-UI).` };
+  await caso('I16', M, 'Motor único', 'Motor compartido (el que usa la UI) = resultado persistido por la API', 'Mismos importes', async (v) => {
+    const { calcularDesdePrecioBruto } = await import('../../packages/shared/dist/index.js').then((m) => m.default ?? m);
+    const d = (await A.get(`/analisis/${an}`)).body.resultado.detalle;
+    const r = calcularDesdePrecioBruto(d.entrada, d.resultado.precio.bruto);
+    v(r.resultados.utilidadNeta === d.resultado.resultados.utilidadNeta && igual(r.resultados.utilidadNeta, res(an)[9]), `${r.resultados.utilidadNeta} / ${res(an)[9]}`);
+    return { obtenido: `utilidad motor ${r.resultados.utilidadNeta} = BD ${res(an)[9]}` };
+  });
+  await caso('I17', M, 'Simulador 15.6', 'Simular no guarda', 'Respuesta con otro resultado; BD sin cambios', async (v) => {
+    const antes = JSON.stringify(res(an));
+    const s = await A.post(`/analisis/${an}/simular`, { configuracion: { porcentajeAdminExterno: '10' } });
+    v(s.body.guardado === false && s.body.resultado.administracion.externa.importe !== res(an)[4] && JSON.stringify(res(an)) === antes, 'no persistió');
+    return { obtenido: `AE simulada ${s.body.resultado.administracion.externa.importe}; guardada ${res(an)[4]}` };
+  });
+  await caso('I18', M, 'Versionado 16.11', 'Aprobado inmutable (API y SQL); nueva versión deja la anterior intacta', 'API 409; trigger rechaza UPDATE; v1 idéntica tras modificar v2', async (v) => {
+    await A.post(`/planillas/${pl}/enviar-revision`);
+    await A.post(`/planillas/${pl}/aprobar`);
+    const ap = await A.post(`/analisis/${an}/aprobar`);
+    const foto = JSON.stringify(res(an));
+    const api = (await A.patch(`/analisis/${an}`, { presupuestoCliente: '9999' })).status;
+    const e = sqlError(`UPDATE resultado_financiero SET flujo_caja = 1 WHERE id_analisis = ${an}`);
+    const v2 = await A.post(`/analisis/${an}/nueva-version`);
+    await A.patch(`/analisis/${v2.body.id}/configuracion`, { porcentajeAdminExterno: '25' });
+    v(ap.status === 201 && api === 409 && /no puede modificarse/.test(e ?? '') && v2.status === 201 && JSON.stringify(res(an)) === foto, `aprobar ${ap.status}; API ${api}; SQL ${e}; v2 ${v2.status}`);
+    return { obtenido: `aprobado; edición API ${api}; SQL: ${e}; v2 ${v2.body.codigoAnalisis} v${v2.body.version}` };
   });
 }
 
@@ -778,7 +868,7 @@ async function moduloK(ctx) {
     }
     let totalXlsx;
     ws.eachRow((row) => {
-      if (row.getCell(10).value === 'COSTO TOTAL (USD)') totalXlsx = row.getCell(12).value;
+      if (/^COSTO TOTAL/.test(String(row.getCell(10).value))) totalXlsx = row.getCell(12).value;
     });
     v(!mal.length && D(totalXlsx).eq(p.costoTotal), `líneas sin coincidencia: ${mal.join(',')}; total ${totalXlsx}/${p.costoTotal}`);
     return { obtenido: `${lineasBD.length} líneas; total ${totalXlsx}` };

@@ -136,7 +136,7 @@ await caso('E2E-2', M, 'RF 16 flujo 2', 'Flujo 2: proyecto de licitación DNCP c
 });
 
 // ------------------------------------------------------------------ Flujo 3
-await caso('E2E-3', M, 'RF 16 flujo 3', 'Flujo 3: costeo completo por la UI (catálogo, planilla, bienes, servicio con recursos, RO, administrativos, total, persistencia, Excel y PDF)', 'Total de la UI = API = BD; exportaciones válidas', async (v) => {
+await caso('E2E-3', M, 'RF 16 flujo 3', 'Flujo 3: costeo completo por la UI (catálogo, planilla, bienes, servicio con recursos, RO, total, Excel y PDF) y análisis financiero con póliza', 'Total de la UI = API = BD; exportaciones válidas', async (v) => {
   const p = admin;
   await p.goto(`${WEB}/catalogo/componentes`);
   await p.getByRole('button', { name: 'Nuevo componente' }).click();
@@ -174,28 +174,6 @@ await caso('E2E-3', M, 'RF 16 flujo 3', 'Flujo 3: costeo completo por la UI (cat
   await agregarComp('002', 'UI-SWITCH', '3', false);
   await agregarItem('Instalación');
   await agregarComp('003', 'SRV-INST', '1', false);
-  await p.getByRole('tab', { name: /Costos administrativos/ }).click();
-  const abrirCat = async (t) => {
-    await p.locator('div.rounded-xl').filter({ hasText: t }).getByRole('button', { name: 'Agregar' }).first().click();
-    await dlg(p).waitFor();
-  };
-  const elegirBase = async (texto) => {
-    const val = await dlg(p).getByLabel('Base de cálculo').locator('option').filter({ hasText: texto }).first().getAttribute('value');
-    await dlg(p).getByLabel('Base de cálculo').selectOption(val);
-  };
-  for (const [cat, desc, base, pct] of [
-    ['Gestiones administrativas', 'Póliza de garantía', 'Costo de componentes', '1'],
-    ['Gestiones administrativas', 'Póliza de fiel cumplimiento', 'Monto referencial de la venta', '2'],
-    ['Administración externa', 'Administración externa', 'Componentes + gestiones', '3'],
-    ['Administración interna', 'Administración interna', 'Componentes + gestiones + adm. externa', '5'],
-  ]) {
-    await abrirCat(cat);
-    await dlg(p).getByLabel('Descripción').fill(desc);
-    await elegirBase(base);
-    await dlg(p).getByLabel('Porcentaje').fill(pct);
-    await dlg(p).getByRole('button', { name: 'Guardar' }).click();
-    await dlg(p).waitFor({ state: 'detached' });
-  }
   await p.reload();
   const totalUi = textoMonto(await p.locator('aside').getByText(/^US\$/).first().innerText());
   const api = await (await p.request.get(`${WEB}/api/planillas/${idPl}`)).json();
@@ -211,10 +189,33 @@ await caso('E2E-3', M, 'RF 16 flujo 3', 'Flujo 3: costeo completo por la UI (cat
     desc.push(readFileSync(ruta).subarray(0, 4).toString());
   }
   v(totalUi.toFixed(2) === D(api.costoTotal).toFixed(2) && D(api.costoTotal).eq(bd), `UI ${totalUi} / API ${api.costoTotal} / BD ${bd}`);
-  v(ro === 'PARCIAL' && api.items.length === 3 && api.costosAdmin.length === 4, `RO ${ro}; ítems ${api.items.length}; admin ${api.costosAdmin.length}`);
+  v(ro === 'PARCIAL' && api.items.length === 3 && api.costosAdmin.length === 0 && api.modeloCalculo === 'EJECUCION_V2', `RO ${ro}; ítems ${api.items.length}; admin en planilla ${api.costosAdmin.length}`);
   v(desc[0].startsWith('PK') && desc[1] === '%PDF', `descargas ${desc.join(',')}`);
   ctxF.plFlujo3 = idPl;
-  return { obtenido: `UI ${totalUi.toFixed(2)} / API ${api.costoTotal} / BD ${bd}; RO ${ro}; descargas ${desc.join(', ')}`, evidencia: 'auditoria/evidencias/ui/E2E-3-planilla.png' };
+  // Análisis financiero por la UI: precio por utilidad deseada + póliza de fiel cumplimiento
+  await p.goto(`${WEB}/finanzas?proyecto=${ctxF.pFlujo2}`);
+  await p.getByRole('button', { name: 'Nuevo análisis' }).first().click();
+  const sel = dlg(p).getByLabel('Planilla de costos de referencia');
+  await sel.locator('option').filter({ hasText: 'Planilla flujo tres' }).first().waitFor({ state: 'attached' });
+  await sel.selectOption(await sel.locator('option').filter({ hasText: 'Planilla flujo tres' }).first().getAttribute('value'));
+  await dlg(p).getByLabel('Nombre del escenario').fill('Escenario flujo tres');
+  await dlg(p).getByRole('button', { name: 'Crear análisis' }).click();
+  await p.waitForURL(/\/finanzas\/\d+$/);
+  const idAn = Number(p.url().split('/').pop());
+  await p.getByRole('tab', { name: /Pólizas/ }).click();
+  await p.getByRole('button', { name: 'Agregar póliza' }).first().click();
+  await dlg(p).getByLabel('Tipo de póliza').selectOption({ label: 'Garantía de fiel cumplimiento' });
+  await dlg(p).getByRole('button', { name: 'Agregar póliza' }).click();
+  await dlg(p).waitFor({ state: 'detached' });
+  await p.getByRole('tab', { name: /Resumen/ }).click();
+  const unUi = textoMonto(await p.locator('div.rounded-xl').filter({ hasText: 'Utilidad neta' }).first().locator('span.num').first().innerText());
+  await foto(p, 'E2E-3-analisis');
+  const r = sql(`SELECT precio_venta_bruto, precio_venta_neto, costo_administrativo_interno, costo_administrativo_externo, costo_polizas, utilidad_despues_impuestos FROM resultado_financiero WHERE id_analisis=:'p1'`, idAn)[0].map((x) => D(x));
+  const [pvb, pvn, ai, ae, pol, un] = r;
+  v(ai.eq(pvb.mul(0.015).toDecimalPlaces(4)) && ae.eq(pvn.mul(0.2).toDecimalPlaces(4)) && pol.eq(pvb.mul(0.3).mul(0.004).toDecimalPlaces(4)), `AI ${ai} / AE ${ae} / póliza ${pol} sobre PVB ${pvb}, PVN ${pvn}`);
+  v(un.gte(pvn.mul(0.35).toDecimalPlaces(4)) && unUi.eq(un.toDecimalPlaces(0)), `utilidad ${un} (UI ${unUi}) ≥ 35 % de ${pvn}`);
+  ctxF.analisisFlujo3 = idAn;
+  return { obtenido: `planilla UI ${totalUi.toFixed(2)} / API ${api.costoTotal} / BD ${bd}; RO ${ro}; descargas ${desc.join(', ')}; análisis ${idAn}: PVB ${pvb}, AI ${ai}, AE ${ae}, póliza ${pol}, utilidad ${un}`, evidencia: 'auditoria/evidencias/ui/E2E-3-planilla.png, ui/E2E-3-analisis.png' };
 });
 
 // ------------------------------------------------------------------ Flujo 4
@@ -279,68 +280,49 @@ await caso('E2E-5', M, 'RF 16 flujo 5', 'Flujo 5: aprobada → nueva versión �
 });
 
 // ------------------------------------------------------------------ Frontend = backend = BD (caso controlado)
-await caso('UI-CALC', M, 'Etapa 4: comparación de 4 fuentes', 'Caso controlado ₲: frontend = backend = PostgreSQL = cálculo independiente', 'TC 1: 16.095.000 en los cuatro; TC 7.350: equivalente ₲ 16.095.000', async (v) => {
+await caso('UI-CALC', M, 'Etapa 4: comparación de 4 fuentes (reingeniería)', 'Caso controlado ₲ (presupuesto 110.000.000): frontend = backend = PostgreSQL = cálculo independiente', 'Planilla 14.500.000; utilidad neta 57.311.550 en las cuatro fuentes; TC 7.350 con la misma utilidad (± 2 ₲)', async (v) => {
   const p = admin;
-  await p.goto(`${WEB}/planillas/${ctxT.casoControlado.planillaTc1}`);
-  const ui1 = textoMonto(await p.locator('aside').getByText(/^US\$/).first().innerText());
+  const cc = ctxT.casoControlado;
+  const kpi = async (titulo) => textoMonto(await p.locator('div.rounded-xl').filter({ hasText: titulo }).first().locator('span.num').first().innerText());
+  await p.goto(`${WEB}/planillas/${cc.planillaTc1}`);
+  const uiPlanilla = textoMonto(await p.locator('aside').getByText(/^US\$/).first().innerText());
+  await p.goto(`${WEB}/finanzas/${cc.analisisTc1}`);
+  await p.getByText('Utilidad neta').first().waitFor();
+  const ui1 = await kpi('Utilidad neta');
+  const uiPvb = await kpi('Precio de venta bruto');
   await foto(p, 'UI-CALC-tc1');
-  await p.goto(`${WEB}/planillas/${ctxT.casoControlado.planillaTc7350}`);
-  const ui2usd = textoMonto(await p.locator('aside').getByText(/^US\$/).first().innerText());
-  const ui2pyg = textoMonto(await p.locator('aside').getByText(/₲/).first().innerText());
+  await p.goto(`${WEB}/finanzas/${cc.analisisTc7350}`);
+  await p.getByText('Utilidad neta').first().waitFor();
+  const ui2 = await kpi('Utilidad neta');
   await foto(p, 'UI-CALC-tc7350');
-  const api1 = (await (await p.request.get(`${WEB}/api/planillas/${ctxT.casoControlado.planillaTc1}`)).json()).costoTotal;
-  const bd1 = sql1(`SELECT costo_total FROM planilla_costo WHERE id_planilla=:'p1'`, ctxT.casoControlado.planillaTc1);
-  const bd2 = sql(`SELECT costo_total, costo_total_local FROM planilla_costo WHERE id_planilla=:'p1'`, ctxT.casoControlado.planillaTc7350)[0];
-  const indep = D(14500000).mul(1.11);
-  v(ui1.eq(16095000) && D(api1).eq(16095000) && D(bd1).eq(16095000) && indep.eq(16095000), `UI ${ui1} / API ${api1} / BD ${bd1} / independiente ${indep}`);
-  v(ui2pyg.eq(16095000) && D(bd2[1]).eq(16095000) && ui2usd.toFixed(2) === D(bd2[0]).toFixed(2), `TC 7350: UI US$ ${ui2usd} / ₲ ${ui2pyg}; BD ${bd2.join(' / ')}`);
-  return { obtenido: `TC 1 → UI ${ui1} | API ${api1} | BD ${bd1} | independiente ${indep}. TC 7350 → UI US$ ${ui2usd} y ₲ ${ui2pyg} | BD ${bd2.join(' / ')}`, evidencia: 'ui/UI-CALC-tc1.png, ui/UI-CALC-tc7350.png. Observación: con TC 1 la UI rotula "US$" importes que son guaraníes (la moneda de cálculo es USD por diseño).' };
+  const api1 = (await (await p.request.get(`${WEB}/api/analisis/${cc.analisisTc1}`)).json()).resultado.utilidadDespuesImpuestos;
+  const bd1 = sql1(`SELECT utilidad_despues_impuestos FROM resultado_financiero WHERE id_analisis=:'p1'`, cc.analisisTc1);
+  const bd2 = sql1(`SELECT utilidad_despues_impuestos FROM resultado_financiero WHERE id_analisis=:'p1'`, cc.analisisTc7350);
+  const pvb = D(110000000);
+  const pvn = pvb.div(1.1);
+  const indep = pvn.sub(14500000).sub(pvb.mul(0.015)).sub(pvn.mul(0.2)).sub(pvb.mul(0.05 * 0.007 + 0.3 * 0.004)).mul(0.9);
+  v(uiPlanilla.eq(14500000), `planilla en la UI ${uiPlanilla}`);
+  v(ui1.eq(indep.toDecimalPlaces(0)) && D(api1).eq(indep) && D(bd1).eq(indep) && uiPvb.eq(pvb), `UI ${ui1} / API ${api1} / BD ${bd1} / independiente ${indep}; PVB UI ${uiPvb}`);
+  v(D(bd2).sub(bd1).abs().lte(2) && ui2.sub(ui1).abs().lte(2), `TC 7350: UI ${ui2} / BD ${bd2}`);
+  return { obtenido: `TC 1 → UI ${ui1} | API ${api1} | BD ${bd1} | independiente ${indep}. TC 7350 → UI ${ui2} | BD ${bd2}`, evidencia: 'ui/UI-CALC-tc1.png, ui/UI-CALC-tc7350.png' };
 });
 
-// ------------------------------------------------------------------ Vista previa de costos administrativos (I17-UI)
-await caso('UI-I17', M, 'RF 9 consistencia frontend/backend', 'Vista previa "Costo total resultante" del diálogo vs total guardado por el backend (costos encadenados)', 'La vista previa coincide con el total final', async (v) => {
-  const A = admin.request;
-  const h = { 'x-requested-with': 'erp-web' };
-  const pl = (await (await A.post(`${WEB}/api/proyectos/${ctxF.p1}/planillas`, { headers: h, data: { nombre: 'Vista previa encadenada' } })).json()).id;
-  const it = (await (await A.post(`${WEB}/api/planillas/${pl}/items`, { headers: h, data: { descripcion: 'x' } })).json()).items[0].id;
-  await A.post(`${WEB}/api/items/${it}/componentes`, { headers: h, data: { idComponente: ctxF.fg, cantidad: '4' } });
-  const B = ctxF.bases;
-  for (const d of [
-    { categoria: 'GESTION', descripcion: 'Póliza', tipoCalculo: 'PORCENTAJE', porcentaje: '1', idBaseCalculo: B.COSTO_COMPONENTES },
-    { categoria: 'ADMIN_EXTERNO', descripcion: 'Externo', tipoCalculo: 'PORCENTAJE', porcentaje: '10', idBaseCalculo: B.SUBTOTAL_CON_GESTIONES },
-    { categoria: 'ADMIN_INTERNO', descripcion: 'Interno', tipoCalculo: 'PORCENTAJE', porcentaje: '10', idBaseCalculo: B.SUBTOTAL_CON_EXTERNOS },
-  ])
-    await A.post(`${WEB}/api/planillas/${pl}/costos-admin`, { headers: h, data: d });
-  await admin.goto(`${WEB}/planillas/${pl}`);
-  await admin.getByRole('tab', { name: /Costos administrativos/ }).click();
-  await admin.locator('li').filter({ hasText: 'Póliza' }).hover();
-  await admin.locator('li').filter({ hasText: 'Póliza' }).getByRole('button', { name: 'Editar' }).click();
-  await dlg(admin).getByLabel('Porcentaje').fill('20');
-  await admin.waitForTimeout(300);
-  const previa = textoMonto(await dlg(admin).getByText('Costo total resultante').locator('..').innerText());
+// ------------------------------------------------------------------ Vista previa vs guardado (I17-UI)
+await caso('UI-I17', M, 'RF 9 consistencia frontend/backend', 'Vista previa de la formación del precio vs resultado guardado por el backend', 'La vista previa coincide con lo que se guarda', async (v) => {
+  const an = ctxT.casoControlado.analisisTc1;
+  await admin.goto(`${WEB}/finanzas/${an}`);
+  await admin.getByRole('tab', { name: /Formación del precio/ }).click();
+  await admin.getByLabel(/Presupuesto del cliente/).fill('125000000');
+  await admin.waitForResponse((r) => r.url().includes('/simular') && r.ok());
+  await admin.waitForTimeout(500);
+  const previa = textoMonto(await admin.locator('div.rounded-xl').filter({ hasText: 'Resultado con el presupuesto del cliente' }).getByText('Utilidad neta').locator('..').locator('span.num').first().innerText());
   await foto(admin, 'UI-I17-vista-previa');
-  await dlg(admin).getByRole('button', { name: 'Guardar' }).click();
-  await dlg(admin).waitFor({ state: 'detached' });
-  const real = sql1(`SELECT costo_total FROM planilla_costo WHERE id_planilla=:'p1'`, pl);
-  const ok = previa.toFixed(2) === D(real).toFixed(2);
-  v(ok, `vista previa ${previa} vs total guardado ${real}`);
-  const d = ok
-    ? null
-    : defecto({
-        codigo: 'D-UI-I17',
-        modulo: M,
-        titulo: 'La vista previa "Costo total resultante" del diálogo de costos administrativos ignora el efecto en cascada',
-        descripcion: 'Al modificar una gestión o un costo externo, la vista previa resta el importe anterior y suma el nuevo, pero no recalcula los costos externos/internos que usan subtotales como base. El total mostrado antes de guardar difiere del total real que calcula el backend.',
-        pasos: '1) Planilla con póliza (1 % componentes), externo 10 % sobre componentes+gestiones, interno 10 % sobre subtotal con externos. 2) Editar la póliza a 20 %. 3) Comparar la vista previa con el total guardado.',
-        esperado: 'Vista previa = total guardado (usar el motor compartido con todas las líneas)',
-        obtenido: `vista previa ${previa}; total guardado ${real}`,
-        evidencia: 'auditoria/evidencias/ui/UI-I17-vista-previa.png',
-        severidad: 'MEDIO',
-        prioridad: 'Media',
-        impacto: 'El usuario decide con un total previsto incorrecto; la diferencia crece con porcentajes altos.',
-        recomendacion: 'Calcular la vista previa con calcularPlanilla() del paquete compartido sobre todas las líneas (ya disponible en el frontend).',
-      });
-  return { obtenido: `vista previa ${previa}; guardado ${real}`, defectos: d ? [d] : [] };
+  await admin.getByRole('button', { name: 'Guardar en el análisis' }).click();
+  await admin.getByText('Formación del precio guardada').waitFor();
+  const real = sql1(`SELECT utilidad_despues_impuestos FROM resultado_financiero WHERE id_analisis=:'p1'`, an);
+  v(previa.eq(D(real).toDecimalPlaces(0)), `vista previa ${previa} vs guardado ${real}`);
+  await admin.request.patch(`${WEB}/api/analisis/${an}`, { headers: { 'x-requested-with': 'erp-web' }, data: { presupuestoCliente: '110000000' } });
+  return { obtenido: `vista previa ${previa}; guardado ${real}` };
 });
 
 // ------------------------------------------------------------------ XSS

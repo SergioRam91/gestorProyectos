@@ -1,20 +1,15 @@
-✗ E2E-1 Flujo 1: empresa → proyecto → venta privada → asignar asesor y preventa → cerrar → RECHAZADO: proyecto 1044; ventas en BD 14; BD Flujo Uno SA | Venta privada flujo uno | 2 | FALLA: venta creada desde el formulario quedó seleccionada (Sin venta asociada)
-✓ E2E-2 Flujo 2: proyecto de licitación DNCP con datos del proceso y usuarios
-✓ E2E-3 Flujo 3: costeo completo por la UI (catálogo, planilla, bienes, servicio con rec
-✓ E2E-4 Flujo 4: preventa edita lo permitido y no aprueba; gerente aprueba; administrado
-✓ E2E-5 Flujo 5: aprobada → nueva versión → modificar componente → nuevo costo → consult
-✓ UI-CALC Caso controlado ₲: frontend = backend = PostgreSQL = cálculo independiente
-✗ UI-I17 Vista previa "Costo total resultante" del diálogo vs total guardado por el backe → RECHAZADO: vista previa 3502.01; guardado 3600.9600 | FALLA: vista previa 3502.01 vs total guardado 3600.9600
-✓ UI-XSS Contenido HTML/JS almacenado se muestra escapado
-✗ UI-TZ Fechas mostradas a un usuario en Paraguay (America/Asuncion) → RECHAZADO: mostrado "09 feb. 2027" | FALLA: fecha de cierre cargada 2027-02-10; mostrada "09 feb. 2027"
-✗ UI-VENTAS Con más de 200 ventas, el selector del formulario de proyecto ofrece todas → RECHAZADO: 200 opciones de 210 | FALLA: 200 opciones de 210 ventas; "LPN 77/2026 Flujo dos" disponible: false
-✓ UI-DOBLE Doble Enter rápido en "Nuevo ítem"
-✓ UI-FORM Campos obligatorios, formato inválido y errores del backend visibles
-✗ UI-CONFIRM Acciones destructivas piden confirmación (desactivar empresa/componente/usuario, → RECHAZADO: empresa sin confirmación (INACTIVO); eliminar ítem con confirmación | FALLA: empresa: confirmación 0 (quedó INACTIVO); ítem: confirmación 1
-✓ UI-RESP Vista móvil (iPhone 13) del dashboard, proyectos y editor sin desplazamiento hor
-✓ UI-VACIO Usuario sin proyectos ve estados vacíos claros (no errores)
-✓ UI-PAG Paginación y filtros de proyectos con 1.000 registros coinciden con la BD
-✓ UI-SESION Sesión revocada mientras se navega
-✓ UI-JS Errores de JavaScript en el navegador durante toda la suite (sesión admin)
+node:internal/modules/run_main:123
+    triggerUncaughtException(
+    ^
 
-ui: 18 casos · 13 aprobados · 5 rechazados · 0 no ejecutados · 0 bloqueados · 0 errores de arnés · 4 defectos
+locator.fill: Timeout 12000ms exceeded.
+Call log:
+[2m  - waiting for getByLabel('Código de verificación')[22m
+
+    at ingresar (/home/user/erp-costeo/auditoria/pruebas/ui.mjs:40:53)
+    at async file:///home/user/erp-costeo/auditoria/pruebas/ui.mjs:51:1 {
+  log: [ "  - waiting for getByLabel('Código de verificación')" ],
+  name: 'TimeoutError'
+}
+
+Node.js v22.23.5

@@ -97,9 +97,15 @@ export async function moduloA(ctx) {
   await caso('A08', M, 'RF 5.1', 'Desactivar empresa que tiene proyectos asociados', 'Comportamiento definido: advertencia o bloqueo, o proyectos coherentes', async (v) => {
     const p = await A.post('/proyectos', { idEmpresa: ctx.e2, nombre: 'Proyecto de empresa a desactivar' });
     const r = await A.patch(`/empresas/${ctx.e2}`, { estado: 'INACTIVO' });
+    const estEmpresa = sql1(`SELECT estado FROM empresa WHERE id_empresa=:'p1'`, ctx.e2);
     const estProy = sql1(`SELECT estado FROM proyecto WHERE id_proyecto=:'p1'`, p.body.id);
+    const conf = await A.patch(`/empresas/${ctx.e2}`, { estado: 'INACTIVO', confirmar: true });
     const pl = await A.post(`/proyectos/${p.body.id}/planillas`, { nombre: 'Planilla en empresa inactiva' });
     await A.patch(`/empresas/${ctx.e2}`, { estado: 'ACTIVO' });
+    // Corrección DEF-018: sin confirmación responde 409 y la empresa no cambia; con confirmación se desactiva
+    if (r.status === 409 && r.body.codigo === 'CONFIRMACION_REQUERIDA' && estEmpresa === 'ACTIVO' && conf.status === 200) {
+      return { obtenido: `sin confirmar: 409 ${r.body.message}; empresa sigue ACTIVO; con confirmar: 200` };
+    }
     v(r.status === 200, 'operación respondió');
     const d = defecto({
       codigo: 'D-A08',

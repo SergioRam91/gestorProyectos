@@ -1,7 +1,7 @@
 /** Requisitos transversales (RF 11, 14, 15) verificados con ejecución real. */
-import { execFileSync, spawnSync } from 'child_process';
+import { execFileSync, spawn, spawnSync } from 'child_process';
 import { createRequire } from 'module';
-import { readFileSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { API, caso, defecto, ENV, EVID, guardar, RAIZ, sql1, WEB } from './lib.mjs';
 
@@ -33,6 +33,7 @@ await caso('X02', M, 'RF 14.15 sin secretos en el repositorio', 'Barrido de arch
   const hallazgos = [];
   for (const f of archivos) {
     if (/\.(png|xlsx|pdf|lock|yaml)$/.test(f) || f.includes('pnpm-lock')) continue;
+    if (!existsSync(join(RAIZ, f))) continue; // evidencias que la ejecución en curso está regenerando
     const t = readFileSync(join(RAIZ, f), 'utf8');
     if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(t)) hallazgos.push(`${f}: clave privada`);
     for (const m of t.matchAll(/(JWT_SECRET|MFA_ENCRYPTION_KEY|POSTGRES_PASSWORD)=([A-Za-z0-9+/=]{16,})/g)) hallazgos.push(`${f}: ${m[1]}`);
@@ -78,13 +79,26 @@ await caso('X04', M, 'RF 14.16 pruebas', 'Suites automatizadas del proyecto (uni
   return { obtenido: `motor de cálculo: ${vit} pruebas; integración: ${jest}${fallidas.length ? `; fallida: ${fallidas.join(' | ')}` : ''}`, defectos: d ? [d] : [] };
 });
 
-await caso('X05', M, 'RF 14.18 documentación de endpoints', 'Swagger documenta los endpoints', 'Todas las rutas presentes en el OpenAPI', async (v) => {
-  const doc = await (await fetch(`${API}/docs-json`)).json();
-  const rutas = Object.keys(doc.paths ?? {}).length;
-  const operaciones = Object.values(doc.paths ?? {}).reduce((s, x) => s + Object.keys(x).length, 0);
-  const conCuerpo = Object.values(doc.paths ?? {}).flatMap((x) => Object.values(x)).filter((o) => o.requestBody).length;
-  v(operaciones >= 90, `${operaciones} operaciones`);
-  return { obtenido: `${rutas} rutas, ${operaciones} operaciones, ${conCuerpo} con esquema de cuerpo; sin descripción de respuestas ni ejemplos` };
+await caso('X05', M, 'RF 14.18 documentación de endpoints', 'Swagger documenta los endpoints (fuera de producción) y no se publica en producción', 'Producción: /api/docs 404; desarrollo: todas las rutas en el OpenAPI', async (v) => {
+  const prod = (await fetch(`${API}/docs-json`)).status;
+  // Instancia temporal en modo desarrollo (puerto 4100) sobre la misma base de auditoría
+  const hijo = spawn('node', ['dist/main.js'], { cwd: join(RAIZ, 'apps/api'), env: { ...process.env, ...ENV, NODE_ENV: 'development', PORT: '4100' }, stdio: 'ignore' });
+  let doc = null;
+  try {
+    for (let i = 0; i < 40 && !doc; i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      doc = await fetch('http://localhost:4100/api/docs-json').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    }
+  } finally {
+    hijo.kill();
+  }
+  const rutas = Object.keys(doc?.paths ?? {}).length;
+  const operaciones = Object.values(doc?.paths ?? {}).reduce((s, x) => s + Object.keys(x).length, 0);
+  const conCuerpo = Object.values(doc?.paths ?? {}).flatMap((x) => Object.values(x)).filter((o) => o.requestBody).length;
+  const finanzas = Object.keys(doc?.paths ?? {}).filter((p) => p.includes('analisis') || p.includes('finanzas')).length;
+  v(prod === 404, `producción /api/docs-json → ${prod}`);
+  v(operaciones >= 110 && finanzas >= 15, `${operaciones} operaciones; rutas de finanzas ${finanzas}`);
+  return { obtenido: `producción: ${prod}; desarrollo: ${rutas} rutas, ${operaciones} operaciones (${finanzas} rutas de análisis financiero), ${conCuerpo} con esquema de cuerpo` };
 });
 
 await caso('X06', M, 'RF 14.19 instalación', 'Instrucciones de instalación y ejecución', 'README, INSTALAR.md, instalador y docker-compose presentes', async (v) => {

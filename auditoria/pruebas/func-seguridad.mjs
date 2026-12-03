@@ -261,8 +261,9 @@ export async function moduloE(ctx) {
     for (let i = 0; i < 5; i++) ests.push((await new Cliente(`bruta${i}`).post('/auth/login', { email, password: `Mala-${i}-Clave` })).status);
     const r = await c5.post('/auth/login', { email, password: pass });
     ests.push(r.status);
-    const bloqueada = r.body.codigo === 'CUENTA_BLOQUEADA';
-    v(bloqueada, `cuenta bloqueada tras 5 fallos (${r.body.codigo})`);
+    // DEF-023: la respuesta es la genérica (no revela el bloqueo); el bloqueo se verifica en la BD
+    const bloqueada = r.status === 401 && sql1(`SELECT bloqueado_hasta > now() FROM usuario WHERE email=:'p1'`, email) === 't';
+    v(bloqueada, `cuenta bloqueada tras 5 fallos (respuesta ${r.body.codigo}, contraseña correcta rechazada ${r.status})`);
     await ctx.admin.post(`/usuarios/${sql1(`SELECT id_usuario FROM usuario WHERE email=:'p1'`, email)}/desbloquear`);
     // Límite por IP: 10 intentos/min en /auth/login desde la misma IP
     const ip = new Cliente('ip-fija');

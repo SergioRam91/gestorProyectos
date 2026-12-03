@@ -1,26 +1,28 @@
 # Nexo — ERP de proyectos, preventa y costeo
 
-Plataforma interna para gestionar empresas, proyectos, ventas y licitaciones, el catálogo maestro de bienes y servicios, y **planillas de costos versionadas** con trazabilidad histórica de precios.
+Plataforma interna para gestionar empresas, proyectos, ventas y licitaciones, el catálogo maestro de bienes y servicios, **planillas de costos de ejecución versionadas** (con desglose de IVA) y el **análisis financiero y de rentabilidad** (formación del precio, administración interna/externa, pólizas, IVA, retenciones, flujo de caja, cálculo inverso y presupuesto del cliente).
 
 | | |
 |---|---|
 | **Frontend** | Next.js 15 · React 19 · TypeScript · Tailwind CSS 4 · componentes estilo shadcn/ui (Radix) · Lucide · TanStack Query/Table · React Hook Form + Zod |
-| **Backend** | NestJS 11 (REST) · Prisma 6 · Zod · Swagger/OpenAPI en `/api/docs` |
+| **Backend** | NestJS 11 (REST) · Prisma 6 · Zod · Swagger/OpenAPI en `/api/docs` (solo fuera de producción) |
 | **Base de datos** | PostgreSQL 16 · Prisma Migrate · `NUMERIC` para importes · triggers de integridad |
 | **Seguridad** | Argon2id · MFA TOTP obligatorio (AES-256-GCM) · sesiones revocables con refresh rotativo · anti fuerza bruta · permisos globales y por proyecto |
 
-Documentación de diseño: [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) · Capturas de la interfaz: [`e2e/capturas/`](e2e/capturas/)
+Documentación de diseño: [`docs/ARQUITECTURA.md`](docs/ARQUITECTURA.md) · Módulo financiero: [`docs/financiero/`](docs/financiero/) · Auditoría QA y su resolución: [`auditoria/`](auditoria/) · Capturas de la interfaz: [`e2e/capturas/`](e2e/capturas/)
 
 ---
 
 ## Estructura
 
 ```
-apps/api        API NestJS (módulos: auth, security, audit, core, catalog, costing, dashboard, satellites)
-apps/api/prisma schema.prisma · migrations/ (3) · seed.ts
+apps/api        API NestJS (módulos: auth, security, audit, core, catalog, costing, finanzas, dashboard, satellites)
+apps/api/prisma schema.prisma · migrations/ (5, todas no destructivas) · seed.ts
 apps/web        Next.js (App Router): login MFA, dashboard, empresas, proyectos, ventas, catálogo,
-                trazabilidad, editor de planillas, administración
-packages/shared Contratos Zod, enums, matriz de permisos y MOTOR DE CÁLCULO (única implementación de las fórmulas)
+                trazabilidad, editor de planillas, análisis financiero, administración
+                servidor-seguro.mjs: punto de entrada público (fija la IP real del cliente)
+packages/shared Contratos Zod, enums, matriz de permisos y MOTORES DE CÁLCULO (única implementación de las fórmulas):
+                costing/engine.ts (planilla) · finanzas/motor.ts (análisis financiero y solver inverso)
 e2e             Prueba de aceptación por la interfaz (Playwright) y capturas
 docker          Dockerfiles de API y web · docker-compose.yml en la raíz
 ```
@@ -84,7 +86,7 @@ Abrir http://localhost:3000 e ingresar con `SEED_ADMIN_EMAIL` / `SEED_ADMIN_PASS
 
 ### Datos iniciales (seed)
 
-Solo catálogos de referencia, sin datos de ejemplo: monedas (USD, PYG), tipos de venta (licitación, venta privada), las 8 entidades licitantes (DNCP, ITAIPU, PTI, TESAI, BID, UPNP, UNOPS, CONATEL), 34 permisos, 5 roles con su matriz inicial, unidades de medida, países, bases de cálculo y el administrador inicial.
+Solo catálogos de referencia, sin datos de ejemplo: monedas (USD, PYG), tipos de venta (licitación, venta privada), las 8 entidades licitantes (DNCP, ITAIPU, PTI, TESAI, BID, UPNP, UNOPS, CONATEL), 38 permisos, 5 roles con su matriz inicial, unidades de medida, países, bases de cálculo, la configuración financiera predeterminada (IVA 10 %, renta 10 %, adm. interna 1,5 %, adm. externa 20 %…), los parámetros fiscales y los 6 tipos de póliza, y el administrador inicial.
 
 ## Docker
 
@@ -104,10 +106,10 @@ Servicios: `db` (PostgreSQL), `migrar` (migraciones + seed, se ejecuta una vez),
 
 | Suite | Comando | Qué verifica |
 |---|---|---|
-| Motor de cálculo (11) | `pnpm --filter @erp/shared test` | Fórmulas, redondeo half-up, conversión PYG→USD, bases sin circularidad |
-| Integridad de BD (18) | `pnpm --filter @erp/api test` | FK, cardinalidades, CHECK, triggers de versionado, inmutabilidad, anti-ciclos, historial append-only |
-| Flujo de API (37) | (incluida en la anterior) | MFA, anti-replay, recuperación, CSRF, refresh rotativo, bloqueo, CRUD, catálogo, costeo, versiones, exportación, permisos, trazabilidad, dashboard, auditoría |
-| Aceptación por la interfaz (22 pasos) | `./e2e/ejecutar.sh` | Los 21 criterios de aceptación en un navegador real, con capturas |
+| Motores de cálculo (41) | `pnpm --filter @erp/shared test` | Pruebas matemáticas obligatorias 1–10 con valores calculados a mano, solver inverso, escenario imposible, IVA, retenciones, redondeo |
+| Integración API + PostgreSQL (90) | `pnpm --filter @erp/api test` | Integridad de BD, flujo completo, análisis financiero (prueba 11 de versionado, persistencia de bases y resultados) y regresión de cada hallazgo de la auditoría QA |
+| Aceptación por la interfaz (23 pasos) | `./e2e/ejecutar.sh` | Los criterios de aceptación en un navegador real, incluido el análisis financiero, con capturas |
+| Regresión de la auditoría (237 casos) | `auditoria/pruebas/ejecutar-todo.sh` | Repite los escenarios que detectaron cada defecto (base aislada `erp_auditoria`) |
 
 Las pruebas de integración usan la base `erp_test` (`apps/api/.env.test`); la prueba E2E recrea su propia base `erp_e2e`. Ninguna toca la base de desarrollo.
 
@@ -124,12 +126,20 @@ Una empresa tiene N proyectos. Un proyecto puede no tener venta (etapa de análi
 - Quien tiene `core.proyecto.ver` como rol **global** ve todos los proyectos; los demás, solo aquellos de los que son miembros.
 - El Administrador tiene siempre todos los permisos. La matriz se edita en *Administración › Roles y permisos*.
 
-### Planillas de costos
-- Moneda de cálculo **USD**. Cada costo conserva su moneda original; los costos en PYG se convierten con el **tipo de cambio guardado en la planilla** (editable en borrador; al cambiarlo se reconvierten las líneas en PYG). El total en guaraníes es informativo.
-- Estados: Borrador → En revisión → Aprobada → Reemplazada; Anulada (con motivo). Solo el borrador es editable; **una planilla aprobada no se modifica**: se genera una nueva versión (copia completa). Al aprobar la v(n), la aprobada anterior pasa a *Reemplazada*. La base de datos impone estas reglas con triggers, aunque se intente modificarla por fuera de la API.
-- Al incorporar un componente se guarda un **snapshot** (código, descripción, marca, modelo, distribuidor, unidad, costo original, costo USD, costo de catálogo, fecha). Los servicios por recursos copian su desglose. Cambiar el catálogo no altera planillas existentes.
-- Costos administrativos: gestiones (pólizas), administración externa e interna; importe fijo, porcentaje o manual (con justificación). Las bases son configurables y se evalúan en orden (gestiones → externos → internos) para impedir referencias circulares.
-- Todos los importes los calcula el **backend** en una transacción con bloqueo de fila, usando `@erp/shared/costing/engine.ts`. El frontend usa la misma función solo para vistas previas.
+### Planillas de costos (costo de ejecución)
+- La planilla registra **solo el costo de ejecución**. La administración, las pólizas, los impuestos y la utilidad pertenecen al **análisis financiero**.
+- Moneda de cálculo **USD**. Cada costo conserva su moneda original; los costos en PYG se convierten con el **tipo de cambio guardado en la planilla**. El total en guaraníes es informativo.
+- **Los costos ya incluyen IVA.** Cada línea guarda su tasa (0/5/10 %) y el porcentaje acreditable; el sistema desglosa base imponible e IVA incluido (redondeo por línea) sin sumar IVA otra vez. Si la acreditabilidad no está informada, el crédito fiscal es 0 y se muestra una advertencia.
+- Estados: Borrador → En revisión → Aprobada → Reemplazada; Anulada (con motivo). Solo el borrador es editable; una planilla aprobada no se modifica (triggers en la BD). Las ediciones exigen la revisión vigente (`If-Match`) para evitar sobrescrituras entre pestañas.
+- Las planillas históricas con costos administrativos se conservan intactas (modelo `LEGACY_V1`, de solo lectura); sus nuevas versiones adoptan el modelo de ejecución.
+- Snapshot del componente al incorporarlo; cambiar el catálogo no altera planillas existentes.
+
+### Análisis financiero y rentabilidad
+- Se crea sobre una planilla (preferentemente aprobada) y **copia** su costo: es inmutable una vez aprobado; los cambios generan una versión nueva (Borrador → Aprobado → Reemplazado, o Anulado).
+- Reglas: **PVB = PVN × (1 + IVA)**; **administración interna = PVB × % interno**; **administración externa = PVN × % externo**; pólizas con 6 modalidades (el monto asegurado no es un costo); IVA débito − crédito; impuesto a la renta; las **retenciones afectan el flujo de caja, no la utilidad**.
+- Modos: *utilidad deseada* (cálculo inverso con solver numérico: tramo lineal directo y bisección de respaldo, tolerancia y límite de iteraciones; detecta escenarios imposibles) y *presupuesto del cliente* (utilidad resultante, precio mínimo, margen de negociación).
+- Porcentajes configurables en tres niveles: predeterminado → proyecto → análisis (historial de cambios). Simulador y comparación de escenarios.
+- Fórmulas únicas en `packages/shared/src/finanzas/motor.ts` (decimal.js); el backend persiste resultados, bases y fórmulas utilizadas. Detalle: [`docs/financiero/`](docs/financiero/).
 
 ### Trazabilidad histórica de costos
 Para cada componente (*Catálogo › componente › Costos históricos*, o *Trazabilidad de costos*):
@@ -140,19 +150,22 @@ Tabla `auditoria` append-only (trigger): usuario, entidad, acción, valor anteri
 
 ## API
 
-Swagger: http://localhost:4000/api/docs. Autenticación por cookies httpOnly (navegador) o `Authorization: Bearer <token de acceso>`. Las solicitudes que modifican datos con cookie requieren la cabecera `X-Requested-With: erp-web` (anti-CSRF). Errores con formato uniforme `{ statusCode, codigo, message, detalles? }`.
+Swagger: http://localhost:4000/api/docs (deshabilitado con `NODE_ENV=production` salvo `SWAGGER_PUBLICO=true`). Autenticación por cookies httpOnly (navegador) o `Authorization: Bearer <token de acceso>`. Las solicitudes que modifican datos con cookie requieren la cabecera `X-Requested-With: erp-web` (anti-CSRF). Errores con formato uniforme `{ statusCode, codigo, message, detalles? }`. Opcionales y recomendadas para clientes propios: `If-Match: <revisión>` (control de concurrencia) e `Idempotency-Key` (evita duplicados al reintentar una creación).
 
 ## Seguridad: resumen
 
 - Contraseñas con Argon2id; política de 12+ caracteres; contraseña temporal obligatoria de cambiar.
 - TOTP obligatorio (ventana ±30 s, códigos de un solo uso), 10 códigos de recuperación con hash.
 - Secretos MFA cifrados con AES-256-GCM (clave en variable de entorno); ningún endpoint devuelve hashes ni secretos.
-- Sesiones en BD; access token de 15 min y refresh token rotativo de 8 h (cookie httpOnly, SameSite=Strict). Reutilizar un refresh ya rotado revoca la sesión.
+- Sesiones en BD; access token de 15 min y refresh token rotativo de 8 h (cookie httpOnly, SameSite=Strict). Reutilizar un refresh ya rotado revoca la sesión (salvo una gracia de 30 s para pestañas concurrentes).
 - Bloqueo progresivo tras 5 fallos (15 min, 30 min, …), límite de intentos por IP en endpoints de autenticación y registro de todos los intentos.
 - El administrador puede restablecer MFA y contraseñas, desbloquear y revocar sesiones, sin ver credenciales.
+- La web se publica a través de `servidor-seguro.mjs`, que descarta las cabeceras de IP enviadas por el cliente; la API solo confía en proxies listados en `TRUST_PROXY`. Cabeceras CSP y HSTS.
+- Ningún usuario puede asignarse a sí mismo roles ni membresías; listados filtrados por visibilidad del proyecto.
 
 ## Pendiente / próximos pasos
 
-- Módulos satélite (propuesta comercial con márgenes, relevamiento, especificaciones, precios referenciales, proceso licitatorio).
+- Módulos satélite (propuesta comercial, relevamiento, especificaciones, precios referenciales, proceso licitatorio).
+- Validar con el área contable el tratamiento de la retención DNCP (configurable: retención o gasto definitivo).
 - Probar los contenedores Docker en un host con daemon.
 - Reordenamiento de ítems por arrastre (hoy: subir/bajar).

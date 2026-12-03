@@ -38,38 +38,63 @@ async function armarCaso(tc) {
   await A.post(`/items/${i2}/componentes`, { idComponente: sw, cantidad: '2' });
   const i3 = (await A.post(`/planillas/${pl}/items`, { descripcion: 'Ítem 003' })).body.items[2].id;
   await A.post(`/items/${i3}/componentes`, { idComponente: inst, cantidad: '1' });
-  for (const [cat, d, p] of [['GESTION', 'Póliza de garantía', '1'], ['GESTION', 'Póliza de fiel cumplimiento', '2'], ['ADMIN_EXTERNO', 'Administración externa', '3'], ['ADMIN_INTERNO', 'Administración interna', '5']]) {
-    await A.post(`/planillas/${pl}/costos-admin`, { categoria: cat, descripcion: d, tipoCalculo: 'PORCENTAJE', porcentaje: p, idBaseCalculo: B.COSTO_COMPONENTES });
-  }
   return pl;
+}
+/**
+ * Caso controlado con las reglas de la reingeniería: la planilla es costo de ejecución (₲14.500.000 con IVA);
+ * el análisis toma un presupuesto de ₲110.000.000 con IVA: AI 1,5 % s/ bruto, AE 20 % s/ neto,
+ * pólizas de oferta (5 % × 0,7 %) y fiel cumplimiento (30 % × 0,4 %) s/ bruto, renta 10 % s/ resultado.
+ */
+const tiposPoliza = (await A.get('/finanzas/tipos-poliza')).body;
+async function analisisControlado(pl, tc) {
+  const a = (await A.post(`/proyectos/${proyCal}/analisis`, { idPlanilla: pl, nombreEscenario: `Caso controlado TC ${tc}`, modoCalculo: 'PRESUPUESTO_CLIENTE', presupuestoCliente: '110000000', moneda: 'PYG', tipoCambio: String(tc) })).body.id;
+  await A.patch(`/analisis/${a}/configuracion`, { porcentajeAdminInterno: '1.5', porcentajeAdminExterno: '20', tasaIva: '10', tratamientoCredito: 'SEGUN_COMPONENTES', rentaAplica: true, tasaRenta: '10', retencionIvaAplica: false, retencionDncpAplica: false, criterioUtilidad: 'NETO_SOBRE_PRECIO_NETO', porcentajeUtilidadDeseada: '35' });
+  for (const [cod, b, t] of [['MANTENIMIENTO_OFERTA', '5', '0.7'], ['FIEL_CUMPLIMIENTO', '30', '0.4']]) {
+    await A.post(`/analisis/${a}/polizas`, { idTipoPoliza: tiposPoliza.find((x) => x.codigo === cod).id, modalidadCalculo: 'PCT_PRECIO_BRUTO', porcentajeBaseAsegurada: b, tarifaAseguradora: t });
+  }
+  return a;
 }
 const plTc1 = await armarCaso(1);
 const plTc = await armarCaso(7350);
-salida.casoControlado = { proyecto: proyCal, planillaTc1: plTc1, planillaTc7350: plTc };
+const anTc1 = await analisisControlado(plTc1, 1);
+const anTc = await analisisControlado(plTc, 7350);
+salida.casoControlado = { proyecto: proyCal, planillaTc1: plTc1, planillaTc7350: plTc, analisisTc1: anTc1, analisisTc7350: anTc };
+const resultado = (id) => sql(`SELECT precio_venta_neto, costo_proyecto, costo_economico, costo_administrativo_interno, costo_administrativo_externo, costo_polizas, utilidad_antes_impuestos, impuestos_definitivos, utilidad_despues_impuestos FROM resultado_financiero WHERE id_analisis=:'p1'`, id)[0];
 
-await caso('M01', M4, 'RF 8.3 / 9 caso controlado', 'Caso controlado con TC = 1 (importes en guaraníes sin conversión)', 'Ítems 7.000.000 / 6.000.000 / 1.500.000; componentes 14.500.000; admin 145.000/290.000/435.000/725.000; total 16.095.000', async (v) => {
+await caso('M01', M4, 'Caso controlado (reingeniería)', 'Caso controlado con TC = 1 (importes en guaraníes sin conversión)', 'Planilla 14.500.000 (solo ejecución). Análisis s/ presupuesto 110.000.000: PVN 100.000.000; AI 1.650.000; AE 20.000.000; pólizas 38.500 + 132.000; resultado 63.679.500; renta 6.367.950; utilidad 57.311.550', async (v) => {
   const p = (await A.get(`/planillas/${plTc1}`)).body;
   const items = p.items.map((i) => D(i.costoTotal).toFixed(0)).join(',');
-  const adm = p.costosAdmin.map((a) => D(a.importe).toFixed(0)).join(',');
-  const bd = sql(`SELECT costo_componentes, costo_gestiones, costo_administrativo_externo, costo_administrativo_interno, costo_total, costo_total_local FROM planilla_costo WHERE id_planilla=:'p1'`, plTc1)[0];
-  const ind = D(7000000).add(6000000).add(1500000);
-  const indTotal = ind.add(ind.mul(0.01)).add(ind.mul(0.02)).add(ind.mul(0.03)).add(ind.mul(0.05));
+  const bd = sql(`SELECT costo_componentes, costo_gestiones + costo_administrativo_externo + costo_administrativo_interno, costo_total, costo_total_local, iva_incluido FROM planilla_costo WHERE id_planilla=:'p1'`, plTc1)[0];
   v(items === '7000000,6000000,1500000', `ítems ${items}`);
-  v(adm === '145000,290000,435000,725000', `administrativos ${adm}`);
-  v(D(p.costoTotal).eq(16095000) && D(bd[4]).eq(16095000) && indTotal.eq(16095000) && bd[5] === '16095000', `API ${p.costoTotal} / BD ${bd[4]} / local ${bd[5]} / independiente ${indTotal}`);
-  return { obtenido: `API ${p.costoTotal}; BD ${bd.join(' | ')}; independiente ${indTotal}`, evidencia: `planilla ${plTc1}` };
+  v(D(p.costoTotal).eq(14500000) && D(bd[2]).eq(14500000) && D(bd[1]).eq(0) && bd[3] === '14500000', `planilla API ${p.costoTotal} / BD ${bd[2]} / administración en planilla ${bd[1]}`);
+  // Cálculo independiente (no usa el motor de la aplicación)
+  const pvb = D(110000000);
+  const pvn = pvb.div(1.1);
+  const ai = pvb.mul(0.015);
+  const ae = pvn.mul(0.2);
+  const pol = pvb.mul(0.05).mul(0.007).add(pvb.mul(0.3).mul(0.004));
+  const rai = pvn.sub(14500000).sub(ai).sub(ae).sub(pol);
+  const ir = rai.mul(0.1);
+  const un = rai.sub(ir);
+  const r = resultado(anTc1);
+  const api = (await A.get(`/analisis/${anTc1}`)).body.resultado;
+  const esperado = [pvn, D(14500000), D(14500000), ai, ae, pol, rai, ir, un].map((x) => x.toDecimalPlaces(4).toFixed(4));
+  v(r.map((x) => D(x).toFixed(4)).join('|') === esperado.join('|'), `BD ${r.join('|')} / independiente ${esperado.join('|')}`);
+  v(D(api.utilidadDespuesImpuestos).eq(un) && D(api.precioVentaNeto).eq(pvn), `API ${api.utilidadDespuesImpuestos}`);
+  return { obtenido: `planilla ${bd[2]} (IVA incluido ${bd[4]}); PVN ${r[0]}; AI ${r[3]}; AE ${r[4]}; pólizas ${r[5]}; resultado ${r[6]}; renta ${r[7]}; utilidad ${r[8]} = independiente ${un}`, evidencia: `planilla ${plTc1}, análisis ${anTc1}` };
 });
 
-await caso('M02', M4, 'RF 8.3 / 9 caso controlado', 'Caso controlado con TC = 7.350 (cálculo en USD y equivalente en ₲)', 'Equivalente en guaraníes = 16.095.000 (o diferencia documentada por redondeo de conversión)', async (v) => {
+await caso('M02', M4, 'Caso controlado (reingeniería)', 'Caso controlado con TC = 7.350 (planilla en USD, análisis en ₲)', 'Costo del proyecto en ₲ = 14.500.000 (± 2 ₲ por conversión); misma utilidad que con TC 1 (± 2 ₲)', async (v) => {
   const p = (await A.get(`/planillas/${plTc}`)).body;
-  const local = sql1(`SELECT costo_total_local FROM planilla_costo WHERE id_planilla=:'p1'`, plTc);
   const ind = recalculoIndependiente(plTc);
-  const dif = D(local).sub(16095000);
-  // Regla documentada: unitario PYG/TC a 6 decimales, líneas e importes a 4, total local = total USD × TC a 0 decimales
-  v(ind.consistente && D(p.costoTotal).eq(ind.totalBD), `API = BD = independiente (${p.costoTotal})`);
-  v(dif.abs().lte(2), `diferencia en ₲ por conversión ≤ 2 (${dif})`);
+  const r = resultado(anTc);
+  const r1 = resultado(anTc1);
+  const dif = D(r[1]).sub(14500000);
+  const difUn = D(r[8]).sub(r1[8]);
+  v(ind.consistente && D(p.costoTotal).eq(ind.totalBD), `planilla API = BD = independiente (${p.costoTotal})`);
+  v(dif.abs().lte(2) && difUn.abs().lte(2), `diferencia de costo ${dif} ₲; de utilidad ${difUn} ₲`);
   salida.difConversion = dif.toString();
-  return { obtenido: `total USD ${p.costoTotal}; equivalente ₲ ${local}; diferencia ${dif} ₲`, evidencia: JSON.stringify(ind) };
+  return { obtenido: `planilla USD ${p.costoTotal}; costo en ₲ ${r[1]} (diferencia ${dif}); utilidad ${r[8]} (vs TC 1: ${difUn})`, evidencia: JSON.stringify(ind) };
 });
 
 // Valores límite sobre un borrador
@@ -105,7 +130,7 @@ await caso('M05', M4, 'Validación', 'Cantidad cero, negativa y nula', '400 y si
 await caso('M06', M4, 'Validación', 'Costos negativos, con más de 6 decimales y porcentajes > 100 %', '400', async (v) => {
   const a = (await A.patch(`/item-componentes/${lineaLim}`, { costoUnitarioOriginal: '-1' })).status;
   const b = (await A.patch(`/item-componentes/${lineaLim}`, { costoUnitarioOriginal: '1.1234567' })).status;
-  const c = (await A.post(`/planillas/${plLim}/costos-admin`, { categoria: 'GESTION', descripcion: 'x', tipoCalculo: 'PORCENTAJE', porcentaje: '150', idBaseCalculo: B.COSTO_COMPONENTES })).status;
+  const c = (await A.patch(`/analisis/${anTc1}/configuracion`, { porcentajeAdminExterno: '150' })).status;
   const d = (await A.post('/componentes', { codigoComponente: 'NEG', descripcion: 'x', tipoComponente: 'BIEN', costoUnitarioReferencia: '-5', idUnidadMedida: un.u })).status;
   v([a, b, c, d].every((s) => s === 400), `${a},${b},${c},${d}`);
   return { obtenido: `${a},${b},${c},${d}` };
@@ -302,13 +327,15 @@ await caso('S07', M6, 'Asignación masiva', 'Campos no permitidos en el cuerpo (
 });
 await caso('S08', M6, 'IDOR', 'Manipulación de identificadores en operaciones de escritura', '403 para recursos de proyectos ajenos', async (v) => {
   const ajenoItem = sql1(`SELECT ci.id_item FROM costo_item ci JOIN planilla_costo pc USING(id_planilla) WHERE pc.id_proyecto <> :'p1' AND pc.estado='BORRADOR' LIMIT 1`, ctxF.p1);
-  const ajenoAdmin = sql1(`SELECT ca.id_costo_admin FROM costo_administrativo ca JOIN planilla_costo pc USING(id_planilla) WHERE pc.id_proyecto <> :'p1' LIMIT 1`, ctxF.p1);
+  // Recursos del análisis financiero de un proyecto ajeno (el caso controlado)
+  const ajenaPoliza = sql1(`SELECT id_analisis_poliza FROM analisis_poliza WHERE id_analisis=:'p1' LIMIT 1`, anTc1);
   const pre = new Cliente('pre-idor');
   const l = await pre.post('/auth/login', { email: 'pre@auditoria.test', password: 'Definitiva-Audit-2026' });
   await pre.post('/auth/mfa/verificar', { token: l.body.token, codigo: totp(ctxF.secretos.pre, 1) });
   const r = [
     (await pre.patch(`/items/${ajenoItem}`, { descripcion: 'IDOR' })).status,
-    (await pre.del(`/costos-admin/${ajenoAdmin}`)).status,
+    (await pre.del(`/analisis-polizas/${ajenaPoliza}`)).status,
+    (await pre.patch(`/analisis/${anTc1}/configuracion`, { porcentajeAdminExterno: '1' })).status,
     (await pre.post(`/items/${ajenoItem}/componentes`, { idComponente: usd })).status,
     (await pre.post(`/planillas/${ctxF.plI}/duplicar`, { idProyectoDestino: ctxF.p1 })).status,
   ];

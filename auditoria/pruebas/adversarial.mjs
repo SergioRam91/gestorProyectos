@@ -41,7 +41,11 @@ await casoSel('AD01', M, 'Concurrencia', 'Dos usuarios modifican simultáneament
   // Ambos usuarios abren la planilla (misma revisión) y guardan cantidades distintas
   const revA = (await A.get(`/planillas/${pl}`)).body.revision;
   const revB = (await A2.get(`/planillas/${pl}`)).body.revision;
-  const [ra, rb] = await Promise.all([A.patch(`/item-componentes/${linea}`, { cantidad: '2', revision: revA }), A2.patch(`/item-componentes/${linea}`, { cantidad: '5', revision: revB })]);
+  // Como la UI: cada usuario envía la revisión que está viendo en la cabecera If-Match (corrección DEF-012)
+  const [ra, rb] = await Promise.all([
+    A.patch(`/item-componentes/${linea}`, { cantidad: '2' }, { headers: { 'if-match': String(revA) } }),
+    A2.patch(`/item-componentes/${linea}`, { cantidad: '5' }, { headers: { 'if-match': String(revB) } }),
+  ]);
   const final = sql1(`SELECT cantidad FROM item_componente WHERE id_item_componente=:'p1'`, linea);
   const conflicto = [ra.status, rb.status].includes(409);
   v(conflicto, `ambas respuestas ${ra.status}/${rb.status}; valor final ${final}; ninguna detectó el conflicto`);
@@ -107,14 +111,16 @@ await casoSel('AD04', M, 'Interrupción de conexión', 'Conexión interrumpida d
   const pl = await planilla('AD04');
   const it = await item(pl);
   const ctrl = new AbortController();
-  const h = { 'content-type': 'application/json', 'x-requested-with': 'erp-web', cookie: A.cookieHeader(), 'x-forwarded-for': A.ip };
+  // Como el cliente web: el alta lleva una Idempotency-Key y el reintento usa la MISMA clave (corrección DEF-013)
+  const clave = `ad04-${Date.now()}`;
+  const h = { 'content-type': 'application/json', 'x-requested-with': 'erp-web', cookie: A.cookieHeader(), 'x-forwarded-for': A.ip, 'idempotency-key': clave };
   const p = fetch(`${A.base}/items/${it}/componentes`, { method: 'POST', headers: h, body: JSON.stringify({ idComponente: comp1, cantidad: '1' }), signal: ctrl.signal }).catch((e) => e.name);
   setTimeout(() => ctrl.abort(), 15);
   const abortado = await p;
   await new Promise((r) => setTimeout(r, 1500));
   const tras = sql1(`SELECT count(*) FROM item_componente WHERE id_item=:'p1'`, it);
   // El usuario no vio respuesta y reintenta
-  await A.post(`/items/${it}/componentes`, { idComponente: comp1, cantidad: '1' });
+  await A.post(`/items/${it}/componentes`, { idComponente: comp1, cantidad: '1' }, { headers: { 'idempotency-key': clave } });
   const final = sql1(`SELECT count(*) FROM item_componente WHERE id_item=:'p1'`, it);
   v(final === '1', `cliente: ${typeof abortado === 'string' ? abortado : 'respuesta'}; filas tras corte ${tras}; tras reintento ${final}`);
   const dup = final !== '1';
@@ -138,13 +144,18 @@ await casoSel('AD04', M, 'Interrupción de conexión', 'Conexión interrumpida d
 
 await casoSel('AD05', M, 'Doble envío', 'Doble envío simultáneo de altas (ítem, componente, planilla)', 'Sin duplicados', async (v) => {
   const pl = await planilla('AD05');
-  const [i1, i2] = await Promise.all([A.post(`/planillas/${pl}/items`, { descripcion: 'Doble' }), A.post(`/planillas/${pl}/items`, { descripcion: 'Doble' })]);
+  // Duplicado de red de la MISMA solicitud (misma Idempotency-Key): debe ejecutarse una sola vez
+  const k = (x) => ({ headers: { 'idempotency-key': `ad05-${x}-${Date.now()}` } });
+  const kI = k('item');
+  const [i1, i2] = await Promise.all([A.post(`/planillas/${pl}/items`, { descripcion: 'Doble' }, kI), A.post(`/planillas/${pl}/items`, { descripcion: 'Doble' }, kI)]);
   const items = sql1(`SELECT count(*) FROM costo_item WHERE id_planilla=:'p1' AND descripcion='Doble'`, pl);
   const it = sql1(`SELECT id_item FROM costo_item WHERE id_planilla=:'p1' LIMIT 1`, pl);
-  await Promise.all([A.post(`/items/${it}/componentes`, { idComponente: comp1 }), A.post(`/items/${it}/componentes`, { idComponente: comp1 })]);
+  const kC = k('comp');
+  await Promise.all([A.post(`/items/${it}/componentes`, { idComponente: comp1 }, kC), A.post(`/items/${it}/componentes`, { idComponente: comp1 }, kC)]);
   const comps = sql1(`SELECT count(*) FROM item_componente WHERE id_item=:'p1'`, it);
   const n0 = sql1(`SELECT count(*) FROM planilla_costo WHERE id_proyecto=:'p1'`, proy);
-  await Promise.all([A.post(`/proyectos/${proy}/planillas`, { nombre: 'Doble planilla' }), A.post(`/proyectos/${proy}/planillas`, { nombre: 'Doble planilla' })]);
+  const kP = k('pl');
+  await Promise.all([A.post(`/proyectos/${proy}/planillas`, { nombre: 'Doble planilla' }, kP), A.post(`/proyectos/${proy}/planillas`, { nombre: 'Doble planilla' }, kP)]);
   const pls = Number(sql1(`SELECT count(*) FROM planilla_costo WHERE id_proyecto=:'p1'`, proy)) - Number(n0);
   const codigos = sql1(`SELECT count(DISTINCT codigo_planilla) = count(*) FROM planilla_costo WHERE id_proyecto=:'p1'`, proy);
   v(items === '1' && comps === '1' && pls === 1, `ítems ${items}, componentes ${comps}, planillas ${pls} (códigos únicos ${codigos})`);
@@ -229,30 +240,33 @@ await casoSel('AD07', M, 'Creación simultánea de versiones', '5 solicitudes si
   return { obtenido: `nueva versión ×5: ${st.join(',')}; versiones ${versiones}; aprobar v2 / anular v1 simultáneo: ${cruz.map((r) => r.status).join('/')} → ${estados.join(', ')}` };
 });
 
-await casoSel('AD08', M, 'Cambios después de la aprobación', 'Cambiar porcentajes administrativos y costos de una planilla aprobada (API y SQL)', 'Todo rechazado', async (v) => {
+await casoSel('AD08', M, 'Cambios después de la aprobación', 'Cambiar porcentajes, pólizas y costos de un análisis y su planilla aprobados (API y SQL)', 'Todo rechazado; resultados intactos', async (v) => {
+  const an = ctxF.analisisI;
   const pl = ctxF.plI;
-  await A.post(`/planillas/${pl}/enviar-revision`);
-  const ap = await A.post(`/planillas/${pl}/aprobar`);
-  const adm = sql1(`SELECT id_costo_admin FROM costo_administrativo WHERE id_planilla=:'p1' AND tipo_calculo='PORCENTAJE' LIMIT 1`, pl);
   const linea = sql1(`SELECT ic.id_item_componente FROM item_componente ic JOIN costo_item ci USING(id_item) WHERE ci.id_planilla=:'p1' LIMIT 1`, pl);
-  const antes = sql(`SELECT costo_total, revision FROM planilla_costo WHERE id_planilla=:'p1'`, pl)[0].join('|');
+  const tipo = sql1(`SELECT id_tipo_poliza FROM tipo_poliza WHERE codigo='OTRA'`);
+  const foto = () => sql(`SELECT r.utilidad_despues_impuestos, r.costo_polizas, c.porcentaje_admin_externo, p.costo_total FROM resultado_financiero r JOIN configuracion_financiera c USING(id_analisis) JOIN analisis_financiero a USING(id_analisis) JOIN planilla_costo p ON p.id_planilla=a.id_planilla_costo WHERE r.id_analisis=:'p1'`, an)[0].join('|');
+  const antes = foto();
   const api = [
-    (await A.patch(`/costos-admin/${adm}`, { categoria: 'GESTION', descripcion: 'x', tipoCalculo: 'PORCENTAJE', porcentaje: '50', idBaseCalculo: B.COSTO_COMPONENTES })).status,
+    (await A.patch(`/analisis/${an}/configuracion`, { porcentajeAdminExterno: '50' })).status,
+    (await A.post(`/analisis/${an}/polizas`, { idTipoPoliza: tipo, modalidadCalculo: 'IMPORTE_FIJO', costoCotizado: '1' })).status,
+    (await A.post(`/analisis/${an}/recalcular`)).status,
     (await A.patch(`/item-componentes/${linea}`, { costoUnitarioOriginal: '1' })).status,
-    (await A.del(`/costos-admin/${adm}`)).status,
     (await A.post(`/planillas/${pl}/actualizar-costos`)).status,
   ];
   const sqls = [
-    sqlError(`UPDATE costo_administrativo SET porcentaje=50 WHERE id_costo_admin=${adm}`),
-    sqlError(`UPDATE planilla_costo SET costo_total=1, costo_componentes=1, costo_gestiones=0, costo_administrativo_externo=0, costo_administrativo_interno=0 WHERE id_planilla=${pl}`),
-    sqlError(`DELETE FROM planilla_costo WHERE id_planilla=${pl}`),
+    sqlError(`UPDATE configuracion_financiera SET porcentaje_admin_externo=50 WHERE id_analisis=${an}`),
+    sqlError(`UPDATE resultado_financiero SET utilidad_despues_impuestos=1 WHERE id_analisis=${an}`),
+    sqlError(`UPDATE analisis_poliza SET costo_calculado=0 WHERE id_analisis=${an}`),
+    sqlError(`UPDATE planilla_costo SET costo_total=1, costo_componentes=1, costo_ejecucion=1 WHERE id_planilla=${pl}`),
+    sqlError(`DELETE FROM analisis_financiero WHERE id_analisis=${an}`),
   ];
-  const despues = sql(`SELECT costo_total, revision FROM planilla_costo WHERE id_planilla=:'p1'`, pl)[0].join('|');
-  v(ap.status === 201 && api.every((s) => s === 409) && sqls.every(Boolean) && antes === despues, `API ${api.join(',')}; SQL ${sqls.map((x) => (x ? 'rechazado' : 'ACEPTADO')).join(',')}`);
+  const despues = foto();
+  v(api.every((s) => s === 409) && sqls.every(Boolean) && antes === despues, `API ${api.join(',')}; SQL ${sqls.map((x) => (x ? 'rechazado' : 'ACEPTADO')).join(',')}; ${antes} → ${despues}`);
   return { obtenido: `API ${api.join(',')}; SQL: ${sqls.join(' | ')}` };
 });
 
-await casoSel('AD08b', M, 'Cambios en datos de origen', 'Cambiar el monto referencial de la venta usada como base de una póliza', 'Borrador recalculado o marcado desactualizado; aprobada intacta; nueva versión posible', async (v) => {
+await casoSel('AD08b', M, 'Cambios en datos de origen', 'Cambiar el monto referencial de la venta de un proyecto con planillas aprobadas y en borrador', 'La planilla (costo de ejecución) no depende de la venta: totales intactos; nueva versión posible (antes: 500)', async (v) => {
   const venta = (await A.post('/ventas', { idTipoVenta: ctxF.tipos.VENTA_PRIVADA, nombreProceso: 'AD08b', montoReferencial: '100000', monedaMonto: 'USD' })).body.id;
   const p = (await A.post('/proyectos', { idEmpresa: ctxF.e1, idVenta: venta, nombre: 'AD08b' })).body.id;
   const ap = await planilla('AD08b aprobada', p);
@@ -260,56 +274,18 @@ await casoSel('AD08b', M, 'Cambios en datos de origen', 'Cambiar el monto refere
   for (const pl of [ap, borrador]) {
     const it = await item(pl);
     await A.post(`/items/${it}/componentes`, { idComponente: comp1 });
-    await A.post(`/planillas/${pl}/costos-admin`, { categoria: 'GESTION', descripcion: 'Fiel cumplimiento', tipoCalculo: 'PORCENTAJE', porcentaje: '2', idBaseCalculo: B.MONTO_REFERENCIAL_VENTA });
   }
   await A.post(`/planillas/${ap}/enviar-revision`);
   await A.post(`/planillas/${ap}/aprobar`);
-  const pv = await A.patch(`/ventas/${venta}`, { montoReferencial: '200000', monedaMonto: 'USD' });
-  if (pv.status !== 200 || sql1(`SELECT monto_referencial FROM venta WHERE id_venta=:'p1'`, venta) !== '200000.0000') throw new Error(`no se pudo cambiar la venta: ${resumen(pv)}`);
-  const borr = (await A.get(`/planillas/${borrador}`)).body;
-  const gestBorr = borr.costoGestiones;
-  const apr = sql1(`SELECT costo_gestiones FROM planilla_costo WHERE id_planilla=:'p1'`, ap);
+  const tot = () => sql(`SELECT id_planilla, costo_total FROM planilla_costo WHERE id_planilla IN (${ap}, ${borrador}) ORDER BY 1`).map((x) => x.join(':')).join(',');
+  const antes = tot();
+  const pv = await A.patch(`/ventas/${venta}`, { montoReferencial: '200000' }); // DEF-032: sin reenviar la moneda
+  const despues = tot();
   const nv = await A.post(`/planillas/${ap}/nueva-version`);
-  const nvCount = sql1(`SELECT count(*) FROM planilla_costo WHERE id_proyecto=:'p1'`, p);
-  const reintento = await A.post(`/planillas/${ap}/nueva-version`);
-  v(D(apr).eq(2000), `aprobada intacta (${apr})`);
-  const borradorDesact = !D(gestBorr).eq(4000);
-  v(!borradorDesact, `borrador muestra gestiones ${gestBorr} calculadas con el monto anterior (debería 4000 o advertir)`);
-  v(nv.status === 201, `nueva versión tras cambiar la venta → ${nv.status} "${nv.body.message}"`);
-  const defs = [];
-  if (borradorDesact)
-    defs.push(
-      defecto({
-        codigo: 'D-AD08b1',
-        modulo: M,
-        titulo: 'Totales de planillas en borrador quedan desactualizados al cambiar el monto referencial de la venta',
-        descripcion: 'Los costos administrativos con base "Monto referencial de la venta" solo se recalculan cuando se edita la planilla. Tras modificar la venta, la planilla (API, UI, dashboard y exportación) sigue mostrando importes calculados con el monto anterior.',
-        pasos: '1) Borrador con póliza 2 % sobre monto referencial (100.000). 2) Cambiar el monto de la venta a 200.000. 3) Consultar la planilla.',
-        esperado: 'Recalcular borradores afectados o marcarlos como desactualizados',
-        obtenido: `gestiones del borrador ${gestBorr} (esperado 4000)`,
-        severidad: 'ALTO',
-        prioridad: 'Alta',
-        impacto: 'Se puede enviar a revisión/aprobar y exportar una planilla con pólizas calculadas sobre un monto que ya no es el vigente.',
-        recomendacion: 'Al modificar el monto/moneda de una venta (o cambiar la venta de un proyecto), recalcular en la misma transacción las planillas BORRADOR/EN_REVISION afectadas, o recalcular al consultar.',
-      }),
-    );
-  if (nv.status !== 201)
-    defs.push(
-      defecto({
-        codigo: 'D-AD08b2',
-        modulo: M,
-        titulo: 'No se puede crear una nueva versión de una planilla aprobada si cambió el monto referencial de la venta (error 500)',
-        descripcion: 'La nueva versión copia los costos administrativos y verifica que el total recalculado sea idéntico al de la versión aprobada. Si la base (monto de la venta) cambió, la verificación lanza un error no controlado: HTTP 500 y la planilla queda imposible de versionar (cada reintento falla igual).',
-        pasos: '1) Planilla aprobada con póliza sobre monto referencial. 2) Cambiar el monto de la venta. 3) POST /planillas/:id/nueva-version (y reintentar).',
-        esperado: 'Nueva versión creada (recalculada con el monto vigente) o 422 con explicación',
-        obtenido: `HTTP ${nv.status} "${nv.body.message}"; reintento ${reintento.status}; planillas del proyecto ${nvCount} (sin datos parciales)`,
-        severidad: 'ALTO',
-        prioridad: 'Alta',
-        impacto: 'Bloquea el flujo de versionado de la planilla (no se puede corregir una planilla aprobada) hasta revertir el monto de la venta.',
-        recomendacion: 'Permitir que la nueva versión recalcule con datos vigentes (y registrar la diferencia), o copiar el monto base como valor fijo; nunca lanzar Error genérico.',
-      }),
-    );
-  return { obtenido: `aprobada ${apr}; borrador ${gestBorr}; nueva versión ${nv.status}; reintento ${reintento.status}; planillas ${nvCount}`, defectos: defs };
+  const re = await A.post(`/planillas/${ap}/nueva-version`);
+  v(pv.status === 200 && antes === despues, `venta ${pv.status}; totales ${antes} → ${despues}`);
+  v(nv.status === 201 && [409, 422].includes(re.status) && Number(nv.body.costoTotal) === Number(sql1(`SELECT costo_total FROM planilla_costo WHERE id_planilla=:'p1'`, ap)), `nueva versión ${nv.status}; reintento ${re.status} (versión abierta)`);
+  return { obtenido: `venta ${pv.status}; planillas ${antes} → ${despues}; nueva versión ${nv.status}; reintento ${re.status} ${re.body?.codigo ?? ''}` };
 });
 
 await casoSel('AD09', M, 'Manipulación de identificadores', 'Barrido secuencial de IDs de planillas, ítems y exportaciones con un usuario de un solo proyecto', 'Solo accede a las de su proyecto', async (v) => {
@@ -427,7 +403,9 @@ await casoSel('AD11', M, 'Reintentos de operaciones fallidas', 'Reintentar altas
 await casoSel('AD12', M, 'Sesiones concurrentes', 'Dos pestañas renuevan la sesión al mismo tiempo (refresh token rotativo)', 'Ambas continúan', async (v) => {
   const ger = await entrar('ger@auditoria.test', 'Definitiva-Audit-2026', ctxF.secretos.ger);
   const tab2 = new Cliente('ger-tab2');
-  tab2.cookies = new Map(ger.cookies);
+  // Las pestañas de un navegador comparten las cookies (un único almacén)
+  tab2.cookies = ger.cookies;
+  tab2.ip = ger.ip;
   const [r1, r2] = await Promise.all([ger.post('/auth/refresh'), tab2.post('/auth/refresh')]);
   // Ambas pestañas vuelven a renovar más tarde (cuando vence su token de acceso)
   const s1 = await ger.post('/auth/refresh');
