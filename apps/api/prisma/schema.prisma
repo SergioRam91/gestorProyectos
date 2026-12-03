@@ -139,6 +139,73 @@ enum RubroCosto {
   OTRO
 }
 
+// --- Adquisición (nivel 1) ---
+enum ModalidadAdquisicion {
+  DISTRIBUIDOR_LOCAL
+  DISTRIBUIDOR_EXTRANJERO
+  IMPORTACION_DIRECTA
+  PRECIO_LISTA
+}
+
+enum ModoIva {
+  INCLUIDO
+  ADICIONAL
+}
+
+enum AcreditabilidadIva {
+  TOTAL
+  PARCIAL
+  NO_ACREDITABLE
+  NO_DEFINIDA
+}
+
+enum CategoriaConceptoAdquisicion {
+  TRANSPORTE_INTERNACIONAL
+  SEGURO_INTERNACIONAL
+  TRANSPORTE_LOCAL
+  DESPACHO_ADUANERO
+  ARANCELES
+  IVA_IMPORTACION
+  TASAS_ADUANERAS
+  GASTOS_NACIONALIZACION
+  HONORARIOS
+  ALMACENAMIENTO
+  MANIPULACION
+  OTROS_IMPUESTOS
+  OTROS_GASTOS
+}
+
+enum TipoCalculoConcepto {
+  IMPORTE_MANUAL
+  PORCENTAJE_BASE
+  FORMULA
+  INFORMATIVO
+}
+
+enum BaseConceptoAdquisicion {
+  PRECIO_ORIGEN
+  VALOR_CIF
+  VALOR_ADUANA
+  SUBTOTAL_ACUMULADO
+}
+
+enum EstadoConceptoAdquisicion {
+  ESTIMADO
+  CONFIRMADO
+  DESCARTADO
+}
+
+enum MetodoCostosAdicionales {
+  DETALLADO
+  ESTIMACION_PORCENTUAL
+}
+
+enum EstadoCosto {
+  CONFIRMADO
+  ESTIMADO
+  PENDIENTE_REVISION
+}
+
 enum CondicionIva {
   GRAVADO
   EXENTO
@@ -167,6 +234,7 @@ enum TipoEscenario {
   CONSERVADOR
   ESPERADO
   OPTIMISTA
+  UTILIDAD_OBJETIVO
   PRESUPUESTO_CLIENTE
   PRECIO_MINIMO
   OTRO
@@ -524,10 +592,11 @@ model Moneda {
   simbolo   String @db.VarChar(5)
   decimales Int    @default(2) // PYG = 0
 
-  ventas              Venta[]
-  componentes         Componente[]
-  preciosDistribuidor ComponenteDistribuidor[]
-  historialPrecios    HistorialPrecio[]
+  ventas               Venta[]
+  componentes          Componente[]
+  preciosDistribuidor  AlternativaAdquisicion[]
+  historialPrecios     HistorialPrecio[]
+  conceptosAdquisicion ConceptoCostoAdquisicion[]
 
   @@map("moneda")
 }
@@ -578,9 +647,10 @@ model Distribuidor {
   estado      EstadoRegistro @default(ACTIVO)
 
   componentesPreferidos Componente[]
-  precios               ComponenteDistribuidor[]
+  precios               AlternativaAdquisicion[]
   historialPrecios      HistorialPrecio[]
   usosEnPlanillas       ItemComponente[]
+  parametrosEstimacion  ParametroEstimacionImportacion[]
 
   @@map("distribuidor")
 }
@@ -590,7 +660,9 @@ model PaisProcedencia {
   nombre String @unique @db.VarChar(100)
   codigo String @unique @db.Char(2) // ISO 3166-1 alfa-2
 
-  componentes Componente[]
+  componentes          Componente[]
+  alternativas         AlternativaAdquisicion[]
+  parametrosEstimacion ParametroEstimacionImportacion[]
 
   @@map("pais_procedencia")
 }
@@ -623,7 +695,7 @@ model Componente {
   marca               Marca?                   @relation(fields: [idMarca], references: [id])
   paisProcedencia     PaisProcedencia?         @relation(fields: [idPaisProcedencia], references: [id])
   distribuidor        Distribuidor?            @relation(fields: [idDistribuidor], references: [id])
-  precios             ComponenteDistribuidor[]
+  precios             AlternativaAdquisicion[]
   historialPrecios    HistorialPrecio[]
   recursos            ServicioRecurso[]        @relation("ServicioDeRecurso") // si es servicio: sus recursos
   usadoComoRecursoEn  ServicioRecurso[]        @relation("RecursoDeServicio")
@@ -642,28 +714,141 @@ model Componente {
   @@map("componente")
 }
 
-// Precio vigente de un componente por distribuidor (un componente, N distribuidores).
-model ComponenteDistribuidor {
-  id                 Int            @id @default(autoincrement()) @map("id_componente_distribuidor")
-  idComponente       Int            @map("id_componente")
-  idDistribuidor     Int            @map("id_distribuidor")
-  codigoProveedor    String?        @map("codigo_proveedor") @db.VarChar(60) // SKU del distribuidor
-  costoAdquisicion   Decimal        @map("costo_adquisicion") @db.Decimal(18, 6)
-  moneda             String         @db.Char(3)
-  vigenteDesde       DateTime       @default(now()) @map("vigente_desde") @db.Date
-  vigenteHasta       DateTime?      @map("vigente_hasta") @db.Date // validez de la cotización
-  observaciones      String?
-  estado             EstadoRegistro @default(ACTIVO)
-  fechaActualizacion DateTime       @updatedAt @map("fecha_actualizacion") @db.Timestamptz(3)
+// ALTERNATIVA DE ADQUISICIÓN de un componente (nivel 1 del costo). Un componente puede tener varias,
+// incluso con el mismo proveedor (p. ej. EXW Miami y FOB fabricante). La tabla conserva su nombre
+// histórico (componente_distribuidor) para no perder referencias ni históricos.
+//   precio_bruto_origen + conceptos (concepto_costo_adquisicion) → costo_adquisicion (= COSTO TOTAL BRUTO)
+//   costo_economico = costo total bruto − crédito fiscal reconocido
+// Todos los importes están en `moneda`. Calculado por @erp/shared/adquisicion/motor.ts.
+model AlternativaAdquisicion {
+  id                       Int                     @id @default(autoincrement()) @map("id_componente_distribuidor")
+  idComponente             Int                     @map("id_componente")
+  idDistribuidor           Int                     @map("id_distribuidor")
+  nombre                   String?                 @db.VarChar(150) // "EXW Miami", "Distribuidor local"
+  codigoProveedor          String?                 @map("codigo_proveedor") @db.VarChar(60) // SKU del proveedor
+  // null solo en filas migradas pendientes de revisión (CHECK)
+  modalidad                ModalidadAdquisicion?   @map("modalidad_adquisicion")
+  codigoIncoterm           String?                 @map("codigo_incoterm") @db.VarChar(10)
+  lugarConvenido           String?                 @map("lugar_convenido") @db.VarChar(150)
+  idPaisOrigen             Int?                    @map("id_pais_origen")
+  moneda                   String                  @db.Char(3)
+  precioBrutoOrigen        Decimal                 @default(0) @map("precio_bruto_origen") @db.Decimal(18, 6)
+  // Tratamiento tributario del precio de origen
+  ivaCondicion             CondicionIva            @default(GRAVADO) @map("iva_condicion")
+  ivaTasa                  Decimal                 @default(10) @map("iva_tasa") @db.Decimal(5, 2)
+  ivaModo                  ModoIva                 @default(INCLUIDO) @map("iva_modo")
+  ivaAcreditabilidad       AcreditabilidadIva      @default(NO_DEFINIDA) @map("iva_acreditabilidad")
+  ivaPorcentajeAcreditable Decimal?                @map("iva_porcentaje_acreditable") @db.Decimal(9, 6)
+  metodoCostos             MetodoCostosAdicionales @default(DETALLADO) @map("metodo_costos")
+  porcentajeEstimacion     Decimal?                @map("porcentaje_estimacion") @db.Decimal(9, 6)
+  // Resultado (calculado en backend)
+  costoAdquisicion         Decimal                 @map("costo_adquisicion") @db.Decimal(18, 6) // COSTO TOTAL BRUTO
+  totalAdicionales         Decimal                 @default(0) @map("total_adicionales") @db.Decimal(18, 6)
+  ivaContenido             Decimal                 @default(0) @map("iva_contenido") @db.Decimal(18, 6)
+  ivaAdicional             Decimal                 @default(0) @map("iva_adicional") @db.Decimal(18, 6)
+  creditoReconocido        Decimal                 @default(0) @map("credito_reconocido") @db.Decimal(18, 6)
+  costoEconomico           Decimal                 @default(0) @map("costo_economico") @db.Decimal(18, 6)
+  importeEstimado          Decimal                 @default(0) @map("importe_estimado") @db.Decimal(18, 6)
+  estadoCosto              EstadoCosto             @default(CONFIRMADO) @map("estado_costo")
+  pendienteRevision        Boolean                 @default(false) @map("pendiente_revision")
+  detalleCalculo           Json?                   @map("detalle_calculo")
+  preferida                Boolean                 @default(false) // una por componente (índice parcial)
+  vigenteDesde             DateTime                @default(now()) @map("vigente_desde") @db.Date // fecha de cotización
+  vigenteHasta             DateTime?               @map("vigente_hasta") @db.Date // validez de la cotización
+  observaciones            String?
+  estado                   EstadoRegistro          @default(ACTIVO)
+  fechaActualizacion       DateTime                @updatedAt @map("fecha_actualizacion") @db.Timestamptz(3)
 
-  componente   Componente   @relation(fields: [idComponente], references: [id])
-  distribuidor Distribuidor @relation(fields: [idDistribuidor], references: [id])
-  monedaRel    Moneda       @relation(fields: [moneda], references: [codigo])
+  componente      Componente                 @relation(fields: [idComponente], references: [id])
+  distribuidor    Distribuidor               @relation(fields: [idDistribuidor], references: [id])
+  monedaRel       Moneda                     @relation(fields: [moneda], references: [codigo])
+  incoterm        Incoterm?                  @relation(fields: [codigoIncoterm], references: [codigo])
+  paisOrigen      PaisProcedencia?           @relation(fields: [idPaisOrigen], references: [id])
+  conceptos       ConceptoCostoAdquisicion[]
+  usosEnPlanillas ItemComponente[]
 
-  @@unique([idComponente, idDistribuidor])
+  @@index([idComponente])
   @@index([idDistribuidor])
   @@index([moneda])
+  @@index([codigoIncoterm])
+  @@index([idPaisOrigen])
   @@map("componente_distribuidor")
+}
+
+// Incoterms (referencia de responsabilidades comerciales; NO deciden qué gastos se suman). Configurable.
+model Incoterm {
+  codigo      String         @id @db.VarChar(10)
+  nombre      String         @db.VarChar(120)
+  descripcion String?
+  orden       Int            @default(0)
+  estado      EstadoRegistro @default(ACTIVO)
+
+  alternativas AlternativaAdquisicion[]
+
+  @@map("incoterm")
+}
+
+// Composición del costo de adquisición: N conceptos por alternativa (transporte, seguro, despacho,
+// aranceles, IVA de importación…). Se reemplazan completos al guardar la alternativa; el historial
+// queda en la auditoría y cada planilla guarda su propio snapshot.
+model ConceptoCostoAdquisicion {
+  id                       Int                          @id @default(autoincrement()) @map("id_concepto_adquisicion")
+  idAlternativa            Int                          @map("id_alternativa")
+  orden                    Int
+  descripcion              String                       @db.VarChar(250)
+  categoria                CategoriaConceptoAdquisicion
+  tipoCalculo              TipoCalculoConcepto          @map("tipo_calculo")
+  importe                  Decimal?                     @db.Decimal(18, 6) // importe bruto (manual / informativo)
+  moneda                   String                       @db.Char(3)
+  tipoCambio               Decimal?                     @map("tipo_cambio") @db.Decimal(14, 4) // PYG por 1 USD
+  fechaTipoCambio          DateTime?                    @map("fecha_tipo_cambio") @db.Date
+  fuenteTipoCambio         String?                      @map("fuente_tipo_cambio") @db.VarChar(100)
+  base                     BaseConceptoAdquisicion?
+  porcentaje               Decimal?                     @db.Decimal(12, 6)
+  formula                  String?                      @db.VarChar(500)
+  ivaCondicion             CondicionIva                 @map("iva_condicion")
+  ivaTasa                  Decimal                      @map("iva_tasa") @db.Decimal(5, 2)
+  ivaModo                  ModoIva                      @map("iva_modo")
+  ivaAcreditabilidad       AcreditabilidadIva           @map("iva_acreditabilidad")
+  ivaPorcentajeAcreditable Decimal?                     @map("iva_porcentaje_acreditable") @db.Decimal(9, 6)
+  proveedorResponsable     String?                      @map("proveedor_responsable") @db.VarChar(200)
+  documentoRespaldo        String?                      @map("documento_respaldo") @db.VarChar(200)
+  observaciones            String?
+  estado                   EstadoConceptoAdquisicion    @default(ESTIMADO)
+  // Resultado (en la moneda de la alternativa)
+  importeCalculado         Decimal                      @default(0) @map("importe_calculado") @db.Decimal(18, 6)
+  ivaCalculado             Decimal                      @default(0) @map("iva_calculado") @db.Decimal(18, 6)
+  creditoCalculado         Decimal                      @default(0) @map("credito_calculado") @db.Decimal(18, 6)
+  totalCalculado           Decimal                      @default(0) @map("total_calculado") @db.Decimal(18, 6)
+  computado                Boolean                      @default(true)
+
+  alternativa AlternativaAdquisicion @relation(fields: [idAlternativa], references: [id], onDelete: Cascade)
+  monedaRel   Moneda                 @relation(fields: [moneda], references: [codigo])
+
+  @@unique([idAlternativa, orden])
+  @@index([moneda])
+  @@map("concepto_costo_adquisicion")
+}
+
+// Porcentaje SUGERIDO para estimar importación y nacionalización (p. ej. 35 %). No es una tasa legal:
+// se elige el parámetro activo más específico (proveedor > país > rubro > modalidad > general).
+model ParametroEstimacionImportacion {
+  id             Int                   @id @default(autoincrement()) @map("id_parametro_estimacion")
+  descripcion    String                @db.VarChar(200)
+  modalidad      ModalidadAdquisicion?
+  idPaisOrigen   Int?                  @map("id_pais_origen")
+  idDistribuidor Int?                  @map("id_distribuidor")
+  rubroCosto     RubroCosto?           @map("rubro_costo")
+  porcentaje     Decimal               @db.Decimal(9, 6)
+  estado         EstadoRegistro        @default(ACTIVO)
+  fechaCreacion  DateTime              @default(now()) @map("fecha_creacion") @db.Timestamptz(3)
+
+  paisOrigen   PaisProcedencia? @relation(fields: [idPaisOrigen], references: [id])
+  distribuidor Distribuidor?    @relation(fields: [idDistribuidor], references: [id])
+
+  @@index([idPaisOrigen])
+  @@index([idDistribuidor])
+  @@map("parametro_estimacion_importacion")
 }
 
 // Historial inmutable (append-only) de cada cambio de precio.
@@ -757,6 +942,9 @@ model PlanillaCosto {
   ivaNoRecuperable           Decimal               @default(0) @map("iva_no_recuperable") @db.Decimal(18, 4)
   costoEconomico             Decimal               @default(0) @map("costo_economico") @db.Decimal(18, 4)
   lineasSinCredito           Int                   @default(0) @map("lineas_sin_credito")
+  // Calidad del costo (USD, bruto). Pendiente de confirmación = costo_ejecucion − confirmado − estimado (derivado)
+  costoConfirmado            Decimal               @default(0) @map("costo_confirmado") @db.Decimal(18, 4)
+  costoEstimado              Decimal               @default(0) @map("costo_estimado") @db.Decimal(18, 4)
   ultimoCodigoItem           Int                   @default(0) @map("ultimo_codigo_item") // DEF-019: los códigos no se reutilizan
   observaciones              String?
   revision                   Int                   @default(0) // bloqueo optimista para edición concurrente
@@ -812,51 +1000,65 @@ model CostoItem {
 
 // Componente dentro de un ítem, con snapshot histórico de todos los datos usados.
 model ItemComponente {
-  id                      Int            @id @default(autoincrement()) @map("id_item_componente")
-  idItem                  Int            @map("id_item")
-  idComponente            Int            @map("id_componente")
-  orden                   Int            @default(1)
-  cantidad                Decimal        @db.Decimal(14, 4)
+  id                             Int                   @id @default(autoincrement()) @map("id_item_componente")
+  idItem                         Int                   @map("id_item")
+  idComponente                   Int                   @map("id_componente")
+  orden                          Int                   @default(1)
+  cantidad                       Decimal               @db.Decimal(14, 4)
   // --- Snapshot (no cambia si cambia el catálogo) ---
-  codigoSnapshot          String         @map("codigo_snapshot") @db.VarChar(40)
-  tipoSnapshot            TipoComponente @map("tipo_snapshot")
-  descripcionSnapshot     String         @map("descripcion_snapshot") @db.VarChar(500)
-  marcaSnapshot           String?        @map("marca_snapshot") @db.VarChar(100)
-  modeloSnapshot          String?        @map("modelo_snapshot") @db.VarChar(150)
-  idDistribuidor          Int?           @map("id_distribuidor") // distribuidor elegido (trazabilidad)
-  distribuidorSnapshot    String?        @map("distribuidor_snapshot") @db.VarChar(200)
-  unidadMedidaSnapshot    String         @map("unidad_medida_snapshot") @db.VarChar(15)
+  codigoSnapshot                 String                @map("codigo_snapshot") @db.VarChar(40)
+  tipoSnapshot                   TipoComponente        @map("tipo_snapshot")
+  descripcionSnapshot            String                @map("descripcion_snapshot") @db.VarChar(500)
+  marcaSnapshot                  String?               @map("marca_snapshot") @db.VarChar(100)
+  modeloSnapshot                 String?               @map("modelo_snapshot") @db.VarChar(150)
+  idDistribuidor                 Int?                  @map("id_distribuidor") // distribuidor elegido (trazabilidad)
+  distribuidorSnapshot           String?               @map("distribuidor_snapshot") @db.VarChar(200)
+  unidadMedidaSnapshot           String                @map("unidad_medida_snapshot") @db.VarChar(15)
   // Costo en la moneda original de la cotización y su equivalente en USD
-  monedaOriginal          String         @map("moneda_original") @db.Char(3)
-  costoUnitarioOriginal   Decimal        @map("costo_unitario_original") @db.Decimal(18, 6)
-  costoUnitarioSnapshot   Decimal        @map("costo_unitario_snapshot") @db.Decimal(18, 6) // USD
-  costoModificado         Boolean        @default(false) @map("costo_modificado") // override manual
+  monedaOriginal                 String                @map("moneda_original") @db.Char(3)
+  costoUnitarioOriginal          Decimal               @map("costo_unitario_original") @db.Decimal(18, 6)
+  costoUnitarioSnapshot          Decimal               @map("costo_unitario_snapshot") @db.Decimal(18, 6) // USD
+  costoModificado                Boolean               @default(false) @map("costo_modificado") // override manual
   // Costo que ofrecía el catálogo/distribuidor al momento de la captura (no cambia con overrides)
-  monedaCatalogo          String         @map("moneda_catalogo") @db.Char(3)
-  costoUnitarioCatalogo   Decimal        @map("costo_unitario_catalogo") @db.Decimal(18, 6)
-  fechaCosto              DateTime       @default(now()) @map("fecha_costo") @db.Timestamptz(3)
+  monedaCatalogo                 String                @map("moneda_catalogo") @db.Char(3)
+  costoUnitarioCatalogo          Decimal               @map("costo_unitario_catalogo") @db.Decimal(18, 6)
+  fechaCosto                     DateTime              @default(now()) @map("fecha_costo") @db.Timestamptz(3)
   // --- Registro de oportunidad (deal registration con el fabricante) ---
-  registroOportunidad     Boolean        @default(false) @map("registro_oportunidad")
-  numeroRegistro          String?        @map("numero_registro") @db.VarChar(80)
-  costoTotal              Decimal        @default(0) @map("costo_total") @db.Decimal(18, 4) // cantidad × unitario USD (IVA incluido)
+  registroOportunidad            Boolean               @default(false) @map("registro_oportunidad")
+  numeroRegistro                 String?               @map("numero_registro") @db.VarChar(80)
+  costoTotal                     Decimal               @default(0) @map("costo_total") @db.Decimal(18, 4) // cantidad × unitario USD (IVA incluido)
   // --- Desglose tributario (snapshot editable en borrador; nulo en líneas de planillas LEGACY_V1 cerradas) ---
-  rubroCosto              RubroCosto?    @map("rubro_costo")
-  condicionIva            CondicionIva?  @map("condicion_iva")
-  tasaIva                 Decimal?       @map("tasa_iva") @db.Decimal(5, 2)
-  porcentajeCreditoFiscal Decimal?       @map("porcentaje_credito_fiscal") @db.Decimal(9, 6)
-  baseImponible           Decimal?       @map("base_imponible") @db.Decimal(18, 4)
-  ivaIncluido             Decimal?       @map("iva_incluido") @db.Decimal(18, 4)
-  creditoFiscal           Decimal?       @map("credito_fiscal") @db.Decimal(18, 4)
-  costoEconomico          Decimal?       @map("costo_economico") @db.Decimal(18, 4)
+  rubroCosto                     RubroCosto?           @map("rubro_costo")
+  condicionIva                   CondicionIva?         @map("condicion_iva")
+  tasaIva                        Decimal?              @map("tasa_iva") @db.Decimal(5, 2)
+  porcentajeCreditoFiscal        Decimal?              @map("porcentaje_credito_fiscal") @db.Decimal(9, 6)
+  baseImponible                  Decimal?              @map("base_imponible") @db.Decimal(18, 4)
+  ivaIncluido                    Decimal?              @map("iva_incluido") @db.Decimal(18, 4)
+  creditoFiscal                  Decimal?              @map("credito_fiscal") @db.Decimal(18, 4)
+  costoEconomico                 Decimal?              @map("costo_economico") @db.Decimal(18, 4)
+  // --- Snapshot de la alternativa de adquisición (importes UNITARIOS en moneda_original) ---
+  idAlternativa                  Int?                  @map("id_alternativa")
+  modalidadSnapshot              ModalidadAdquisicion? @map("modalidad_snapshot")
+  incotermSnapshot               String?               @map("incoterm_snapshot") @db.VarChar(10)
+  lugarConvenidoSnapshot         String?               @map("lugar_convenido_snapshot") @db.VarChar(150)
+  precioOrigenSnapshot           Decimal?              @map("precio_origen_snapshot") @db.Decimal(18, 6)
+  costosAdicionalesSnapshot      Decimal?              @map("costos_adicionales_snapshot") @db.Decimal(18, 6)
+  ivaUnitarioSnapshot            Decimal?              @map("iva_unitario_snapshot") @db.Decimal(18, 6)
+  creditoUnitarioSnapshot        Decimal?              @map("credito_unitario_snapshot") @db.Decimal(18, 6)
+  costoEconomicoUnitarioSnapshot Decimal?              @map("costo_economico_unitario_snapshot") @db.Decimal(18, 6)
+  estadoCosto                    EstadoCosto?          @map("estado_costo") // null = sin alternativa (pendiente de confirmación)
+  composicionSnapshot            Json?                 @map("composicion_snapshot")
 
   item         CostoItem               @relation(fields: [idItem], references: [id], onDelete: Cascade)
   componente   Componente              @relation(fields: [idComponente], references: [id])
   distribuidor Distribuidor?           @relation(fields: [idDistribuidor], references: [id])
+  alternativa  AlternativaAdquisicion? @relation(fields: [idAlternativa], references: [id], onDelete: Restrict)
   recursos     ItemComponenteRecurso[]
 
   @@index([idItem])
   @@index([idComponente])
   @@index([idDistribuidor])
+  @@index([idAlternativa])
   @@map("item_componente")
 }
 

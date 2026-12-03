@@ -9,7 +9,7 @@
  * Función PURA y determinística (decimal.js, sin punto flotante). Moneda de cálculo: USD.
  */
 import Decimal from 'decimal.js';
-import type { CondicionIva, EstadoItem, RegistroOportunidadItem, RubroCosto, TipoComponente } from '../enums';
+import type { CondicionIva, EstadoCosto, EstadoItem, RegistroOportunidadItem, RubroCosto, TipoComponente } from '../enums';
 import { type DesgloseIva, totalizarCostosEjecucion, type TotalesCostoEjecucion } from '../finanzas/motor';
 
 const D = Decimal.clone({ precision: 40, rounding: Decimal.ROUND_HALF_UP });
@@ -39,6 +39,22 @@ export interface LineaComponenteInput {
   tasaIva: string;
   /** % del IVA acreditable; null = no configurado (crédito 0 y advertencia). */
   porcentajeCredito: string | null;
+  /**
+   * IVA y crédito UNITARIOS (USD) tomados de la composición de la alternativa de adquisición.
+   * Si están, el IVA de la línea = cantidad × IVA unitario (no se re-desglosa con la tasa).
+   */
+  ivaUnitarioUsd?: string | null;
+  creditoUnitarioUsd?: string | null;
+  /** false si en la composición hay IVA con acreditabilidad no definida (se advierte como "sin crédito configurado"). */
+  creditoDefinido?: boolean;
+  /**
+   * Calidad del costo de la línea: CONFIRMADO / ESTIMADO (de la alternativa de adquisición) o
+   * PENDIENTE_REVISION. null = sin alternativa (costo de referencia, servicio por recursos, override
+   * manual): se informa como pendiente de confirmación.
+   */
+  estadoCosto?: EstadoCosto | null;
+  /** Parte ESTIMADA del costo unitario (USD): estimación porcentual + conceptos en estado estimado. */
+  estimadoUnitarioUsd?: string | null;
 }
 
 export interface ItemInput {
@@ -61,6 +77,10 @@ export interface ResultadoPlanilla {
     /** = costoEjecucion: costo total del proyecto (con IVA incluido). */
     costoTotal: string;
     costoTotalLocal: string;
+    /** costoEjecucion = costoConfirmado + costoEstimado + costoPendiente (solo ítems activos). */
+    costoConfirmado: string;
+    costoEstimado: string;
+    costoPendiente: string;
   };
 }
 
@@ -124,13 +144,38 @@ export function calcularPlanilla(input: PlanillaInput): ResultadoPlanilla {
   if (tc.lte(0)) throw new ErrorCalculo('El tipo de cambio debe ser mayor a cero', 'TC_INVALIDO');
 
   const activas: Parameters<typeof totalizarCostosEjecucion>[0] = [];
+  let confirmado = new D(0);
+  let estimado = new D(0);
+  let pendiente = new D(0);
   const items = input.items.map((item) => {
     let totalItem = new D(0);
     const lineas = item.componentes.map((c) => {
       const total = costoLinea(c.cantidad, c.costoUnitarioUsd);
       totalItem = totalItem.add(total);
-      const linea = { costoBruto: total, condicion: c.condicionIva, tasaIva: c.tasaIva, porcentajeCredito: c.porcentajeCredito, rubro: c.rubro };
-      if (item.estado === 'ACTIVO') activas.push(linea);
+      const deComposicion = c.ivaUnitarioUsd !== null && c.ivaUnitarioUsd !== undefined && c.ivaUnitarioUsd !== '';
+      const linea = {
+        costoBruto: total,
+        condicion: c.condicionIva,
+        tasaIva: c.tasaIva,
+        porcentajeCredito: c.porcentajeCredito,
+        rubro: c.rubro,
+        ivaDeterminado: deComposicion ? costoLinea(c.cantidad, c.ivaUnitarioUsd!) : null,
+        creditoDeterminado: deComposicion ? costoLinea(c.cantidad, c.creditoUnitarioUsd ?? '0') : null,
+        creditoDefinido: c.creditoDefinido,
+      };
+      if (item.estado === 'ACTIVO') {
+        activas.push(linea);
+        const t = new D(total);
+        if (c.estadoCosto === 'CONFIRMADO' || c.estadoCosto === 'ESTIMADO') {
+          const hayParte = c.estimadoUnitarioUsd !== null && c.estimadoUnitarioUsd !== undefined && c.estimadoUnitarioUsd !== '';
+          let e = hayParte ? new D(costoLinea(c.cantidad, c.estimadoUnitarioUsd!)) : c.estadoCosto === 'ESTIMADO' ? t : new D(0);
+          if (e.gt(t)) e = t;
+          estimado = estimado.add(e);
+          confirmado = confirmado.add(t.sub(e));
+        } else {
+          pendiente = pendiente.add(t);
+        }
+      }
       return { costoTotal: total, ...totalizarCostosEjecucion([linea]).lineas[0] };
     });
     return {
@@ -142,6 +187,13 @@ export function calcularPlanilla(input: PlanillaInput): ResultadoPlanilla {
   const { totales } = totalizarCostosEjecucion(activas);
   return {
     items,
-    totales: { ...totales, costoTotal: totales.costoEjecucion, costoTotalLocal: fmt(new D(totales.costoEjecucion).mul(tc), 0) },
+    totales: {
+      ...totales,
+      costoTotal: totales.costoEjecucion,
+      costoTotalLocal: fmt(new D(totales.costoEjecucion).mul(tc), 0),
+      costoConfirmado: fmt(confirmado, ESCALA_IMPORTE),
+      costoEstimado: fmt(estimado, ESCALA_IMPORTE),
+      costoPendiente: fmt(pendiente, ESCALA_IMPORTE),
+    },
   };
 }

@@ -4,3 +4,4 @@ export * from './schemas';
 export * from './format';
 export * from './costing/engine';
 export * from './finanzas/motor';
+export * from './adquisicion/motor';

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
-import { ComponentesController, MaestrosController, TrazabilidadController } from './catalog.controller';
+import { AlternativasController, ComponentesController, MaestrosController, TrazabilidadController } from './catalog.controller';
+import { AlternativasService } from './alternativas.service';
 import { ComponentesService } from './componentes.service';
 import { CostosCatalogoService } from './costos-catalogo.service';
 import { ImportExportService } from './import-export.service';
@@ -7,8 +8,8 @@ import { MaestrosService } from './maestros.service';
 import { TrazabilidadService } from './trazabilidad.service';
 
 @Module({
-  controllers: [ComponentesController, TrazabilidadController, MaestrosController],
-  providers: [ComponentesService, CostosCatalogoService, ImportExportService, MaestrosService, TrazabilidadService],
-  exports: [CostosCatalogoService],
+  controllers: [ComponentesController, AlternativasController, TrazabilidadController, MaestrosController],
+  providers: [AlternativasService, ComponentesService, CostosCatalogoService, ImportExportService, MaestrosService, TrazabilidadService],
+  exports: [CostosCatalogoService, AlternativasService],
 })
 export class CatalogModule {}

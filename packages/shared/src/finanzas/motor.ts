@@ -113,6 +113,14 @@ export interface LineaCostoIva {
   /** Porcentaje del IVA incluido que es crédito fiscal recuperable. null = no configurado (se toma 0). */
   porcentajeCredito: string | null;
   rubro?: RubroCosto;
+  /**
+   * IVA y crédito ya determinados por la composición del costo de adquisición (IVA de compra local,
+   * IVA de importación, IVA adicional…). Si se informan, NO se re-desglosa con la tasa: se usan tal cual.
+   */
+  ivaDeterminado?: string | null;
+  creditoDeterminado?: string | null;
+  /** Con IVA de la composición: false si alguna parte con IVA no tiene la acreditabilidad definida. */
+  creditoDefinido?: boolean;
 }
 
 export interface DesgloseIva {
@@ -128,6 +136,20 @@ export interface DesgloseIva {
 /** Desglosa una línea con IVA incluido. NO agrega IVA: el costo ya lo contiene. */
 export function desgloseIvaLinea(l: LineaCostoIva): DesgloseIva {
   const cb = noNeg(l.costoBruto, 'costo');
+  if (l.ivaDeterminado !== null && l.ivaDeterminado !== undefined && l.ivaDeterminado !== '') {
+    const iva = noNeg(l.ivaDeterminado, 'IVA de la composición');
+    const credito = noNeg(l.creditoDeterminado ?? '0', 'crédito de la composición');
+    if (iva.gt(cb) || credito.gt(iva)) throw new ErrorFinanciero('El IVA o el crédito de la composición superan el costo de la línea', 'DESGLOSE_INVALIDO');
+    return {
+      costoBruto: s4(cb),
+      baseImponible: s4(cb.sub(iva)),
+      ivaIncluido: s4(iva),
+      creditoFiscal: s4(credito),
+      ivaNoRecuperable: s4(iva.sub(credito)),
+      costoEconomico: s4(cb.sub(credito)),
+      creditoConfigurado: (l.creditoDefinido ?? true) || iva.isZero(),
+    };
+  }
   const tasa = l.condicion === 'GRAVADO' ? pct(l.tasaIva, 'tasa de IVA') : new D(0);
   const base = r4(cb.div(new D(1).add(tasa.div(CIEN))));
   const iva = cb.sub(base);

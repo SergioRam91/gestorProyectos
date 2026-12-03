@@ -17,6 +17,11 @@ import { ApiConsumes, ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { z } from 'zod';
 import {
+  alternativaAdquisicionSchema,
+  incotermSchema,
+  parametroEstimacionSchema,
+  simularAdquisicionSchema,
+  sugerenciaEstimacionSchema,
   componenteEditarSchema,
   componenteFiltroSchema,
   componenteSchema,
@@ -32,6 +37,7 @@ import {
 import { ReglaNegocio } from '../../common/errores';
 import { DocCuerpo, zod } from '../../common/zod';
 import { RequierePermiso, UsuarioActual, UsuarioSesion } from '../security/permisos.decorator';
+import { AlternativasService } from './alternativas.service';
 import { ComponentesService } from './componentes.service';
 import { ImportExportService } from './import-export.service';
 import { MaestrosService, TipoMaestro } from './maestros.service';
@@ -57,6 +63,7 @@ export class ComponentesController {
     private readonly svc: ComponentesService,
     private readonly traza: TrazabilidadService,
     private readonly io: ImportExportService,
+    private readonly alt: AlternativasService,
   ) {}
 
   @Get()
@@ -129,7 +136,25 @@ export class ComponentesController {
     @Body(zod(precioDistribuidorSchema)) b: z.infer<typeof precioDistribuidorSchema>,
     @UsuarioActual() u: UsuarioSesion,
   ) {
-    return this.svc.guardarPrecio(id, b, u.id);
+    return this.alt.guardarPrecioSimple(id, b, u.id);
+  }
+
+  /** Alternativas de adquisición del componente (precio + composición del costo + impuestos). */
+  @Get(':id/alternativas')
+  @RequierePermiso('catalogo.componente.ver')
+  alternativas(@Param('id', ParseIntPipe) id: number) {
+    return this.alt.listar(id);
+  }
+
+  @Post(':id/alternativas')
+  @RequierePermiso('catalogo.precio.editar')
+  @DocCuerpo(alternativaAdquisicionSchema)
+  crearAlternativa(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(zod(alternativaAdquisicionSchema)) b: z.infer<typeof alternativaAdquisicionSchema>,
+    @UsuarioActual() u: UsuarioSesion,
+  ) {
+    return this.alt.crear(id, b, u.id);
   }
 
   @Put(':id/recursos')
@@ -216,5 +241,81 @@ export class MaestrosController {
   @DocCuerpo(tipoCambioSchema)
   registrar(@Body(zod(tipoCambioSchema)) b: z.infer<typeof tipoCambioSchema>, @UsuarioActual() u: UsuarioSesion) {
     return this.svc.registrarTipoCambio(b, u.id);
+  }
+}
+
+@ApiTags('Costo de adquisición')
+@Controller()
+export class AlternativasController {
+  constructor(private readonly alt: AlternativasService) {}
+
+  /** Vista previa del cálculo del costo de adquisición (no guarda). */
+  @Post('alternativas/simular')
+  @RequierePermiso('catalogo.componente.ver')
+  @DocCuerpo(simularAdquisicionSchema)
+  simular(@Body(zod(simularAdquisicionSchema)) b: z.infer<typeof simularAdquisicionSchema>) {
+    return this.alt.simular(b);
+  }
+
+  @Get('alternativas/sugerencia-estimacion')
+  @RequierePermiso('catalogo.componente.ver')
+  sugerencia(@Query(zod(sugerenciaEstimacionSchema)) q: z.infer<typeof sugerenciaEstimacionSchema>) {
+    return this.alt.sugerirEstimacion(q);
+  }
+
+  @Get('alternativas/:id')
+  @RequierePermiso('catalogo.componente.ver')
+  obtener(@Param('id', ParseIntPipe) id: number) {
+    return this.alt.obtener(id);
+  }
+
+  @Put('alternativas/:id')
+  @RequierePermiso('catalogo.precio.editar')
+  @DocCuerpo(alternativaAdquisicionSchema)
+  actualizar(
+    @Param('id', ParseIntPipe) id: number,
+    @Body(zod(alternativaAdquisicionSchema)) b: z.infer<typeof alternativaAdquisicionSchema>,
+    @UsuarioActual() u: UsuarioSesion,
+  ) {
+    return this.alt.actualizar(id, b, u.id);
+  }
+
+  @Post('alternativas/:id/preferida')
+  @RequierePermiso('catalogo.precio.editar')
+  preferida(@Param('id', ParseIntPipe) id: number, @UsuarioActual() u: UsuarioSesion) {
+    return this.alt.marcarPreferida(id, u.id);
+  }
+
+  @Get('incoterms')
+  @RequierePermiso('catalogo.componente.ver')
+  incoterms(@Query('todos') todos?: string) {
+    return this.alt.listarIncoterms(todos === 'true');
+  }
+
+  @Put('incoterms')
+  @RequierePermiso('catalogo.maestros.administrar')
+  @DocCuerpo(incotermSchema)
+  guardarIncoterm(@Body(zod(incotermSchema)) b: z.infer<typeof incotermSchema>) {
+    return this.alt.guardarIncoterm(b);
+  }
+
+  @Get('parametros-estimacion')
+  @RequierePermiso('catalogo.componente.ver')
+  parametros() {
+    return this.alt.listarParametrosEstimacion();
+  }
+
+  @Post('parametros-estimacion')
+  @RequierePermiso('catalogo.maestros.administrar')
+  @DocCuerpo(parametroEstimacionSchema)
+  crearParametro(@Body(zod(parametroEstimacionSchema)) b: z.infer<typeof parametroEstimacionSchema>) {
+    return this.alt.guardarParametroEstimacion(null, b);
+  }
+
+  @Put('parametros-estimacion/:id')
+  @RequierePermiso('catalogo.maestros.administrar')
+  @DocCuerpo(parametroEstimacionSchema)
+  editarParametro(@Param('id', ParseIntPipe) id: number, @Body(zod(parametroEstimacionSchema)) b: z.infer<typeof parametroEstimacionSchema>) {
+    return this.alt.guardarParametroEstimacion(id, b);
   }
 }

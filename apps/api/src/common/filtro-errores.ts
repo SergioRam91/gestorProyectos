@@ -1,6 +1,6 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { ErrorCalculo, ErrorFinanciero } from '@erp/shared';
+import { ErrorAdquisicion, ErrorCalculo, ErrorFinanciero } from '@erp/shared';
 import type { Response } from 'express';
 import { ZodError } from 'zod';
 import { ErrorDominio } from './errores';
@@ -52,6 +52,9 @@ export class FiltroErrores implements ExceptionFilter {
       };
     }
     if (ex instanceof ErrorFinanciero) {
+      return { statusCode: 422, codigo: ex.codigo, message: ex.message };
+    }
+    if (ex instanceof ErrorAdquisicion) {
       return { statusCode: 422, codigo: ex.codigo, message: ex.message };
     }
     if (ex instanceof ErrorCalculo) {
