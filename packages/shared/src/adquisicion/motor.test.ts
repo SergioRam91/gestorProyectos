@@ -2,6 +2,7 @@
  * Pruebas del costo de adquisición (casos obligatorios 1, 2, 3, 4 y 8 del requerimiento).
  * Cada valor esperado se calculó a mano; la cuenta figura junto a la aserción.
  */
+import Decimal from 'decimal.js';
 import { describe, expect, it } from 'vitest';
 import {
   type AlternativaAdquisicionInput,
@@ -65,10 +66,16 @@ describe('Caso 1 — compra a distribuidor local, USD 100 con IVA incluido', () 
     expect(r.creditoReconocido).toBe('0.000000');
     expect(r.costoEconomico).toBe('100.000000');
   });
-  it('acreditabilidad no definida: crédito 0 con advertencia (no se asume recuperable)', () => {
+  it('sin acreditabilidad (ya no se pide en la adquisición): crédito 0, sin advertencia; el IVA contenido se conserva para el análisis', () => {
     const r = calcularCostoAdquisicion(alternativa({ precioOrigen: '100', ivaPrecio: IVA10_INCL('NO_DEFINIDA') }));
     expect(r.creditoReconocido).toBe('0.000000');
-    expect(r.advertencias.join(' ')).toMatch(/acreditabilidad/);
+    expect(r.advertencias).toEqual([]);
+    // Nueva especificación, caso 1: base imponible 90,91 · IVA contenido 9,09 · costo bruto 100 · sin importación
+    expect(r.precio.importe).toBe('100.000000');
+    expect(new Decimal(r.precio.importe).sub(r.ivaContenido).toFixed(2)).toBe('90.91');
+    expect(new Decimal(r.ivaContenido).toFixed(2)).toBe('9.09');
+    expect(r.costoTotalBruto).toBe('100.000000');
+    expect(r.totalAdicionales).toBe('0.000000');
   });
   it('IVA adicional (precio sin IVA): se suma una sola vez', () => {
     const r = calcularCostoAdquisicion(alternativa({ precioOrigen: '100', ivaPrecio: { ...IVA10_INCL('TOTAL'), modo: 'ADICIONAL' } }));
@@ -83,7 +90,7 @@ describe('Caso 2 — EXW Miami USD 90 con estimación del 35 %', () => {
   const r = calcularCostoAdquisicion(alternativa({ metodo: 'ESTIMACION_PORCENTUAL', porcentajeEstimacion: '35' }));
   it('adicional estimado 31,50 y total 121,50', () => {
     expect(r.precioOrigen).toBe('90.000000');
-    expect(r.estimacion).toEqual({ activa: true, porcentaje: '35', importe: '31.500000', diferenciaConDetalle: null }); // 90 × 35 %
+    expect(r.estimacion).toEqual({ activa: true, tipo: 'PORCENTAJE', porcentaje: '35', importe: '31.500000', diferenciaConDetalle: null }); // 90 × 35 %
     expect(r.totalAdicionales).toBe('31.500000');
     expect(r.costoTotalBruto).toBe('121.500000');
   });
@@ -126,14 +133,35 @@ describe('Caso 4 — sustitución de la estimación por los costos reales', () =
   it('con estimación activa los conceptos cargados NO se suman', () => {
     const r = calcularCostoAdquisicion(alternativa({ metodo: 'ESTIMACION_PORCENTUAL', porcentajeEstimacion: '35', conceptos }));
     expect(r.costoTotalBruto).toBe('121.500000'); // 90 + 31,50, no 90 + 31,50 + 33,50
-    expect(r.conceptos.every((c) => !c.computado && c.motivoNoComputado === 'Cubierto por la estimación porcentual')).toBe(true);
+    expect(r.conceptos.every((c) => !c.computado && c.motivoNoComputado === 'Cubierto por la estimación')).toBe(true);
   });
   it('al pasar a detallado, el detalle reemplaza la estimación (que queda como referencia)', () => {
     const r = calcularCostoAdquisicion(alternativa({ metodo: 'DETALLADO', porcentajeEstimacion: '35', conceptos }));
     expect(r.costoTotalBruto).toBe('123.500000'); // 90 + 33,50
-    expect(r.estimacion).toEqual({ activa: false, porcentaje: '35', importe: '31.500000', diferenciaConDetalle: '2.000000' });
+    expect(r.estimacion).toEqual({ activa: false, tipo: 'PORCENTAJE', porcentaje: '35', importe: '31.500000', diferenciaConDetalle: '2.000000' });
     expect(r.porGrupo.ESTIMACION).toBe('0.000000');
     expect(r.estadoCosto).toBe('CONFIRMADO');
+  });
+});
+
+describe('Estimación por importe fijo (nueva especificación §3.3)', () => {
+  const conceptos: ConceptoAdquisicionInput[] = [
+    { descripcion: 'Flete', categoria: 'TRANSPORTE_INTERNACIONAL', tipoCalculo: 'IMPORTE_MANUAL', moneda: 'USD', importe: '20', iva: SIN_IVA, estado: 'CONFIRMADO' },
+  ];
+  it('USD 90 + importe fijo estimado USD 25 = 115; el detalle cargado no se suma', () => {
+    const r = calcularCostoAdquisicion(alternativa({ metodo: 'ESTIMACION_IMPORTE_FIJO', importeEstimacion: '25', conceptos }));
+    expect(r.totalAdicionales).toBe('25.000000');
+    expect(r.costoTotalBruto).toBe('115.000000');
+    expect(r.estimacion).toMatchObject({ activa: true, tipo: 'IMPORTE_FIJO', importe: '25.000000' });
+    expect(r.conceptos[0].computado).toBe(false);
+    expect(r.estadoCosto).toBe('ESTIMADO');
+    expect(r.importeEstimado).toBe('25.000000');
+  });
+  it('sin importe: error claro', () => {
+    expect(() => calcularCostoAdquisicion(alternativa({ metodo: 'ESTIMACION_IMPORTE_FIJO', conceptos: [] }))).toThrow(/importe estimado/);
+  });
+  it('importe negativo: rechazado', () => {
+    expect(() => calcularCostoAdquisicion(alternativa({ metodo: 'ESTIMACION_IMPORTE_FIJO', importeEstimacion: '-1', conceptos: [] }))).toThrow();
   });
 });
 

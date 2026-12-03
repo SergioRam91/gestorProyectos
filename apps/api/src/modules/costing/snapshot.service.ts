@@ -209,6 +209,7 @@ export class SnapshotService {
           pendienteRevision: alt.pendienteRevision,
           metodoCostos: alt.metodoCostos,
           porcentajeEstimacion: alt.porcentajeEstimacion?.toString() ?? null,
+          importeEstimacion: alt.importeEstimacion?.toString() ?? null,
           precioBrutoOrigen: alt.precioBrutoOrigen.toString(),
           totalAdicionales: alt.totalAdicionales.toString(),
           ivaUnitario: ivaUnitario.toString(),

@@ -59,7 +59,7 @@ export class ExportService {
       ws.getCell(`C${i + 2}`).value = v;
     });
 
-    const cab = ['Ítem', 'Código', 'Descripción', 'Marca', 'Modelo', 'Distribuidor', 'Cant.', 'Unid.', 'Moneda orig.', 'Unitario orig.', 'Unitario USD', 'Total USD', 'Reg. oport.', 'Modalidad', 'Incoterm', 'Crédito fiscal USD', 'Subtotal económico USD', 'Calidad del costo'];
+    const cab = ['Ítem', 'Código', 'Descripción', 'Marca', 'Modelo', 'Distribuidor', 'Cant.', 'Unid.', 'Moneda orig.', 'Unitario orig.', 'Unitario USD', 'Total USD', 'Reg. oport.', 'Modalidad', 'Incoterm', 'IVA contenido USD', 'Calidad del costo'];
     const filaCab = ws.getRow(8);
     filaCab.values = cab;
     filaCab.font = { bold: true, color: { argb: 'FFFFFFFF' } };
@@ -90,13 +90,12 @@ export class ExportService {
           c.registroOportunidad ? `Sí${c.numeroRegistro ? ` (${c.numeroRegistro})` : ''}` : '',
           c.modalidadSnapshot ? etiqueta(c.modalidadSnapshot) : '',
           c.incotermSnapshot ?? '',
-          c.creditoFiscal === null ? '' : Number(c.creditoFiscal),
-          c.costoEconomico === null ? '' : Number(c.costoEconomico),
+          // El crédito fiscal no forma parte de la planilla: se proyecta en el análisis financiero del proyecto
+          c.ivaIncluido === null ? '' : Number(c.ivaIncluido),
           // Sin alternativa (costo de referencia, recursos o costo modificado): pendiente de confirmación
           c.estadoCosto ? etiqueta(c.estadoCosto) : 'Pendiente de confirmación',
         ];
         fc.getCell(16).numFmt = fmtUsd;
-        fc.getCell(17).numFmt = fmtUsd;
         fc.getCell(10).numFmt = fmtUnit;
         fc.getCell(11).numFmt = fmtUnit;
         fc.getCell(12).numFmt = fmtUsd;
@@ -143,10 +142,7 @@ export class ExportService {
           ['Otros costos de ejecución', p.costoGrupoOtros],
           ['COSTO TOTAL DEL PROYECTO (USD, IVA incluido)', p.costoTotal, true],
           ['  Base imponible', p.baseImponible],
-          ['  IVA incluido', p.ivaIncluido],
-          ['  Crédito fiscal recuperable', p.creditoFiscal],
-          ['  IVA no recuperable', p.ivaNoRecuperable],
-          ['Costo económico (costo − crédito fiscal)', p.costoEconomico, true],
+          ['  IVA contenido en las adquisiciones', p.ivaIncluido],
         ];
     for (const [k, v, negrita] of resumen) {
       const f = ws.getRow(r++);
@@ -232,9 +228,7 @@ export class ExportService {
             fila('Costo de servicios', p.costoGrupoServicios),
             fila('Otros costos de ejecución', p.costoGrupoOtros),
             fila('COSTO TOTAL DEL PROYECTO (IVA incluido)', p.costoTotal, true),
-            fila('IVA incluido', p.ivaIncluido),
-            fila('Crédito fiscal recuperable', p.creditoFiscal),
-            fila('Costo económico', p.costoEconomico, true),
+            fila('IVA contenido en las adquisiciones', p.ivaIncluido),
           ]),
       [{ text: `Referencial en guaraníes (TC ${formatNumero(p.tipoCambio.toString(), 2)})`, color: '#64748b' }, { text: pyg(p.costoTotalLocal), alignment: 'right', color: '#64748b' }],
     ];

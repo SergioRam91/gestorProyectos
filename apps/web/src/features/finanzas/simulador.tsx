@@ -208,8 +208,8 @@ export function Simulador({ analisis: a, puedeGuardar }: { analisis: Analisis; p
     ['Administración externa', (x) => x.administracion.externa.importe],
     ['Pólizas', (x) => x.costoPolizas],
     ['Impuesto a la renta', (x) => x.resultados.impuestoRenta],
-    ['Utilidad neta', (x) => x.resultados.utilidadNeta],
-    ['Flujo de caja', (x) => x.flujo.flujoCaja],
+    ['Utilidad neta proyectada', (x) => x.resultados.utilidadNeta],
+    ['Efectivo disponible proyectado', (x) => x.flujo.flujoCaja],
   ];
   return (
     <div className="grid gap-5 xl:grid-cols-[360px_1fr]">
@@ -305,10 +305,10 @@ export function Comparacion({ analisis: a }: { analisis: Analisis }) {
     ['Adm. externa', 'administracionExterna', 'monto'],
     ['Pólizas', 'polizas', 'monto'],
     ['Impuesto a la renta', 'impuestoRenta', 'monto'],
-    ['Utilidad neta', 'utilidadNeta', 'monto'],
+    ['Utilidad neta proyectada', 'utilidadNeta', 'monto'],
     ['Margen neto', 'margenNeto', 'pct'],
     ['Rentabilidad s/ costo', 'rentabilidadSobreCosto', 'pct'],
-    ['Flujo de caja', 'flujoCaja', 'monto'],
+    ['Efectivo disponible proyectado', 'flujoCaja', 'monto'],
     ['Pendiente de recuperar', 'pendienteRecuperar', 'monto'],
     ['Precio mínimo aceptable', 'precioMinimoAceptable', 'monto'],
   ];

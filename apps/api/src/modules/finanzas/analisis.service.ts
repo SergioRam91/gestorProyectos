@@ -67,7 +67,8 @@ export function parametrosDe(c: ConfiguracionFinanciera): ParametrosFinancieros 
     adminExterno: { activo: c.adminExternoActivo, porcentaje: c.porcentajeAdminExterno.toString() },
     credito: { tratamiento: c.tratamientoCredito, porcentajeUniforme: str(c.porcentajeCreditoUniforme) },
     retencionIva: { aplica: c.retencionIvaAplica, porcentaje: c.porcentajeRetencionIva.toString(), base: c.baseRetencionIva, montoBase: str(c.montoBaseRetencionIva) },
-    renta: { aplica: c.rentaAplica, tasa: c.tasaRenta.toString(), base: c.baseRenta, montoBase: str(c.montoBaseRenta), ajusteFiscal: c.ajusteFiscalRenta.toString() },
+    renta: { aplica: c.rentaAplica, tasa: c.tasaRenta.toString(), base: c.baseRenta, montoBase: str(c.montoBaseRenta), ajusteFiscal: c.ajusteFiscalRenta.toString(), deducciones: c.deduccionesRenta.toString() },
+    retencionRenta: { aplica: c.retencionRentaAplica, porcentaje: c.porcentajeRetencionRenta.toString(), base: c.baseRetencionRenta, montoBase: str(c.montoBaseRetencionRenta) },
     retencionDncp: {
       aplica: c.retencionDncpAplica,
       porcentaje: c.porcentajeRetencionDncp.toString(),

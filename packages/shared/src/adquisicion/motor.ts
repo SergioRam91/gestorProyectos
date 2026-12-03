@@ -110,6 +110,8 @@ export interface AlternativaAdquisicionInput {
   metodo: MetodoCostosAdicionales;
   /** % de estimación de costos de importación/nacionalización (sugerido 35 %, editable). */
   porcentajeEstimacion?: string | null;
+  /** Importe fijo estimado de importación/nacionalización (método ESTIMACION_IMPORTE_FIJO), en la moneda de la alternativa. */
+  importeEstimacion?: string | null;
   conceptos: ConceptoAdquisicionInput[];
   /** Datos migrados sin revisar: el costo existe, pero su composición no fue confirmada. */
   pendienteRevision?: boolean;
@@ -144,7 +146,7 @@ export interface ResultadoAdquisicion {
   precioOrigen: string;
   precio: DesgloseImporte;
   metodo: MetodoCostosAdicionales;
-  estimacion: { activa: boolean; porcentaje: string | null; importe: string | null; diferenciaConDetalle: string | null };
+  estimacion: { activa: boolean; tipo: 'PORCENTAJE' | 'IMPORTE_FIJO' | null; porcentaje: string | null; importe: string | null; diferenciaConDetalle: string | null };
   conceptos: ResultadoConcepto[];
   porGrupo: Record<GrupoConceptoAdquisicion | 'ESTIMACION', string>;
   totalAdicionales: string;
@@ -271,11 +273,10 @@ export function calcularCostoAdquisicion(a: AlternativaAdquisicionInput): Result
   if (moneda !== 'USD' && moneda !== 'PYG') throw new ErrorAdquisicion(`Moneda no soportada: ${moneda}`, 'MONEDA_NO_SOPORTADA');
   const origen = noNeg(a.precioOrigen, 'Precio bruto de origen');
   const precio = desglosarImporte(a.precioOrigen, a.ivaPrecio, 'precio de origen');
+  // El crédito fiscal no se solicita en la adquisición: se proyecta en el análisis financiero del proyecto
+  // a partir del IVA contenido. Por eso una acreditabilidad no definida ya no genera advertencias aquí.
   const advertencias: string[] = [];
-  if (new D(precio.iva).gt(0) && a.ivaPrecio.acreditabilidad === 'NO_DEFINIDA') {
-    advertencias.push('No se definió la acreditabilidad del IVA del precio: no se reconoce crédito fiscal.');
-  }
-  const estimacionActiva = a.metodo === 'ESTIMACION_PORCENTUAL';
+  const estimacionActiva = a.metodo === 'ESTIMACION_PORCENTUAL' || a.metodo === 'ESTIMACION_IMPORTE_FIJO';
 
   // Acumuladores para las bases (solo conceptos anteriores, computables en modo detallado)
   const acum = { TRANSPORTE: new D(0), SEGURO: new D(0), ARANCELES: new D(0), TASAS: new D(0), ACUMULADO: new D(precio.total) };
@@ -346,9 +347,6 @@ export function calcularCostoAdquisicion(a: AlternativaAdquisicionInput): Result
       if (c.categoria === 'TASAS_ADUANERAS') acum.TASAS = acum.TASAS.add(base);
       acum.ACUMULADO = acum.ACUMULADO.add(d.total);
     }
-    if (computado && new D(d.iva).gt(0) && c.iva.acreditabilidad === 'NO_DEFINIDA') {
-      advertencias.push(`No se definió la acreditabilidad del IVA de "${c.descripcion}": no se reconoce crédito fiscal.`);
-    }
     return {
       ...d,
       descripcion: c.descripcion,
@@ -361,7 +359,7 @@ export function calcularCostoAdquisicion(a: AlternativaAdquisicionInput): Result
         : informativo
           ? 'Informativo: no afecta el costo'
           : estimacionActiva
-            ? 'Cubierto por la estimación porcentual'
+            ? 'Cubierto por la estimación'
             : null,
       origen: origenTxt,
     };
@@ -371,19 +369,27 @@ export function calcularCostoAdquisicion(a: AlternativaAdquisicionInput): Result
   const porGrupo = Object.fromEntries(GRUPOS.map((g) => [g, new D(0)])) as Record<(typeof GRUPOS)[number], Dec>;
   for (const c of conceptos.filter((x) => x.computado)) porGrupo[c.grupo] = porGrupo[c.grupo].add(c.total);
 
-  // Estimación porcentual (herramienta de proyección; nunca se suma junto con el detalle)
-  let estimacion: ResultadoAdquisicion['estimacion'] = { activa: false, porcentaje: null, importe: null, diferenciaConDetalle: null };
-  const tieneEstimacion = a.porcentajeEstimacion !== null && a.porcentajeEstimacion !== undefined && a.porcentajeEstimacion !== '';
-  if (estimacionActiva && !tieneEstimacion) throw new ErrorAdquisicion('Indique el porcentaje de estimación', 'ESTIMACION_REQUERIDA');
-  if (tieneEstimacion) {
+  // Estimación (herramienta de proyección; nunca se suma junto con el detalle): % del precio de origen o importe fijo
+  let estimacion: ResultadoAdquisicion['estimacion'] = { activa: false, tipo: null, porcentaje: null, importe: null, diferenciaConDetalle: null };
+  const dado = (x: string | null | undefined) => x !== null && x !== undefined && x !== '';
+  const tieneEstimacion = dado(a.porcentajeEstimacion);
+  const fijo = a.metodo === 'ESTIMACION_IMPORTE_FIJO';
+  if (a.metodo === 'ESTIMACION_PORCENTUAL' && !tieneEstimacion) throw new ErrorAdquisicion('Indique el porcentaje de estimación', 'ESTIMACION_REQUERIDA');
+  if (fijo && !dado(a.importeEstimacion)) throw new ErrorAdquisicion('Indique el importe estimado de importación y nacionalización', 'ESTIMACION_REQUERIDA');
+  const detalle = sumar((c) => c.total);
+  if (fijo) {
+    const imp = r6(noNeg(a.importeEstimacion, 'Importe estimado'));
+    estimacion = { activa: true, tipo: 'IMPORTE_FIJO', porcentaje: tieneEstimacion ? pct(a.porcentajeEstimacion, 'Porcentaje de estimación', 500).toString() : null, importe: s6(imp), diferenciaConDetalle: null };
+    porGrupo.ESTIMACION = imp;
+    advertencias.push(`Costo adicional ESTIMADO con un importe fijo de ${moneda} ${s6(imp)}: es una proyección interna. Reemplácelo por los costos reales cuando se conozcan.`);
+  } else if (tieneEstimacion) {
     const p = pct(a.porcentajeEstimacion, 'Porcentaje de estimación', 500);
     const imp = r6(origen.mul(p).div(CIEN));
-    const detalle = sumar((c) => c.total);
-    estimacion = { activa: estimacionActiva, porcentaje: p.toString(), importe: s6(imp), diferenciaConDetalle: estimacionActiva ? null : s6(detalle.sub(imp)) };
+    estimacion = { activa: estimacionActiva, tipo: 'PORCENTAJE', porcentaje: p.toString(), importe: s6(imp), diferenciaConDetalle: estimacionActiva ? null : s6(detalle.sub(imp)) };
     if (estimacionActiva) {
       porGrupo.ESTIMACION = imp;
       advertencias.push(
-        `Costo adicional ESTIMADO con el ${p.toString()} % del precio de origen: es una proyección interna, no una tasa legal. No reconoce crédito fiscal hasta cargar los costos reales.`,
+        `Costo adicional ESTIMADO con el ${p.toString()} % del precio de origen: es una proyección interna, no una tasa legal. Reemplácelo por los costos reales cuando se conozcan.`,
       );
     }
   }

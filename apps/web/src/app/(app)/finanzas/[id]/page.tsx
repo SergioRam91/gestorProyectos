@@ -14,50 +14,14 @@ import { Aviso, Codigo, Confirmar, Monto, PageHeader } from '@/components/ui/mis
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/overlay';
 import { FormConfiguracion } from '@/features/finanzas/form-configuracion';
 import { GestionPolizas } from '@/features/finanzas/polizas';
-import { AnalisisRentabilidad, ResumenFinanciero } from '@/features/finanzas/rentabilidad';
+import { ConceptosAnalisis } from '@/features/finanzas/conceptos';
+import { DashboardProyectado } from '@/features/finanzas/dashboard';
+import { AnalisisRentabilidad } from '@/features/finanzas/rentabilidad';
 import { Comparacion, FormacionPrecio, Simulador } from '@/features/finanzas/simulador';
 import { soloParametros, type Analisis } from '@/features/finanzas/tipos';
 import { get, mensajeError, patch, post } from '@/lib/api';
 import { usePerfil } from '@/lib/sesion';
 import { fecha } from '@/lib/utils';
-
-/** Base del análisis: costo consolidado del proyecto (nunca por componente) y su calidad. */
-function BaseCostos({ analisis: a }: { analisis: Analisis }) {
-  const c = a.calidadCosto;
-  if (!c) return null;
-  const tc = Number(a.tipoCambio);
-  const conv = (usd: string | number) => (a.moneda === 'USD' ? String(usd) : (Number(usd) * tc).toFixed(4));
-  const grupos: [string, string][] = [
-    ['Bienes', conv(a.planilla.costoGrupoComponentes)],
-    ['Servicios', conv(a.planilla.costoGrupoServicios)],
-    ['Otros costos directos', conv(a.planilla.costoGrupoOtros)],
-  ];
-  return (
-    <Card className="mb-4">
-      <CardHeader
-        title="Costos del proyecto"
-        description={<>Costo consolidado de la planilla <Link className="text-primary hover:underline" href={`/planillas/${a.planilla.id}`}>{a.planilla.codigoPlanilla} v{a.planilla.version}</Link> ({a.planilla.estado.toLowerCase()}). El análisis es solo del proyecto: no hay rentabilidad por componente.</>}
-      />
-      <div className="grid gap-4 p-4 md:grid-cols-3">
-        <dl className="space-y-1.5 text-[13px]">
-          {grupos.map(([k, v]) => (
-            <div key={k} className="flex justify-between gap-2"><dt className="text-muted-foreground">{k}</dt><dd><Monto valor={v} moneda={a.moneda} /></dd></div>
-          ))}
-        </dl>
-        <dl className="space-y-1.5 text-[13px]">
-          <div className="flex justify-between gap-2 font-medium"><dt>Costo bruto (con IVA)</dt><dd><Monto valor={c.costoBruto} moneda={a.moneda} /></dd></div>
-          <div className="flex justify-between gap-2 text-success"><dt>− Crédito fiscal reconocido</dt><dd><Monto valor={c.creditoFiscal} moneda={a.moneda} /></dd></div>
-          <div className="flex justify-between gap-2 border-t pt-1.5 font-semibold"><dt>Costo económico total</dt><dd><Monto valor={c.costoEconomico} moneda={a.moneda} /></dd></div>
-        </dl>
-        <dl className="space-y-1.5 text-[13px]">
-          {([['Confirmado', c.confirmado, c.porcentajeConfirmado, 'text-success'], ['Estimado', c.estimado, c.porcentajeEstimado, 'text-warning'], ['Pendiente de confirmación', c.pendiente, c.porcentajePendiente, 'text-destructive']] as const).map(([k, v, p, tono]) => (
-            <div key={k} className="flex justify-between gap-2"><dt className={tono}>{k}</dt><dd><Monto valor={v} moneda={a.moneda} /> <span className="num text-xs text-muted-foreground">{formatPorcentaje(p)}</span></dd></div>
-          ))}
-        </dl>
-      </div>
-    </Card>
-  );
-}
 
 export default function AnalisisFinanciero({ params }: { params: Promise<{ id: string }> }) {
   const { id: idStr } = use(params);
@@ -196,13 +160,15 @@ export default function AnalisisFinanciero({ params }: { params: Promise<{ id: s
           <TabsTrigger value="comparacion"><Scale /> Comparación</TabsTrigger>
         </TabsList>
         <TabsContent value="resumen">
-          <BaseCostos analisis={a} />
-          {r ? <ResumenFinanciero r={r} moneda={a.moneda} /> : <Aviso tono="warning">Sin resultado: ajuste la configuración o la formación del precio.</Aviso>}
+          {r ? <DashboardProyectado analisis={a} r={r} /> : <Aviso tono="warning">Sin resultado: ajuste la configuración o la formación del precio.</Aviso>}
         </TabsContent>
         <TabsContent value="configuracion">
-          {a.configuracion && (
-            <FormConfiguracion configuracion={a.configuracion} soloLectura={!editable} onGuardar={(v) => configurar.mutate(v)} guardando={configurar.isPending} error={configurar.error} textoGuardar="Guardar y recalcular" />
-          )}
+          <div className="space-y-4">
+            {a.configuracion && (
+              <FormConfiguracion configuracion={a.configuracion} soloLectura={!editable} onGuardar={(v) => configurar.mutate(v)} guardando={configurar.isPending} error={configurar.error} textoGuardar="Guardar y recalcular" />
+            )}
+            <ConceptosAnalisis analisis={a} editable={editable} />
+          </div>
         </TabsContent>
         <TabsContent value="polizas"><GestionPolizas analisis={a} editable={editable} /></TabsContent>
         <TabsContent value="precio">{a.configuracion && <FormacionPrecio analisis={a} editable={editable} />}</TabsContent>

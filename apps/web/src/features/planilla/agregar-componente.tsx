@@ -97,7 +97,6 @@ export function AgregarComponente({ planilla, item, onCerrar }: { planilla: Plan
                       </span>
                       <span className="text-right">
                         <span className="num block text-[13px] font-medium">{formatMonto(o.costo, o.moneda)}</span>
-                        {o.economico !== null && <span className="num block text-[11px] text-muted-foreground">econ. {formatMonto(o.economico, o.moneda)}</span>}
                       </span>
                     </label>
                   ))}

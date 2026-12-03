@@ -9,10 +9,11 @@
  * Datos (USD, planilla con TC 7.300):
  *   Alternativa "EXW Miami" (importación directa) cargada por el formulario:
  *     precio 1.000 no gravado + flete 120 (confirmado) + seguro 1,5 % del precio = 15 (estimado)
- *     + IVA de importación = CIF × 10 % = 113,50 (100 % acreditable)
- *     → bruto 1.248,50 · crédito 113,50 · económico 1.135,00 · estimado 15
- *   Alternativa "Distribuidor local" (API): 1.400 con IVA 10 % incluido, 100 % acreditable
- *     → bruto 1.400 · IVA 127,272727 · económico 1.272,727273
+ *     + IVA de importación = CIF × 10 % = 113,50
+ *     → costo total 1.248,50 · IVA contenido 113,50 · estimado 15 (sin pedir crédito fiscal)
+ *   Alternativa "Distribuidor local" (API): 1.400 con IVA 10 % incluido
+ *     → costo total 1.400 · IVA contenido 127,272727
+ *   El crédito fiscal se proyecta en el análisis del proyecto (100 % del IVA contenido en este escenario).
  */
 import { createRequire } from 'module';
 import { mkdirSync, rmSync } from 'fs';
@@ -110,12 +111,14 @@ try {
   const dialogo = page.getByRole('dialog');
   const concepto = (i) => dialogo.locator('li').filter({ has: page.getByRole('button', { name: 'Quitar concepto' }) }).nth(i);
 
-  await paso('Formulario de adquisición en 8 secciones: importación directa EXW con composición', async () => {
+  await paso('Formulario de adquisición simplificado (7 secciones, sin crédito fiscal): importación directa EXW', async () => {
     await page.goto(`${BASE}/catalogo/componentes/${ids.comp}`);
     await page.getByRole('button', { name: 'Nueva alternativa' }).click();
-    for (const t of ['Datos generales del componente', 'Proveedor', 'Modalidad de adquisición', 'Condiciones comerciales e Incoterm', 'Precio bruto', 'Composición de costos adicionales', 'Tratamiento tributario', 'Resultado del costo de adquisición']) {
+    for (const t of ['Datos generales del componente', 'Proveedor', 'Modalidad de adquisición', 'Condiciones comerciales e Incoterm', 'Precio bruto', 'Costos de importación y nacionalización', 'Resultado del costo total de adquisición']) {
       await dialogo.getByRole('heading', { name: t, exact: true }).waitFor();
     }
+    afirmar((await dialogo.getByRole('heading', { name: 'Tratamiento tributario' }).count()) === 0, 'sin sección de tratamiento tributario');
+    afirmar((await dialogo.getByText(/Crédito fiscal|% acreditable/).count()) === 0, 'el formulario no pide crédito fiscal');
     await dialogo.getByRole('combobox', { name: 'Proveedor', exact: true }).selectOption({ label: 'Global Networks LLC' });
     await dialogo.getByLabel('Nombre de la alternativa').fill('EXW Miami');
     await dialogo.locator('input[type=radio][value=IMPORTACION_DIRECTA]').check({ force: true });
@@ -137,19 +140,19 @@ try {
     await concepto(1).getByLabel('Cálculo').selectOption('PORCENTAJE_BASE');
     await concepto(1).getByLabel('Porcentaje %').fill('1.5');
     await concepto(1).getByLabel('Base').selectOption('PRECIO_ORIGEN');
-    // 3) IVA de importación por fórmula sobre el CIF, 100 % acreditable
+    // 3) IVA de importación por fórmula sobre el CIF (sin indicar acreditabilidad)
     await dialogo.getByRole('button', { name: 'Agregar concepto' }).click();
     await concepto(2).getByLabel(/^Concepto/).fill('IVA de importación');
     await concepto(2).getByLabel('Categoría').selectOption('IVA_IMPORTACION');
     await concepto(2).getByLabel('Cálculo').selectOption('FORMULA');
     await concepto(2).getByLabel('Fórmula').fill('CIF * 10 / 100');
     await concepto(2).getByLabel('Estado').selectOption('CONFIRMADO');
-    await concepto(2).getByLabel('Crédito fiscal').selectOption('TOTAL');
 
     // Resultado en vivo calculado por el servidor
-    const resultado = dialogo.locator('section[aria-labelledby="sec-8"]');
+    const resultado = dialogo.locator('section[aria-labelledby="sec-7"]');
     await resultado.getByText('US$ 1.248,50').waitFor();
-    await resultado.getByText('US$ 1.135,00').waitFor();
+    await resultado.getByText('US$ 113,50').first().waitFor(); // IVA contenido, conservado para el análisis
+    await resultado.getByText(/El crédito fiscal no se carga aquí/).waitFor();
     await concepto(2).getByText('US$ 113,50').first().waitFor();
     await concepto(1).getByText('US$ 15,00').first().waitFor();
 
@@ -158,6 +161,15 @@ try {
     await page.getByText(/Sugerencia aplicada: 35/).waitFor();
     afirmar((await dialogo.getByLabel('% de estimación').inputValue()).startsWith('35'), 'porcentaje sugerido en el campo');
     await resultado.getByText(/Estimación de referencia \(35(\.0+)? %\).*No se suma/).waitFor();
+    await resultado.getByText('US$ 1.248,50').waitFor();
+
+    // Estimación por importe fijo: reemplaza al detalle (no se suman ambos); luego se vuelve al detalle real
+    await dialogo.getByRole('combobox', { name: 'Método', exact: true }).selectOption('ESTIMACION_IMPORTE_FIJO');
+    await dialogo.getByLabel(/^Importe estimado/).fill('300');
+    await resultado.getByText('US$ 1.300,00').waitFor(); // 1.000 + 300
+    await resultado.getByText(/importe fijo/).first().waitFor();
+    await foto('formulario-estimacion-importe-fijo', dialogo);
+    await dialogo.getByRole('combobox', { name: 'Método', exact: true }).selectOption('DETALLADO');
     await resultado.getByText('US$ 1.248,50').waitFor();
 
     const cuerpo = dialogo.locator('form#form-alternativa');
@@ -173,29 +185,30 @@ try {
     const [alt] = await api('GET', `/componentes/${ids.comp}/alternativas`);
     ids.altExw = alt.id;
     afirmar(alt.modalidad === 'IMPORTACION_DIRECTA' && alt.codigoIncoterm === 'EXW', 'modalidad e Incoterm persistidos');
-    afirmar(cerca(alt.costoAdquisicion, 1248.5) && cerca(alt.creditoReconocido, 113.5) && cerca(alt.costoEconomico, 1135), `importes persistidos (${alt.costoAdquisicion}/${alt.creditoReconocido}/${alt.costoEconomico})`);
+    afirmar(cerca(alt.costoAdquisicion, 1248.5) && cerca(alt.ivaAdicional, 0) && cerca(Number(alt.ivaContenido) + Number(alt.ivaAdicional), 113.5) && cerca(alt.creditoReconocido, 0), `importes persistidos (${alt.costoAdquisicion}/${alt.ivaContenido}/${alt.creditoReconocido})`);
+    afirmar(alt.ivaAcreditabilidad === 'NO_DEFINIDA' && alt.metodoCostos === 'DETALLADO', 'sin crédito cargado en la adquisición');
     afirmar(alt.conceptos.length === 3 && alt.preferida, 'tres conceptos y preferida por ser la primera');
   });
 
   await paso('Segunda alternativa (distribuidor local) y listado comparativo', async () => {
     const a = await api('POST', `/componentes/${ids.comp}/alternativas`, {
       idDistribuidor: ids.local, nombre: 'Distribuidor local', modalidad: 'DISTRIBUIDOR_LOCAL', moneda: 'USD', precioBrutoOrigen: '1400',
-      ivaPrecio: { condicion: 'GRAVADO', tasa: '10', modo: 'INCLUIDO', acreditabilidad: 'TOTAL' },
+      ivaPrecio: { condicion: 'GRAVADO', tasa: '10', modo: 'INCLUIDO' },
     });
     ids.altLocal = a.id;
-    afirmar(cerca(a.costoEconomico, 1272.727273, 0.000001), 'económico de la alternativa local');
+    afirmar(cerca(a.costoAdquisicion, 1400) && cerca(a.ivaContenido, 127.272727, 0.000001), 'costo total e IVA contenido de la alternativa local');
     await page.reload();
     await page.getByText('Distribuidor local').first().waitFor();
     await page.getByText('EXW Miami').first().waitFor();
     await foto('ficha-alternativas', page, { fullPage: true });
     // Reabrir para edición conserva el detalle
     await page.getByRole('button', { name: 'Editar EXW Miami' }).click();
-    await dialogo.locator('section[aria-labelledby="sec-8"]').getByText('US$ 1.248,50').waitFor();
+    await dialogo.locator('section[aria-labelledby="sec-7"]').getByText('US$ 1.248,50').waitFor();
     afirmar((await concepto(2).getByLabel('Fórmula').inputValue()) === 'CIF * 10 / 100', 'fórmula conservada');
     await dialogo.getByRole('button', { name: 'Cancelar' }).click();
   });
 
-  await paso('Planilla: elegir la alternativa al agregar; columnas bruto/económico; calidad del costo', async () => {
+  await paso('Planilla: elegir la alternativa al agregar; costo total de adquisición; calidad del costo', async () => {
     const e = await api('POST', '/empresas', { razonSocial: 'Cooperativa de Prueba Ltda.', ruc: '80044444-4' });
     ids.proyecto = (await api('POST', '/proyectos', { idEmpresa: e.id, nombre: 'Red de sucursales' })).id;
     const pl = await api('POST', `/proyectos/${ids.proyecto}/planillas`, { nombre: 'Costeo de red', tipoCambio: '7300' });
@@ -217,9 +230,10 @@ try {
     const p = await api('GET', `/planillas/${pl.id}`);
     const l = p.items[0].componentes[0];
     afirmar(l.idAlternativa === ids.altExw, 'línea con la alternativa elegida');
-    afirmar(cerca(p.costoEjecucion, 2497) && cerca(p.costoEconomico, 2270), `totales bruto/económico (${p.costoEjecucion}/${p.costoEconomico})`);
+    afirmar(cerca(p.costoEjecucion, 2497) && cerca(p.ivaIncluido, 227), `costo total e IVA contenido (${p.costoEjecucion}/${p.ivaIncluido})`);
     afirmar(cerca(p.costoEstimado, 30) && cerca(p.costoConfirmado, 2467), `calidad del costo (${p.costoConfirmado}/${p.costoEstimado})`);
-    await page.getByText('2.270,00').first().waitFor();
+    await page.getByText('2.497,00').first().waitFor();
+    afirmar((await page.getByRole('columnheader', { name: /económico/i }).count()) === 0, 'la planilla no muestra costo económico ni crédito');
     await page.getByText('Calidad del costo').waitFor();
     await foto('planilla-columnas-calidad', page, { fullPage: true });
 
@@ -231,9 +245,9 @@ try {
     await page.getByLabel('Cambiar alternativa').selectOption(String(ids.altLocal));
     await page.getByText('Alternativa aplicada').waitFor();
     const p2 = await api('GET', `/planillas/${pl.id}`);
-    afirmar(cerca(p2.costoEjecucion, 2800) && cerca(p2.costoEconomico, 2545.454545, 0.0001), `totales tras cambiar de alternativa (${p2.costoEjecucion}/${p2.costoEconomico})`);
+    afirmar(cerca(p2.costoEjecucion, 2800) && cerca(p2.ivaIncluido, 254.545454, 0.0001), `totales tras cambiar de alternativa (${p2.costoEjecucion}/${p2.ivaIncluido})`);
     afirmar(cerca(p2.costoEstimado, 0) && cerca(p2.costoConfirmado, 2800), 'todo confirmado con la alternativa local');
-    await page.getByText('2.545,45').first().waitFor();
+    await page.getByText('2.800,00').first().waitFor();
 
     // Exportación Excel: columnas de adquisición por línea
     const ExcelJS = require(resolve(aqui, '../apps/api/node_modules/exceljs'));
@@ -243,27 +257,52 @@ try {
     await wb.xlsx.load(await r.body());
     const ws = wb.getWorksheet('Planilla');
     const cab = ws.getRow(8).values.slice(1);
-    afirmar(['Modalidad', 'Incoterm', 'Crédito fiscal USD', 'Subtotal económico USD', 'Calidad del costo'].every((c) => cab.includes(c)), `cabeceras Excel: ${cab.join(' | ')}`);
+    afirmar(['Modalidad', 'Incoterm', 'IVA contenido USD', 'Calidad del costo'].every((c) => cab.includes(c)) && !cab.some((c) => /económico|Crédito/.test(String(c))), `cabeceras Excel: ${cab.join(' | ')}`);
     const fila = ws.getRow(10).values.slice(1);
-    afirmar(fila[13] === 'Compra a distribuidor local' && cerca(fila[16], 2545.4545, 0.001) && fila[17] === 'Confirmado', `fila Excel: ${fila.join(' | ')}`);
+    afirmar(fila[13] === 'Compra a distribuidor local' && cerca(fila[15], 254.5454, 0.001) && fila[16] === 'Confirmado', `fila Excel: ${fila.join(' | ')}`);
   });
 
-  await paso('Análisis del proyecto: base de costos consolidada', async () => {
+  await paso('Análisis proyectado: dashboard A–E, crédito proyectado, utilidad neta y efectivo disponible separados', async () => {
     const a = await api('POST', `/proyectos/${ids.proyecto}/analisis`, { idPlanilla: ids.planilla, nombreEscenario: 'Utilidad objetivo 30 %', tipoEscenario: 'UTILIDAD_OBJETIVO', modoCalculo: 'UTILIDAD_DESEADA', moneda: 'USD' });
     ids.analisis = a.id;
     await api('PATCH', `/analisis/${a.id}/configuracion`, {
       porcentajeAdminInterno: '1.5', porcentajeAdminExterno: '20', criterioUtilidad: 'NETO_SOBRE_PRECIO_NETO', porcentajeUtilidadDeseada: '30',
-      tasaIva: '10', tratamientoCredito: 'SEGUN_COMPONENTES', retencionIvaAplica: false, rentaAplica: false, retencionDncpAplica: false,
+      tasaIva: '10', tratamientoCredito: 'PORCENTAJE_UNIFORME', porcentajeCreditoUniforme: '100',
+      retencionIvaAplica: true, porcentajeRetencionIva: '30', baseRetencionIva: 'IVA_DEBITO', rentaAplica: false, retencionDncpAplica: false,
     });
     await page.goto(`${BASE}/finanzas/${a.id}`);
-    const card = page.locator('div').filter({ has: page.getByText('Costos del proyecto', { exact: true }) }).last();
-    await page.getByText('Costos del proyecto', { exact: true }).waitFor();
-    await page.getByText('Costo económico total').waitFor();
-    await page.getByText(/no hay rentabilidad por componente/).waitFor();
-    afirmar((await card.count()) > 0, 'tarjeta visible');
-    const det = await api('GET', `/analisis/${a.id}`);
-    afirmar(cerca(det.calidadCosto.costoEconomico, 2545.4545, 0.001) && cerca(det.calidadCosto.costoBruto, 2800, 0.001), 'base de costos del análisis');
-    await foto('analisis-costos-proyecto', page, { fullPage: true });
+    await page.getByText('Proyección financiera del proyecto.').waitFor();
+    for (const t of ['Costos', 'Formación del precio', 'Análisis tributario', 'Rentabilidad económica', 'Disponibilidad financiera']) await page.getByText(t, { exact: true }).first().waitFor();
+    await page.getByText('Utilidad neta proyectada', { exact: true }).first().waitFor();
+    await page.getByText('Efectivo disponible proyectado', { exact: true }).first().waitFor();
+    await page.getByText('IVA crédito proyectado').waitFor();
+    let det = await api('GET', `/analisis/${a.id}`);
+    let r = det.resultado.detalle.resultado;
+    // Crédito proyectado = 100 % del IVA contenido (254,5454); costo económico = 2.800 − 254,5454
+    afirmar(cerca(r.costos.costoProyecto, 2800, 0.001) && cerca(r.costos.creditoFiscal, 254.5454, 0.001) && cerca(r.costos.costoEconomico, 2545.4546, 0.001), `crédito proyectado (${r.costos.creditoFiscal})`);
+    // Utilidad = 30 % del PVN; AI = PVB × 1,5 %; AE = PVN × 20 %; efectivo + recuperable = utilidad
+    afirmar(Number(r.resultados.utilidadNeta) >= Number(r.precio.neto) * 0.3 - 0.0001 && cerca(r.administracion.interna.importe, Number(r.precio.bruto) * 0.015, 0.0001) && cerca(r.administracion.externa.importe, Number(r.precio.neto) * 0.2, 0.0001), 'formación del precio');
+    afirmar(cerca(r.flujo.conciliacion.diferencia, 0) && cerca(r.fiscal.retencionIva, Number(r.precio.ivaDebito) * 0.3, 0.0001), 'conciliación y retención de IVA');
+    const utilidadAntes = r.resultados.utilidadNeta;
+    const efectivoAntes = r.flujo.flujoCaja;
+    await foto('analisis-dashboard-proyectado', page, { fullPage: true });
+
+    // Otra retención recuperable cargada por la interfaz: no cambia la utilidad (caso 6), sí el efectivo (caso 7)
+    await page.getByRole('tab', { name: /Configuración/ }).click();
+    await page.getByLabel('Nombre del concepto').fill('Retención municipal');
+    await page.getByLabel('Tratamiento', { exact: true }).selectOption('RETENCION_RECUPERABLE');
+    await page.getByRole('combobox', { name: 'Cálculo', exact: true }).selectOption('IMPORTE_FIJO');
+    await page.getByLabel(/^Importe \(USD\)/).fill('100');
+    await page.getByRole('button', { name: 'Agregar', exact: true }).click();
+    await page.getByText('Concepto agregado y análisis recalculado').waitFor();
+    det = await api('GET', `/analisis/${a.id}`);
+    r = det.resultado.detalle.resultado;
+    afirmar(cerca(r.fiscal.otrasRetencionesRecuperables, 100), 'retención registrada');
+    afirmar(Number(r.resultados.utilidadNeta) >= Number(r.precio.neto) * 0.3 - 0.0001 && cerca(r.flujo.conciliacion.diferencia, 0), 'la utilidad sigue cumpliendo el objetivo y concilia');
+    afirmar(cerca(Number(r.flujo.flujoCaja), Number(r.resultados.utilidadNeta) - Number(r.flujo.pendienteRecuperar), 0.0001) && Number(r.flujo.pendienteRecuperar) >= 100, `efectivo = utilidad − recuperables (${efectivoAntes} → ${r.flujo.flujoCaja}; utilidad ${utilidadAntes} → ${r.resultados.utilidadNeta})`);
+    await page.getByRole('tab', { name: /Resumen/ }).click();
+    await page.getByText(/Retención municipal \(recuperable\)/).waitFor();
+    await foto('analisis-dashboard-retencion', page, { fullPage: true });
   });
 
   await paso('Escenario ligado a una versión anterior: aviso y proyección con la versión vigente', async () => {
@@ -287,7 +326,7 @@ try {
     const original = await api('GET', `/analisis/${ids.analisis}`);
     afirmar(JSON.stringify(original.resultado) === JSON.stringify(antes.resultado), 'el escenario original conserva sus resultados');
     const n = await api('GET', `/analisis/${nuevo.id}`);
-    afirmar(cerca(n.calidadCosto.costoEconomico, 2270, 0.001), `el nuevo usa los costos de la v2 (${n.calidadCosto.costoEconomico})`);
+    afirmar(cerca(n.calidadCosto.costoBruto, 2497, 0.001), `el nuevo usa los costos de la v2 (${n.calidadCosto.costoBruto})`);
     await page.goto(`${BASE}/proyectos/${ids.proyecto}`);
     await page.goto(`${BASE}/finanzas`);
     await page.getByText(/costos de una versión anterior/).first().waitFor();

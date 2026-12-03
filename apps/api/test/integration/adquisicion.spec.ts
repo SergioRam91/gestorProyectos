@@ -165,7 +165,7 @@ describe('Nivel 1: alternativas de adquisición', () => {
     });
     expect(s.status).toBe(201);
     expect(s.body.costoTotalBruto).toBe('123.500000');
-    expect(s.body.estimacion).toEqual({ activa: false, porcentaje: '35', importe: '31.500000', diferenciaConDetalle: '2.000000' });
+    expect(s.body.estimacion).toEqual({ activa: false, tipo: 'PORCENTAJE', porcentaje: '35', importe: '31.500000', diferenciaConDetalle: '2.000000' });
   });
 
   it('caso 8: crédito total, parcial y no acreditable → bruto 143, crédito 11, económico 132', async () => {
