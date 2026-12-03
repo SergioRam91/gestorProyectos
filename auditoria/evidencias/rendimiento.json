@@ -4,9 +4,9 @@
       "nombre": "Dashboard",
       "ruta": "/dashboard",
       "n": 20,
-      "p50": 20,
-      "p95": 25,
-      "max": 25,
+      "p50": 12,
+      "p95": 21,
+      "max": 21,
       "errores": 0,
       "kb": 2,
       "escenario": "100 proyectos"
@@ -15,9 +15,9 @@
       "nombre": "Listado de proyectos (página 1)",
       "ruta": "/proyectos?page=1&pageSize=25",
       "n": 20,
-      "p50": 16,
-      "p95": 20,
-      "max": 20,
+      "p50": 9,
+      "p95": 10,
+      "max": 10,
       "errores": 0,
       "kb": 16,
       "escenario": "100 proyectos"
@@ -26,9 +26,9 @@
       "nombre": "Búsqueda de proyectos",
       "ruta": "/proyectos?q=Volumen%20050&pageSize=25",
       "n": 20,
-      "p50": 12,
-      "p95": 36,
-      "max": 36,
+      "p50": 7,
+      "p95": 9,
+      "max": 9,
       "errores": 0,
       "kb": 0,
       "escenario": "100 proyectos"
@@ -37,9 +37,9 @@
       "nombre": "Opciones de proyectos (selector)",
       "ruta": "/proyectos/opciones",
       "n": 20,
-      "p50": 12,
-      "p95": 26,
-      "max": 26,
+      "p50": 6,
+      "p95": 19,
+      "max": 19,
       "errores": 0,
       "kb": 6,
       "escenario": "100 proyectos"
@@ -48,9 +48,9 @@
       "nombre": "Búsqueda de componentes (texto)",
       "ruta": "/componentes?q=switch%2024&pageSize=25",
       "n": 20,
-      "p50": 39,
-      "p95": 48,
-      "max": 48,
+      "p50": 23,
+      "p95": 38,
+      "max": 38,
       "errores": 0,
       "kb": 16,
       "escenario": "100 proyectos"
@@ -59,9 +59,9 @@
       "nombre": "Búsqueda de componentes (código)",
       "ruta": "/componentes?q=PERF-0999&pageSize=25",
       "n": 20,
-      "p50": 29,
-      "p95": 33,
-      "max": 33,
+      "p50": 16,
+      "p95": 24,
+      "max": 24,
       "errores": 0,
       "kb": 7,
       "escenario": "100 proyectos"
@@ -70,9 +70,9 @@
       "nombre": "Listado de componentes (100 por página)",
       "ruta": "/componentes?pageSize=100",
       "n": 20,
-      "p50": 27,
-      "p95": 53,
-      "max": 53,
+      "p50": 19,
+      "p95": 28,
+      "max": 28,
       "errores": 0,
       "kb": 64,
       "escenario": "100 proyectos"
@@ -81,9 +81,9 @@
       "nombre": "Trazabilidad (buscador)",
       "ruta": "/trazabilidad/componentes?q=forti",
       "n": 20,
-      "p50": 11,
-      "p95": 15,
-      "max": 15,
+      "p50": 7,
+      "p95": 11,
+      "max": 11,
       "errores": 0,
       "kb": 1,
       "escenario": "100 proyectos"
@@ -92,9 +92,9 @@
       "nombre": "Dashboard",
       "ruta": "/dashboard",
       "n": 20,
-      "p50": 59,
-      "p95": 67,
-      "max": 67,
+      "p50": 41,
+      "p95": 56,
+      "max": 56,
       "errores": 0,
       "kb": 3,
       "escenario": "1000 proyectos"
@@ -103,9 +103,9 @@
       "nombre": "Listado de proyectos (página 1)",
       "ruta": "/proyectos?page=1&pageSize=25",
       "n": 20,
-      "p50": 16,
-      "p95": 37,
-      "max": 37,
+      "p50": 12,
+      "p95": 22,
+      "max": 22,
       "errores": 0,
       "kb": 16,
       "escenario": "1000 proyectos"
@@ -114,9 +114,9 @@
       "nombre": "Búsqueda de proyectos",
       "ruta": "/proyectos?q=Volumen%20050&pageSize=25",
       "n": 20,
-      "p50": 15,
-      "p95": 21,
-      "max": 21,
+      "p50": 9,
+      "p95": 14,
+      "max": 14,
       "errores": 0,
       "kb": 6,
       "escenario": "1000 proyectos"
@@ -125,9 +125,9 @@
       "nombre": "Opciones de proyectos (selector)",
       "ruta": "/proyectos/opciones",
       "n": 20,
-      "p50": 15,
-      "p95": 17,
-      "max": 17,
+      "p50": 10,
+      "p95": 12,
+      "max": 12,
       "errores": 0,
       "kb": 62,
       "escenario": "1000 proyectos"
@@ -136,9 +136,9 @@
       "nombre": "Búsqueda de componentes (texto)",
       "ruta": "/componentes?q=switch%2024&pageSize=25",
       "n": 20,
-      "p50": 28,
-      "p95": 37,
-      "max": 37,
+      "p50": 22,
+      "p95": 28,
+      "max": 28,
       "errores": 0,
       "kb": 16,
       "escenario": "1000 proyectos"
@@ -147,9 +147,9 @@
       "nombre": "Búsqueda de componentes (código)",
       "ruta": "/componentes?q=PERF-0999&pageSize=25",
       "n": 20,
-      "p50": 27,
-      "p95": 37,
-      "max": 37,
+      "p50": 21,
+      "p95": 33,
+      "max": 33,
       "errores": 0,
       "kb": 7,
       "escenario": "1000 proyectos"
@@ -158,9 +158,9 @@
       "nombre": "Listado de componentes (100 por página)",
       "ruta": "/componentes?pageSize=100",
       "n": 20,
-      "p50": 25,
-      "p95": 31,
-      "max": 31,
+      "p50": 17,
+      "p95": 21,
+      "max": 21,
       "errores": 0,
       "kb": 64,
       "escenario": "1000 proyectos"
@@ -169,9 +169,9 @@
       "nombre": "Trazabilidad (buscador)",
       "ruta": "/trazabilidad/componentes?q=forti",
       "n": 20,
-      "p50": 10,
-      "p95": 14,
-      "max": 14,
+      "p50": 7,
+      "p95": 9,
+      "max": 9,
       "errores": 0,
       "kb": 1,
       "escenario": "1000 proyectos"
@@ -180,9 +180,9 @@
       "nombre": "Abrir planilla 1.000 líneas",
       "ruta": "/planillas/1010",
       "n": 5,
-      "p50": 101,
-      "p95": 122,
-      "max": 122,
+      "p50": 70,
+      "p95": 81,
+      "max": 81,
       "errores": 0,
       "kb": 1057,
       "escenario": "planilla 1.000 líneas"
@@ -191,59 +191,59 @@
   "recursos": [
     {
       "escenario": "100 proyectos",
-      "rssMB": 169,
-      "cpu": 26
+      "rssMB": 183,
+      "cpu": 22.7
     },
     {
       "escenario": "1000 proyectos",
-      "rssMB": 197,
-      "cpu": 26.9
+      "rssMB": 194,
+      "cpu": 23.5
     },
     {
       "escenario": "tras planilla 1.000 líneas",
-      "rssMB": 357,
-      "cpu": 58.8
+      "rssMB": 356,
+      "cpu": 55.6
     },
     {
       "escenario": "final",
-      "rssMB": 485,
-      "cpu": 61.4
+      "rssMB": 465,
+      "cpu": 58.2
     }
   ],
   "altaPrimeros": {
-    "p50": 49,
-    "p95": 62
+    "p50": 30,
+    "p95": 49
   },
   "altaUltimos": {
-    "p50": 249,
-    "p95": 291
+    "p50": 189,
+    "p95": 217
   },
   "planillaGrande": {
     "apertura": {
       "nombre": "Abrir planilla 1.000 líneas",
       "ruta": "/planillas/1010",
       "n": 5,
-      "p50": 101,
-      "p95": 122,
-      "max": 122,
+      "p50": 70,
+      "p95": 81,
+      "max": 81,
       "errores": 0,
       "kb": 1057
     },
-    "cambioTc": 266,
-    "excel": 270,
-    "excelKB": 60,
-    "pdf": 657,
-    "pdfKB": 177,
-    "nuevaVersion": 2628,
+    "cambioTc": 198,
+    "excel": 263,
+    "excelKB": 73,
+    "pdf": 547,
+    "pdfKB": 176,
+    "nuevaVersion": 1805,
     "nuevaVersionStatus": 201
   },
   "concurrencia": {
     "solicitudes": 200,
-    "p50": 778,
-    "p95": 1021,
-    "max": 1064,
+    "p50": 543,
+    "p95": 839,
+    "max": 872,
     "errores": 0,
-    "picoCpu": 61.4,
-    "rssMB": 552
+    "picoCpu": 58.1,
+    "rssMB": 441
   }
 }

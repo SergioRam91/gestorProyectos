@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-12-03T15:05:46.799Z",
+  "fecha": "2026-12-03T20:23:44.536Z",
   "casos": [
     {
       "id": "E2E-1",
@@ -11,7 +11,7 @@
       "estado": "APROBADO",
       "evidencia": "auditoria/evidencias/ui/E2E-1-equipo.png",
       "defectos": [],
-      "ms": 4385,
+      "ms": 3701,
       "verificaciones": [
         {
           "ok": true,
@@ -33,7 +33,7 @@
       "estado": "APROBADO",
       "evidencia": "auditoria/evidencias/ui/E2E-2-ficha-licitacion.png",
       "defectos": [],
-      "ms": 2635,
+      "ms": 2380,
       "verificaciones": [
         {
           "ok": true,
@@ -55,7 +55,7 @@
       "estado": "APROBADO",
       "evidencia": "auditoria/evidencias/ui/E2E-3-planilla.png, ui/E2E-3-analisis.png",
       "defectos": [],
-      "ms": 6817,
+      "ms": 5881,
       "verificaciones": [
         {
           "ok": true,
@@ -89,7 +89,7 @@
       "estado": "APROBADO",
       "evidencia": "auditoria/evidencias/ui/E2E-4-preventa.png",
       "defectos": [],
-      "ms": 3458,
+      "ms": 3011,
       "verificaciones": [
         {
           "ok": true,
@@ -111,7 +111,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1502,
+      "ms": 1338,
       "verificaciones": [
         {
           "ok": true,
@@ -129,7 +129,7 @@
       "estado": "APROBADO",
       "evidencia": "ui/UI-CALC-tc1.png, ui/UI-CALC-tc7350.png",
       "defectos": [],
-      "ms": 803,
+      "ms": 885,
       "verificaciones": [
         {
           "ok": true,
@@ -155,7 +155,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1151,
+      "ms": 1483,
       "verificaciones": [
         {
           "ok": true,
@@ -173,7 +173,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1246,
+      "ms": 1208,
       "verificaciones": [
         {
           "ok": true,
@@ -191,7 +191,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 508,
+      "ms": 414,
       "verificaciones": [
         {
           "ok": true,
@@ -209,7 +209,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1772,
+      "ms": 1666,
       "verificaciones": [
         {
           "ok": true,
@@ -227,7 +227,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1797,
+      "ms": 1768,
       "verificaciones": [
         {
           "ok": true,
@@ -245,7 +245,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1063,
+      "ms": 766,
       "verificaciones": [
         {
           "ok": true,
@@ -263,7 +263,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1544,
+      "ms": 1396,
       "verificaciones": [
         {
           "ok": true,
@@ -277,15 +277,15 @@
       "requisito": "Diseño responsive",
       "descripcion": "Vista móvil (iPhone 13) del dashboard, proyectos y editor sin desplazamiento horizontal de página",
       "esperado": "scrollWidth ≤ ancho de pantalla",
-      "obtenido": "/dashboard:485/485; /proyectos:390/390; /planillas/1030:953/953; /catalogo/componentes:390/390",
+      "obtenido": "/dashboard:485/485; /proyectos:390/390; /planillas/1030:927/927; /catalogo/componentes:390/390",
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 3303,
+      "ms": 3067,
       "verificaciones": [
         {
           "ok": true,
-          "msg": "/dashboard:485/485 /proyectos:390/390 /planillas/1030:953/953 /catalogo/componentes:390/390"
+          "msg": "/dashboard:485/485 /proyectos:390/390 /planillas/1030:927/927 /catalogo/componentes:390/390"
         }
       ]
     },
@@ -295,11 +295,11 @@
       "requisito": "Estados vacíos y carga",
       "descripcion": "Usuario sin proyectos ve estados vacíos claros (no errores)",
       "esperado": "Mensaje \"No hay proyectos\"; sin errores JS",
-      "obtenido": "dashboard: \"Buenas tardes, Sin  Estado comercial y de costeo de los proyectos que usted pued\"; proyectos: \"Proyectos  Núcleo del sistema: cada proyecto pertenece a una empresa y puede estar asociado a una venta o licitación.  E\"",
+      "obtenido": "dashboard: \"Buenas noches, Sin  Estado comercial y de costeo de los proyectos que usted pued\"; proyectos: \"Proyectos  Núcleo del sistema: cada proyecto pertenece a una empresa y puede estar asociado a una venta o licitación.  E\"",
       "estado": "APROBADO",
       "evidencia": "ui/UI-VACIO-sin-roles.png (usuario sin roles: la API responde 403; la UI muestra notificación de permiso)",
       "defectos": [],
-      "ms": 2370,
+      "ms": 2100,
       "verificaciones": [
         {
           "ok": true,
@@ -317,7 +317,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1117,
+      "ms": 1081,
       "verificaciones": [
         {
           "ok": true,
@@ -335,7 +335,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 813,
+      "ms": 607,
       "verificaciones": [
         {
           "ok": true,

@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-12-03T20:09:04.772Z",
+  "fecha": "2026-12-03T20:16:24.519Z",
   "casos": [
     {
       "id": "M01",
@@ -11,7 +11,7 @@
       "estado": "APROBADO",
       "evidencia": "planilla 14, análisis 3",
       "defectos": [],
-      "ms": 96,
+      "ms": 137,
       "verificaciones": [
         {
           "ok": true,
@@ -41,7 +41,7 @@
       "estado": "APROBADO",
       "evidencia": "{\"componentesCalc\":\"1972.7890\",\"componentesBD\":\"1972.7890\",\"totalCalc\":\"1972.7890\",\"totalBD\":\"1972.7890\",\"localCalc\":\"14499999\",\"localBD\":\"14499999\",\"lineasMal\":0,\"itemsMal\":0,\"ivaCalc\":\"179.3445\",\"ivaBD\":\"179.3445\",\"creditoCalc\":\"0.0000\",\"creditoBD\":\"0.0000\",\"ivaConsistente\":true,\"consistente\":true}",
       "defectos": [],
-      "ms": 209,
+      "ms": 273,
       "verificaciones": [
         {
           "ok": true,
@@ -63,7 +63,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 33,
+      "ms": 37,
       "verificaciones": [
         {
           "ok": true,
@@ -81,7 +81,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 182,
+      "ms": 236,
       "verificaciones": [
         {
           "ok": true,
@@ -99,7 +99,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 108,
+      "ms": 131,
       "verificaciones": [
         {
           "ok": true,
@@ -117,7 +117,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 24,
+      "ms": 37,
       "verificaciones": [
         {
           "ok": true,
@@ -135,7 +135,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 271,
+      "ms": 348,
       "verificaciones": [
         {
           "ok": true,
@@ -170,7 +170,7 @@
       "estado": "APROBADO",
       "evidencia": "SELECT count(*) FROM proyecto p LEFT JOIN empresa e USING(id_empresa) WHERE e.id_empresa IS NULL",
       "defectos": [],
-      "ms": 33,
+      "ms": 56,
       "verificaciones": [
         {
           "ok": true,
@@ -188,7 +188,7 @@
       "estado": "APROBADO",
       "evidencia": "SELECT count(*) FROM planilla_costo pc LEFT JOIN proyecto p USING(id_proyecto) WHERE p.id_proyecto IS NULL",
       "defectos": [],
-      "ms": 37,
+      "ms": 51,
       "verificaciones": [
         {
           "ok": true,
@@ -224,7 +224,7 @@
       "estado": "APROBADO",
       "evidencia": "SELECT count(*) FROM item_componente ic LEFT JOIN componente c USING(id_componente) WHERE c.id_componente IS NULL",
       "defectos": [],
-      "ms": 33,
+      "ms": 38,
       "verificaciones": [
         {
           "ok": true,
@@ -242,7 +242,7 @@
       "estado": "APROBADO",
       "evidencia": "SELECT count(*) FROM (SELECT upper(codigo_componente) FROM componente GROUP BY 1 HAVING count(*)>1) t",
       "defectos": [],
-      "ms": 34,
+      "ms": 40,
       "verificaciones": [
         {
           "ok": true,
@@ -260,7 +260,7 @@
       "estado": "APROBADO",
       "evidencia": "SELECT (SELECT count(*) FROM (SELECT 1 FROM proyecto_usuario GROUP BY id_proyecto,id_usuario,id_rol HAVING count(*)>1) a) + (SELECT count(*) FROM (SELECT 1 FROM servicio_recurso GROUP BY id_servicio,id_recurso HAVING count(*)>1) b)",
       "defectos": [],
-      "ms": 36,
+      "ms": 45,
       "verificaciones": [
         {
           "ok": true,
@@ -278,7 +278,7 @@
       "estado": "APROBADO",
       "evidencia": "SELECT (SELECT count(*) FROM (SELECT 1 FROM planilla_costo GROUP BY id_proyecto,codigo_planilla,version HAVING count(*)>1) a) + (SELECT count(*) FROM planilla_costo v JOIN planilla_costo p ON p.id_planilla=v.id_version_anterior WHERE p.version+1<>v.version OR p.codigo_planilla<>v.codigo_planilla)",
       "defectos": [],
-      "ms": 33,
+      "ms": 40,
       "verificaciones": [
         {
           "ok": true,
@@ -296,7 +296,7 @@
       "estado": "APROBADO",
       "evidencia": "SELECT count(*) FROM (SELECT id_proyecto,codigo_planilla FROM planilla_costo GROUP BY 1,2 HAVING count(*) FILTER (WHERE estado IN ('BORRADOR','EN_REVISION'))>1 OR count(*) FILTER (WHERE estado='APROBADA')>1) t",
       "defectos": [],
-      "ms": 33,
+      "ms": 44,
       "verificaciones": [
         {
           "ok": true,
@@ -314,7 +314,7 @@
       "estado": "APROBADO",
       "evidencia": "WITH RECURSIVE r(raiz, id, prof) AS (SELECT id_servicio, id_recurso, 1 FROM servicio_recurso UNION ALL SELECT r.raiz, sr.id_recurso, prof+1 FROM r JOIN servicio_recurso sr ON sr.id_servicio=r.id WHERE prof<25) SELECT (SELECT count(*) FROM r WHERE raiz=id) + (SELECT count(*) FROM servicio_recurso sr JOIN componente c ON c.id_componente=sr.id_servicio WHERE c.modo_costo IS DISTINCT FROM 'POR_RECURSOS')",
       "defectos": [],
-      "ms": 37,
+      "ms": 43,
       "verificaciones": [
         {
           "ok": true,
@@ -332,7 +332,7 @@
       "estado": "APROBADO",
       "evidencia": "SELECT count(*) FROM planilla_costo WHERE (estado IN ('APROBADA','REEMPLAZADA') AND (aprobado_por IS NULL OR fecha_aprobacion IS NULL)) OR (estado='ANULADA' AND coalesce(motivo_anulacion,'')='')",
       "defectos": [],
-      "ms": 33,
+      "ms": 42,
       "verificaciones": [
         {
           "ok": true,
@@ -350,7 +350,7 @@
       "estado": "APROBADO",
       "evidencia": "SELECT count(*) FROM planilla_costo pc WHERE NOT EXISTS (SELECT 1 FROM auditoria a WHERE a.entidad='PLANILLA_COSTO' AND a.id_registro=pc.id_planilla::text AND a.accion IN ('CREAR','NUEVA_VERSION','DUPLICAR'))",
       "defectos": [],
-      "ms": 34,
+      "ms": 39,
       "verificaciones": [
         {
           "ok": true,
@@ -368,7 +368,7 @@
       "estado": "APROBADO",
       "evidencia": "SELECT count(*) FROM componente c WHERE c.costo_unitario_referencia > 0 AND NOT EXISTS (SELECT 1 FROM historial_precio h WHERE h.id_componente=c.id_componente AND h.id_distribuidor IS NULL AND h.costo_nuevo=c.costo_unitario_referencia)",
       "defectos": [],
-      "ms": 33,
+      "ms": 39,
       "verificaciones": [
         {
           "ok": true,
@@ -386,7 +386,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 2758,
+      "ms": 2596,
       "verificaciones": [
         {
           "ok": true,
@@ -404,7 +404,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 287,
+      "ms": 302,
       "verificaciones": [
         {
           "ok": true,
@@ -422,7 +422,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 121,
+      "ms": 84,
       "verificaciones": [
         {
           "ok": true,
@@ -440,7 +440,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 176,
+      "ms": 172,
       "verificaciones": [
         {
           "ok": true,
@@ -458,7 +458,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 57,
+      "ms": 59,
       "verificaciones": [
         {
           "ok": true,
@@ -476,7 +476,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 168,
+      "ms": 175,
       "verificaciones": [
         {
           "ok": true,
@@ -526,15 +526,15 @@
       "requisito": "Sesiones",
       "descripcion": "Atributos de cookies de sesión",
       "esperado": "HttpOnly, SameSite=Strict; Secure en producción",
-      "obtenido": "erp_at=…; Max-Age=900; Path=/; Expires=Thu, 03 Dec 2026 20:24:02 GMT; HttpOnly; SameSite=Strict || erp_rt=…; Path=/api/auth; Expires=Fri, 04 Dec 2026 04:09:02 GMT; HttpOnly; SameSite=Strict",
+      "obtenido": "erp_at=…; Max-Age=900; Path=/; Expires=Thu, 03 Dec 2026 20:31:22 GMT; HttpOnly; SameSite=Strict || erp_rt=…; Path=/api/auth; Expires=Fri, 04 Dec 2026 04:16:22 GMT; HttpOnly; SameSite=Strict",
       "estado": "APROBADO",
       "evidencia": "Secure ausente porque el entorno de prueba usa COOKIE_SECURE=false (HTTP). El instalador también genera COOKIE_SECURE=false.",
       "defectos": [],
-      "ms": 78,
+      "ms": 81,
       "verificaciones": [
         {
           "ok": true,
-          "msg": "erp_at=…; Max-Age=900; Path=/; Expires=Thu, 03 Dec 2026 20:24:02 GMT; HttpOnly; SameSite=Strict || erp_rt=…; Path=/api/auth; Expires=Fri, 04 Dec 2026 04:09:02 GMT; HttpOnly; SameSite=Strict"
+          "msg": "erp_at=…; Max-Age=900; Path=/; Expires=Thu, 03 Dec 2026 20:31:22 GMT; HttpOnly; SameSite=Strict || erp_rt=…; Path=/api/auth; Expires=Fri, 04 Dec 2026 04:16:22 GMT; HttpOnly; SameSite=Strict"
         }
       ]
     },
@@ -548,7 +548,7 @@
       "estado": "APROBADO",
       "evidencia": "Sin Content-Security-Policy ni HSTS (ver informe de seguridad).",
       "defectos": [],
-      "ms": 2,
+      "ms": 3,
       "verificaciones": [
         {
           "ok": true,
@@ -584,7 +584,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 171,
+      "ms": 170,
       "verificaciones": [
         {
           "ok": true,
@@ -602,7 +602,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 175,
+      "ms": 194,
       "verificaciones": [
         {
           "ok": true,
@@ -620,7 +620,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 66,
+      "ms": 100,
       "verificaciones": [
         {
           "ok": true,
@@ -638,7 +638,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 21,
+      "ms": 25,
       "verificaciones": [
         {
           "ok": true,
@@ -656,7 +656,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 769,
+      "ms": 752,
       "verificaciones": [
         {
           "ok": true,
@@ -674,7 +674,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 116,
+      "ms": 126,
       "verificaciones": [
         {
           "ok": true,
@@ -692,7 +692,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 496,
+      "ms": 497,
       "verificaciones": [
         {
           "ok": true,
@@ -710,7 +710,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 114,
+      "ms": 94,
       "verificaciones": [
         {
           "ok": true,
