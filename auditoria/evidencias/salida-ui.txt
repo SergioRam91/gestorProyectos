@@ -1,15 +1,20 @@
-node:internal/modules/run_main:123
-    triggerUncaughtException(
-    ^
+✓ E2E-1 Flujo 1: empresa → proyecto → venta privada → asignar asesor y preventa → cerrar
+✓ E2E-2 Flujo 2: proyecto de licitación DNCP con datos del proceso y usuarios
+✓ E2E-3 Flujo 3: costeo completo por la UI (catálogo, planilla, bienes, servicio con rec
+✓ E2E-4 Flujo 4: preventa edita lo permitido y no aprueba; gerente aprueba; administrado
+✓ E2E-5 Flujo 5: aprobada → nueva versión → modificar componente → nuevo costo → consult
+✓ UI-CALC Caso controlado ₲ (presupuesto 110.000.000): frontend = backend = PostgreSQL = c
+✓ UI-I17 Vista previa de la formación del precio vs resultado guardado por el backend
+✓ UI-XSS Contenido HTML/JS almacenado se muestra escapado
+✓ UI-TZ Fechas mostradas a un usuario en Paraguay (America/Asuncion)
+✓ UI-VENTAS Con más de 200 ventas, el selector del formulario de proyecto ofrece todas
+✓ UI-DOBLE Doble Enter rápido en "Nuevo ítem"
+✓ UI-FORM Campos obligatorios, formato inválido y errores del backend visibles
+✓ UI-CONFIRM Acciones destructivas piden confirmación (desactivar empresa/componente/usuario,
+✓ UI-RESP Vista móvil (iPhone 13) del dashboard, proyectos y editor sin desplazamiento hor
+✓ UI-VACIO Usuario sin proyectos ve estados vacíos claros (no errores)
+✓ UI-PAG Paginación y filtros de proyectos con 1.000 registros coinciden con la BD
+✓ UI-SESION Sesión revocada mientras se navega
+✓ UI-JS Errores de JavaScript en el navegador durante toda la suite (sesión admin)
 
-locator.fill: Timeout 12000ms exceeded.
-Call log:
-[2m  - waiting for getByLabel('Código de verificación')[22m
-
-    at ingresar (/home/user/erp-costeo/auditoria/pruebas/ui.mjs:40:53)
-    at async file:///home/user/erp-costeo/auditoria/pruebas/ui.mjs:51:1 {
-  log: [ "  - waiting for getByLabel('Código de verificación')" ],
-  name: 'TimeoutError'
-}
-
-Node.js v22.23.5
+ui: 18 casos · 18 aprobados · 0 rechazados · 0 no ejecutados · 0 bloqueados · 0 errores de arnés · 0 defectos

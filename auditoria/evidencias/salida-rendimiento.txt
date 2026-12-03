@@ -1,9 +1,10 @@
-file:///home/user/erp-costeo/auditoria/pruebas/rendimiento.mjs:13
-  if (v.status !== 200) throw new Error(resumen(v));
-                              ^
+✓ R01 Respuesta con 100 proyectos y 10.000 componentes
+✓ R02 Respuesta con 1.000 proyectos (y planillas)
+✓ R03 Plan de ejecución de la búsqueda de componentes (10.000)
+✓ R04 Construir planilla de 100 ítems × 10 componentes (1.100 operaciones vía API)
+✓ R05 Apertura, guardado, exportación y versionado de la planilla de 1.000 líneas
+✓ R06 Carga concurrente: 50 solicitudes simultáneas de lectura × 4 rondas
+✓ R07 Escrituras concurrentes sobre la misma planilla (20 simultáneas)
+✓ R08 Uso de memoria del proceso API durante la prueba
 
-Error: HTTP 401 {"statusCode":401,"codigo":"TOTP_INVALIDO","message":"Código incorrecto o ya utilizado"}
-    at file:///home/user/erp-costeo/auditoria/pruebas/rendimiento.mjs:13:31
-    at process.processTicksAndRejections (node:internal/process/task_queues:103:5)
-
-Node.js v22.23.5
+rendimiento: 8 casos · 8 aprobados · 0 rechazados · 0 no ejecutados · 0 bloqueados · 0 errores de arnés · 0 defectos

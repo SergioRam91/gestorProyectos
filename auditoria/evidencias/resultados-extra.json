@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-12-02T20:10:54.394Z",
+  "fecha": "2026-12-03T11:49:15.869Z",
   "casos": [
     {
       "id": "X01",
@@ -11,7 +11,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 674,
+      "ms": 715,
       "verificaciones": [
         {
           "ok": true,
@@ -29,11 +29,11 @@
       "requisito": "RF 14.15 sin secretos en el repositorio",
       "descripcion": "Barrido de archivos versionados en git en busca de secretos",
       "esperado": "Sin claves reales; .env ignorados",
-      "obtenido": "270 archivos; .env versionados 0; secretos 0; .env y .entorno ignorados: 3/3",
+      "obtenido": "266 archivos; .env versionados 0; secretos 0; .env y .entorno ignorados: 3/3",
       "estado": "APROBADO",
       "evidencia": "Las pruebas automatizadas contienen contraseñas ficticias de cuentas de prueba (no son credenciales reales).",
       "defectos": [],
-      "ms": 16,
+      "ms": 17,
       "verificaciones": [
         {
           "ok": true,
@@ -51,7 +51,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1050,
+      "ms": 994,
       "verificaciones": [
         {
           "ok": true,
@@ -69,7 +69,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 31544,
+      "ms": 28723,
       "verificaciones": [
         {
           "ok": true,
@@ -87,7 +87,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1050,
+      "ms": 1037,
       "verificaciones": [
         {
           "ok": true,
@@ -109,7 +109,7 @@
       "estado": "APROBADO",
       "evidencia": "Instalador verificado en copia limpia y Docker verificado con adaptación de red el 2026-12-02 (sesión previa); en esta auditoría NO se repitió en Windows 11.",
       "defectos": [],
-      "ms": 24,
+      "ms": 23,
       "verificaciones": [
         {
           "ok": true,

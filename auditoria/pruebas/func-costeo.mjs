@@ -630,7 +630,7 @@ async function moduloI(ctx) {
     an = r.body.id;
     ctx.analisisI = an;
     await A.patch(`/analisis/${an}/configuracion`, { porcentajeAdminInterno: '1.5', porcentajeAdminExterno: '20', tasaIva: '10', rentaAplica: true, tasaRenta: '10', retencionIvaAplica: false, retencionDncpAplica: false, criterioUtilidad: 'NETO_SOBRE_PRECIO_NETO', porcentajeUtilidadDeseada: '35' });
-    const adm = sql(`SELECT tipo_administracion, base_calculo, base_utilizada, importe_calculado FROM administracion_financiera WHERE id_analisis=:'p1' ORDER BY 1::text`, an);
+    const adm = sql(`SELECT tipo_administracion, base_calculo, base_utilizada, importe_calculado FROM administracion_financiera WHERE id_analisis=:'p1' ORDER BY tipo_administracion::text`, an);
     v(r.status === 201, `${r.status}`);
     v(adm.map((x) => x.join('|')).join(';') === 'EXTERNA|PRECIO_VENTA_NETO|5000.0000|1000.0000;INTERNA|PRECIO_VENTA_BRUTO|5500.0000|82.5000', JSON.stringify(adm));
     return { obtenido: adm.map((x) => x.join(' ')).join(' · ') };
@@ -834,7 +834,9 @@ async function moduloK(ctx) {
   // Planilla con descripción larga para probar truncamiento
   const largo = 'Descripción extensa para verificar que no se trunca en las exportaciones: ' + 'cámara IP domo 4 MP con IR 30 m, IP67, PoE, analítica básica, '.repeat(4) + 'FIN-DESCRIPCION';
   const comp = (await A.post('/componentes', { codigoComponente: 'K-LARGO', descripcion: largo.slice(0, 500), tipoComponente: 'BIEN', costoUnitarioReferencia: '123.45', idUnidadMedida: ctx.un.u })).body.id;
-  const pl = ctx.plI;
+  // La planilla del módulo I quedó aprobada (inmutable): se exporta una planilla propia en borrador
+  const pl = (await A.post(`/proyectos/${ctx.p5}/planillas`, { nombre: 'Planilla K (exportaciones)' })).body.id;
+  ctx.plK = pl;
   const it = (await A.post(`/planillas/${pl}/items`, { descripcion: 'Ítem con descripción larga ' + 'x'.repeat(200) + ' FIN-ITEM' })).body.items.at(-1).id;
   await A.post(`/items/${it}/componentes`, { idComponente: comp, cantidad: '3' });
   const p = (await A.get(`/planillas/${pl}`)).body;
