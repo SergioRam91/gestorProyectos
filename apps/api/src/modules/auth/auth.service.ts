@@ -23,9 +23,16 @@ const CANTIDAD_CODIGOS = 10;
 
 export interface Tokens {
   acceso: string;
-  refresh: string;
+  /** Ausente cuando no hay rotación (renovación concurrente dentro del período de gracia). */
+  refresh?: string;
   expiraSesion: Date;
 }
+
+/** DEF-015: segundos durante los que se acepta el refresh token recién rotado (pestañas simultáneas). */
+const GRACIA_REFRESH_MS = 30_000;
+
+/** Mensaje único para cualquier fallo del primer paso del ingreso (DEF-023). */
+const MENSAJE_CREDENCIALES = 'Credenciales inválidas. Tras varios intentos fallidos la cuenta se bloquea temporalmente.';
 
 type TipoFlujo = 'mfa_setup' | 'mfa_verify';
 
@@ -49,16 +56,22 @@ export class AuthService {
       HASH_FICTICIO ??= await argon2.hash('contraseña-ficticia', { type: argon2.argon2id });
       await argon2.verify(HASH_FICTICIO, password);
       await this.intento(null, email, 'PASSWORD', false, 'USUARIO_INEXISTENTE');
-      throw new NoAutenticado('Credenciales inválidas', 'CREDENCIALES_INVALIDAS');
+      throw new NoAutenticado(MENSAJE_CREDENCIALES, 'CREDENCIALES_INVALIDAS');
     }
-    this.verificarNoBloqueado(u);
+    // DEF-023: una cuenta bloqueada responde igual que credenciales inválidas (no permite enumerar correos).
+    // El bloqueo sigue vigente: aunque la contraseña sea correcta no se avanza al segundo factor.
+    if (u.bloqueadoHasta && u.bloqueadoHasta > new Date()) {
+      await argon2.verify(u.passwordHash, password);
+      await this.intento(u.id, email, 'PASSWORD', false, 'CUENTA_BLOQUEADA');
+      throw new NoAutenticado(MENSAJE_CREDENCIALES, 'CREDENCIALES_INVALIDAS');
+    }
     if (u.estado === 'INACTIVO' || u.estado === 'BLOQUEADO') {
       await this.intento(u.id, email, 'PASSWORD', false, 'USUARIO_INACTIVO');
-      throw new NoAutenticado('Credenciales inválidas', 'CREDENCIALES_INVALIDAS');
+      throw new NoAutenticado(MENSAJE_CREDENCIALES, 'CREDENCIALES_INVALIDAS');
     }
     if (!(await argon2.verify(u.passwordHash, password))) {
       await this.registrarFallo(u, 'PASSWORD', 'PASSWORD_INVALIDO');
-      throw new NoAutenticado('Credenciales inválidas', 'CREDENCIALES_INVALIDAS');
+      throw new NoAutenticado(MENSAJE_CREDENCIALES, 'CREDENCIALES_INVALIDAS');
     }
     await this.intento(u.id, email, 'PASSWORD', true, null);
     const tipo: TipoFlujo = u.mfaHabilitado ? 'mfa_verify' : 'mfa_setup';
@@ -227,7 +240,14 @@ export class AuthService {
     if (!sid || !secreto || !/^[0-9a-f-]{36}$/.test(sid)) throw new NoAutenticado();
     const s = await this.prisma.sesion.findUnique({ where: { id: sid }, include: { usuario: true } });
     if (!s || s.revocadaEn || s.expiraEn < new Date()) throw new NoAutenticado('La sesión expiró', 'SESION_EXPIRADA');
-    if (!this.crypto.igual(s.refreshTokenHash, this.crypto.sha256(secreto))) {
+    const hash = this.crypto.sha256(secreto);
+    if (!this.crypto.igual(s.refreshTokenHash, hash)) {
+      // Renovación concurrente desde otra pestaña: el token se acaba de rotar. Se entrega un nuevo token de
+      // acceso sin rotar otra vez (la cookie de refresh vigente es la que dejó la primera renovación).
+      const enGracia = !!s.refreshAnteriorHash && !!s.rotadoEn && Date.now() - s.rotadoEn.getTime() <= GRACIA_REFRESH_MS && this.crypto.igual(s.refreshAnteriorHash, hash);
+      if (enGracia && s.usuario.estado === 'ACTIVO') {
+        return { acceso: await this.firmarAcceso(s.idUsuario, s.id), expiraSesion: s.expiraEn };
+      }
       await this.prisma.sesion.update({
         where: { id: s.id },
         data: { revocadaEn: new Date(), motivoRevocacion: 'REUTILIZACION_REFRESH' },
@@ -237,10 +257,12 @@ export class AuthService {
     }
     if (s.usuario.estado !== 'ACTIVO') throw new NoAutenticado('Usuario inactivo', 'USUARIO_INACTIVO');
     const nuevo = this.crypto.aleatorio(32);
-    await this.prisma.sesion.update({
-      where: { id: s.id },
-      data: { refreshTokenHash: this.crypto.sha256(nuevo), ultimoUso: new Date() },
+    // Rotación condicional: si otra solicitud rotó primero, esta queda en el período de gracia
+    const rotadas = await this.prisma.sesion.updateMany({
+      where: { id: s.id, refreshTokenHash: s.refreshTokenHash },
+      data: { refreshTokenHash: this.crypto.sha256(nuevo), refreshAnteriorHash: s.refreshTokenHash, rotadoEn: new Date(), ultimoUso: new Date() },
     });
+    if (rotadas.count === 0) return { acceso: await this.firmarAcceso(s.idUsuario, s.id), expiraSesion: s.expiraEn };
     return { acceso: await this.firmarAcceso(s.idUsuario, s.id), refresh: `${s.id}.${nuevo}`, expiraSesion: s.expiraEn };
   }
 

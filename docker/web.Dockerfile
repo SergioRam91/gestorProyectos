@@ -19,6 +19,8 @@ FROM base AS runtime
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 COPY --from=build /app/apps/web/.next/standalone ./
 COPY --from=build /app/apps/web/.next/static ./apps/web/.next/static
+# DEF-007: punto de entrada que fija la IP real del cliente (Next escucha solo en 127.0.0.1)
+COPY --from=build /app/apps/web/servidor-seguro.mjs ./apps/web/servidor-seguro.mjs
 USER node
 EXPOSE 3000
-CMD ["node", "apps/web/server.js"]
+CMD ["node", "apps/web/servidor-seguro.mjs", "node", "apps/web/server.js"]

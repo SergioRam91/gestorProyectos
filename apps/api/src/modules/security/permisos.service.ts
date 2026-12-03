@@ -60,6 +60,16 @@ export class PermisosService {
     return this.tiene(await this.globales(idUsuario), 'core.proyecto.ver');
   }
 
+  /**
+   * DEF-002: proyectos cuyos datos puede ver el usuario. null = todos (visión global).
+   * Se usa para filtrar listados y agregados que mezclan información de varios proyectos.
+   */
+  async idsProyectosVisibles(idUsuario: number): Promise<number[] | null> {
+    if (await this.veTodosLosProyectos(idUsuario)) return null;
+    const filas = await this.prisma.proyectoUsuario.findMany({ where: { idUsuario }, select: { idProyecto: true }, distinct: ['idProyecto'] });
+    return filas.map((f) => f.idProyecto);
+  }
+
   /** Determina el proyecto dueño del recurso indicado en la ruta. */
   async proyectoDe(alcance: AlcanceProyecto, id: number): Promise<number> {
     const p = this.prisma;
@@ -96,6 +106,15 @@ export class PermisosService {
             select: { itemComponente: { select: { item: { select: { planilla: { select: { idProyecto: true } } } } } } },
           })
         )?.itemComponente.item.planilla.idProyecto;
+        break;
+      case 'analisis':
+        idProyecto = (await p.analisisFinanciero.findUnique({ where: { id }, select: { idProyecto: true } }))?.idProyecto;
+        break;
+      case 'analisisPoliza':
+        idProyecto = (await p.analisisPoliza.findUnique({ where: { id }, select: { analisis: { select: { idProyecto: true } } } }))?.analisis.idProyecto;
+        break;
+      case 'analisisConcepto':
+        idProyecto = (await p.analisisConcepto.findUnique({ where: { id }, select: { analisis: { select: { idProyecto: true } } } }))?.analisis.idProyecto;
         break;
     }
     if (idProyecto === undefined) throw new NoEncontrado('Recurso', id);

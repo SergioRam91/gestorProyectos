@@ -12,7 +12,7 @@ import { Monto, PageHeader, Vacio } from '@/components/ui/misc';
 import { useEmpresasOpc, useEntidades, useTiposVenta, useUsuariosOpc } from '@/features/opciones';
 import { get, qs } from '@/lib/api';
 import { usePerfil } from '@/lib/sesion';
-import { cn, fecha, relativo } from '@/lib/utils';
+import { cn, fecha, relativo, diasHasta } from '@/lib/utils';
 
 interface Dashboard {
   kpis: Record<string, number | string>;
@@ -181,7 +181,7 @@ export default function DashboardPage() {
           {data?.proximosCierres.length ? (
             <ul className="divide-y">
               {data.proximosCierres.map((c) => {
-                const dias = Math.ceil((new Date(c.fechaCierre).getTime() - Date.now()) / 86400000);
+                const dias = diasHasta(c.fechaCierre);
                 return (
                   <li key={c.id}>
                     <Link href={`/proyectos/${c.id}`} className="flex items-center gap-3 px-4 py-3 hover:bg-subtle">

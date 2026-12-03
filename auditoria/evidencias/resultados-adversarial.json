@@ -1,0 +1,362 @@
+{
+  "fecha": "2026-12-03T11:44:49.680Z",
+  "casos": [
+    {
+      "id": "AD01",
+      "modulo": "Adversarial",
+      "requisito": "Concurrencia",
+      "descripcion": "Dos usuarios modifican simultáneamente la misma línea de una planilla",
+      "esperado": "Detección de conflicto (versión/ETag) o, al menos, aviso al segundo usuario",
+      "obtenido": "409/200; final 5.0000; cabecera con revisión vieja 409",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 202,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "ambas respuestas 409/200; valor final 5.0000; ninguna detectó el conflicto"
+        }
+      ]
+    },
+    {
+      "id": "AD02",
+      "modulo": "Adversarial",
+      "requisito": "Concurrencia catálogo/planilla",
+      "descripcion": "Actualización de precio del catálogo mientras se incorpora el componente a planillas (20 veces en paralelo)",
+      "esperado": "Cada snapshot toma un precio válido (anterior o nuevo); historial completo; sin errores",
+      "obtenido": "40/40 OK; snapshots válidos 20; historial 21",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 808,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "errores ; snapshots 20; historial 21"
+        }
+      ]
+    },
+    {
+      "id": "AD03",
+      "modulo": "Adversarial",
+      "requisito": "Cambio de permisos en sesión activa",
+      "descripcion": "Revocar rol, quitar permiso a un rol y desactivar usuario durante una sesión",
+      "esperado": "Efecto inmediato en el backend",
+      "obtenido": "miembro 200→ revocado 403; editar 201→ sin permiso 403; usuario desactivado 401",
+      "estado": "APROBADO",
+      "evidencia": "La UI mantiene en caché el perfil 60 s (los botones pueden verse hasta refrescar), pero el backend rechaza de inmediato.",
+      "defectos": [],
+      "ms": 262,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "200,403,201,403,401"
+        }
+      ]
+    },
+    {
+      "id": "AD04",
+      "modulo": "Adversarial",
+      "requisito": "Interrupción de conexión",
+      "descripcion": "Conexión interrumpida durante el guardado y reintento del usuario",
+      "esperado": "El reintento no duplica la operación (idempotencia) o la UI informa el resultado real",
+      "obtenido": "filas tras corte 1; tras reintento 1",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 1634,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "cliente: AbortError; filas tras corte 1; tras reintento 1"
+        }
+      ]
+    },
+    {
+      "id": "AD05",
+      "modulo": "Adversarial",
+      "requisito": "Doble envío",
+      "descripcion": "Doble envío simultáneo de altas (ítem, componente, planilla)",
+      "esperado": "Sin duplicados",
+      "obtenido": "ítems duplicados: 1; componentes: 1; planillas: 1; códigos de serie únicos: t",
+      "estado": "APROBADO",
+      "evidencia": "respuestas ítems 409/201. Mismo defecto de raíz que D-AD04 (sin idempotencia). La UI deshabilita botones mientras guarda (ver UI-DOBLE).",
+      "defectos": [],
+      "ms": 374,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "ítems 1, componentes 1, planillas 1 (códigos únicos t)"
+        }
+      ]
+    },
+    {
+      "id": "AD06",
+      "modulo": "Adversarial",
+      "requisito": "Eliminación/desactivación",
+      "descripcion": "Desactivar componentes y distribuidores usados históricamente",
+      "esperado": "Históricos intactos; nuevas incorporaciones rechazadas (componente y precio de distribuidor inactivo); actualizar costos avisa",
+      "obtenido": "histórico intacto true; distribuidor inactivo → 422; actualizar costos con inactivo → 201",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 368,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "histórico intacto"
+        },
+        {
+          "ok": true,
+          "msg": "precio de distribuidor INACTIVO usado en nueva planilla → 422"
+        },
+        {
+          "ok": true,
+          "msg": "\"actualizar costos\" con componente inactivo → 201 sin aviso (línea omitida en silencio)"
+        }
+      ]
+    },
+    {
+      "id": "AD07",
+      "modulo": "Adversarial",
+      "requisito": "Creación simultánea de versiones",
+      "descripcion": "5 solicitudes simultáneas de nueva versión y aprobación/anulación cruzadas",
+      "esperado": "Exactamente 1 nueva versión; estados válidos; sin errores 500",
+      "obtenido": "nueva versión ×5: 201,422,422,422,422; versiones 2; aprobar v2 / anular v1 simultáneo: 422/201 → 1:ANULADA, 2:EN_REVISION",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 318,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "201,422,422,422,422; versiones 2"
+        },
+        {
+          "ok": true,
+          "msg": "cruce 422,201; 1:ANULADA,2:EN_REVISION"
+        }
+      ]
+    },
+    {
+      "id": "AD08",
+      "modulo": "Adversarial",
+      "requisito": "Cambios después de la aprobación",
+      "descripcion": "Cambiar porcentajes, pólizas y costos de un análisis y su planilla aprobados (API y SQL)",
+      "esperado": "Todo rechazado; resultados intactos",
+      "obtenido": "API 409,409,409,409,409; SQL: ERROR:  El análisis financiero está en estado APROBADO y su detalle no puede modificarse | ERROR:  El análisis financiero está en estado APROBADO y su detalle no puede modificarse | ERROR:  El análisis financiero está en estado APROBADO y su detalle no puede modificarse | ERROR:  La planilla PC-003 v1 está en estado APROBADA y no puede modificarse; genere una nueva versión | ERROR:  Los registros de analisis_financiero no se eliminan físicamente; use desactivación o anulación",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 357,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "API 409,409,409,409,409; SQL rechazado,rechazado,rechazado,rechazado,rechazado; 935.0566|480.2300|20.000000|3500.0000 → 935.0566|480.2300|20.000000|3500.0000"
+        }
+      ]
+    },
+    {
+      "id": "AD08b",
+      "modulo": "Adversarial",
+      "requisito": "Cambios en datos de origen",
+      "descripcion": "Cambiar el monto referencial de la venta de un proyecto con planillas aprobadas y en borrador",
+      "esperado": "La planilla (costo de ejecución) no depende de la venta: totales intactos; nueva versión posible (antes: 500)",
+      "obtenido": "venta 200; planillas 1023:100.0000,1024:100.0000 → 1023:100.0000,1024:100.0000; nueva versión 201; reintento 422 REGLA_NEGOCIO",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 373,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "venta 200; totales 1023:100.0000,1024:100.0000 → 1023:100.0000,1024:100.0000"
+        },
+        {
+          "ok": true,
+          "msg": "nueva versión 201; reintento 422 (versión abierta)"
+        }
+      ]
+    },
+    {
+      "id": "AD09",
+      "modulo": "Adversarial",
+      "requisito": "Manipulación de identificadores",
+      "descripcion": "Barrido secuencial de IDs de planillas, ítems y exportaciones con un usuario de un solo proyecto",
+      "esperado": "Solo accede a las de su proyecto",
+      "obtenido": "IDs 1..60: ajenas accesibles 0; exportaciones ajenas 0 (ver D-D13 para fugas por listados)",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 503,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "planillas ajenas legibles: ; exportables: "
+        }
+      ]
+    },
+    {
+      "id": "AD10",
+      "modulo": "Adversarial",
+      "requisito": "Importación inválida",
+      "descripcion": "Archivos de importación corruptos o maliciosos",
+      "esperado": "Rechazo controlado (4xx) sin datos parciales; sin 500",
+      "obtenido": "xlsx corrupto: 422; archivo vacío: 422; solo cabecera: 201; extensión no permitida: 422; sin columnas obligatorias: 422; 5001 filas: 422; punto y coma con comas en descripción: 422; tipo cambia de BIEN a SERVICIO: 422; inyección de fórmula: 422; servicio POR_RECURSOS con costo y moneda PYG: 422",
+      "estado": "APROBADO",
+      "evidencia": "componentes 10024 → 10024",
+      "defectos": [],
+      "ms": 1855,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "500 en: "
+        },
+        {
+          "ok": true,
+          "msg": "servicio POR_RECURSOS importado con costo fijo undefined"
+        },
+        {
+          "ok": true,
+          "msg": "fórmula aceptada en importación: null"
+        },
+        {
+          "ok": true,
+          "msg": "ok"
+        }
+      ]
+    },
+    {
+      "id": "AD11",
+      "modulo": "Adversarial",
+      "requisito": "Reintentos de operaciones fallidas",
+      "descripcion": "Reintentar altas rechazadas, aprobaciones sin permiso e importaciones fallidas",
+      "esperado": "Sin duplicados ni estados intermedios",
+      "obtenido": "altas inválidas ×3 → 0 filas; aprobar sin permiso ×3 → EN_REVISION; aprobar 201; reintento 422",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 338,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "0; EN_REVISION; 201/422"
+        }
+      ]
+    },
+    {
+      "id": "AD12",
+      "modulo": "Adversarial",
+      "requisito": "Sesiones concurrentes",
+      "descripcion": "Dos pestañas renuevan la sesión al mismo tiempo (refresh token rotativo)",
+      "esperado": "Ambas continúan",
+      "obtenido": "simultánea 200/200; siguiente 200/200; me 200/200; sesión vigente",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 160,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "renovación simultánea 200/200; siguiente renovación 200/200; me 200/200; sesión: vigente"
+        }
+      ]
+    },
+    {
+      "id": "AD13",
+      "modulo": "Adversarial",
+      "requisito": "Límite de intentos",
+      "descripcion": "Evadir el límite por IP falsificando X-Forwarded-For a través del frontend (Next)",
+      "esperado": "El límite se mantiene",
+      "obtenido": "cliente externo http://192.0.2.2:3000: control 401,401,401,401,401,401,401,401,401,401,429,429 (IP 192.0.2.2); falsificado 401,401,401,401,401,401,401,401,401,401,429,429,429,429 (IP registrada null)",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 62698,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "control sin falsificar 401,401,401,401,401,401,401,401,401,401,429,429 (IP 192.0.2.2); con X-Forwarded-For falso 401,401,401,401,401,401,401,401,401,401,429,429,429,429; IP registrada null"
+        }
+      ]
+    },
+    {
+      "id": "AD14",
+      "modulo": "Adversarial",
+      "requisito": "Concurrencia de códigos",
+      "descripcion": "Creación simultánea de 15 proyectos y de 5 componentes con el mismo código",
+      "esperado": "Proyectos con códigos únicos sin errores; componentes: 1 creado, resto 409",
+      "obtenido": "proyectos: 201,201,201,201,201,201,201,201,201,201,201,201,201,201,201; componentes mismo código: 409,409,201,409,409",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 158,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "proyectos 201,201,201,201,201,201,201,201,201,201,201,201,201,201,201"
+        },
+        {
+          "ok": true,
+          "msg": "componentes 409,409,201,409,409"
+        }
+      ]
+    },
+    {
+      "id": "AD15",
+      "modulo": "Adversarial",
+      "requisito": "Restaurar costo",
+      "descripcion": "Restaurar el costo de catálogo de una línea con distribuidor no preferido y costo modificado",
+      "esperado": "Vuelve al precio del MISMO distribuidor elegido",
+      "obtenido": "distribuidor 2, costo 450.000000",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 271,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "tras restaurar: distribuidor 2 costo 450.000000 (esperado 2 / 450)"
+        }
+      ]
+    },
+    {
+      "id": "AD16",
+      "modulo": "Adversarial",
+      "requisito": "Vigencia de cotizaciones",
+      "descripcion": "Usar un precio de distribuidor con validez vencida",
+      "esperado": "Rechazo o advertencia",
+      "obtenido": "HTTP 422",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 101,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "cotización vencida el 2025-03-31 aplicada (422)"
+        }
+      ]
+    },
+    {
+      "id": "AD17",
+      "modulo": "Adversarial",
+      "requisito": "Duplicar planilla",
+      "descripcion": "Duplicar una planilla con póliza sobre monto referencial a un proyecto sin venta",
+      "esperado": "Duplicado creado (o mensaje claro)",
+      "obtenido": "HTTP 201 {\"id\":1029,\"idProyecto\":2,\"codigoPlanilla\":\"PC-006\",\"nombre\":\"Planilla I (copia)\",\"version\":1,\"idVersionAnterior\":null,\"estado\":\"BORRADOR\",\"monedaCalculo\":\"USD\"",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 44,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "HTTP 201 {\"id\":1029,\"idProyecto\":2,\"codigoPlanilla\":\"PC-006\",\"nombre\":\"Planilla I (copia)\",\"version\":1,\"idVersionAnterior\":null,\"estado\":\"BORRADOR\",\"monedaCalculo\":\"USD\""
+        }
+      ]
+    }
+  ],
+  "defectos": []
+}

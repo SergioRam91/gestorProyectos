@@ -13,7 +13,7 @@ import { Codigo, Monto, PageHeader } from '@/components/ui/misc';
 import { Dialog, DialogContent, DialogFooter, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/overlay';
 import { ApiError, get, patch, post } from '@/lib/api';
 import { usePermiso } from '@/lib/sesion';
-import { fecha } from '@/lib/utils';
+import { fecha, hoyLocal } from '@/lib/utils';
 
 type Campo = { k: string; l: string; tipo?: 'estado' | 'date' | 'num' };
 const DEF: Record<string, { titulo: string; schema: ZodTypeAny; campos: Campo[]; titulo1: (r: Record<string, unknown>) => string }> = {
@@ -107,7 +107,7 @@ function Tabla({ tipo }: { tipo: string }) {
 function TiposCambio() {
   const qc = useQueryClient();
   const puede = usePermiso('catalogo.maestros.administrar');
-  const [f, setF] = useState({ fecha: new Date().toISOString().slice(0, 10), valor: '', fuente: 'BCP' });
+  const [f, setF] = useState({ fecha: hoyLocal(), valor: '', fuente: 'BCP' });
   const { data } = useQuery({ queryKey: ['tipos-cambio'], queryFn: () => get<{ id: number; fecha: string; valor: string; fuente: string | null }[]>('/tipos-cambio') });
   const m = useMutation({
     mutationFn: () => {

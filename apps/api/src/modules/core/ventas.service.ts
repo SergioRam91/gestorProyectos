@@ -4,6 +4,7 @@ import type { Paginacion } from '@erp/shared';
 import { NoEncontrado, ReglaNegocio } from '../../common/errores';
 import { orden, pagina, skipTake } from '../../common/paginacion';
 import { PrismaService } from '../../prisma/prisma.service';
+import { PermisosService } from '../security/permisos.service';
 import { AuditService, diferencias } from '../audit/audit.service';
 
 export interface VentaInput {
@@ -26,9 +27,10 @@ export class VentasService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly permisos: PermisosService,
   ) {}
 
-  private async validar(d: Partial<VentaInput>, actual?: { idTipoVenta: number; idEntidad: number | null }) {
+  private async validar(d: Partial<VentaInput>, actual?: { idTipoVenta: number; idEntidad: number | null; monedaMonto?: string | null }) {
     const idTipo = d.idTipoVenta ?? actual?.idTipoVenta;
     const idEntidad = d.idEntidad !== undefined ? d.idEntidad : actual?.idEntidad;
     const tipo = await this.prisma.tipoVenta.findUnique({ where: { id: idTipo } });
@@ -40,11 +42,16 @@ export class VentasService {
       const ent = await this.prisma.entidadLicitante.findUnique({ where: { id: idEntidad } });
       if (!ent || ent.estado !== 'ACTIVO') throw new ReglaNegocio('Entidad licitante inexistente o inactiva');
     }
-    if (d.montoReferencial && !d.monedaMonto) throw new ReglaNegocio('Indique la moneda del monto referencial');
+    // DEF-032: en una edición parcial vale la moneda ya registrada
+    const moneda = d.monedaMonto !== undefined ? d.monedaMonto : actual?.monedaMonto;
+    if (d.montoReferencial && !moneda) throw new ReglaNegocio('Indique la moneda del monto referencial');
   }
 
-  async listar(p: Paginacion & { idTipoVenta?: number; idEntidad?: number; estado?: string }) {
+  async listar(p: Paginacion & { idTipoVenta?: number; idEntidad?: number; estado?: string }, idUsuario: number) {
+    const visibles = await this.permisos.idsProyectosVisibles(idUsuario);
     const where: Prisma.VentaWhereInput = {
+      // DEF-002: sin visión global solo se ven ventas de los proyectos propios
+      ...(visibles ? { proyectos: { some: { id: { in: visibles } } } } : {}),
       idTipoVenta: p.idTipoVenta,
       idEntidad: p.idEntidad,
       estado: p.estado as Prisma.VentaWhereInput['estado'],
@@ -65,7 +72,7 @@ export class VentasService {
         include: {
           tipoVenta: true,
           entidad: true,
-          proyectos: { select: { id: true, codigoProyecto: true, nombre: true } },
+          proyectos: { where: visibles ? { id: { in: visibles } } : {}, select: { id: true, codigoProyecto: true, nombre: true } },
         },
       }),
       this.prisma.venta.count({ where }),
@@ -73,12 +80,13 @@ export class VentasService {
     return pagina(datos, total, p);
   }
 
-  async obtener(id: number) {
+  async obtener(id: number, idUsuario: number) {
+    const visibles = await this.permisos.idsProyectosVisibles(idUsuario);
     const v = await this.prisma.venta.findUnique({
       where: { id },
-      include: { tipoVenta: true, entidad: true, proyectos: { include: { empresa: { select: { razonSocial: true } } } } },
+      include: { tipoVenta: true, entidad: true, proyectos: { where: visibles ? { id: { in: visibles } } : {}, include: { empresa: { select: { razonSocial: true } } } } },
     });
-    if (!v) throw new NoEncontrado('Venta', id);
+    if (!v || (visibles && v.proyectos.length === 0)) throw new NoEncontrado('Venta', id);
     return v;
   }
 

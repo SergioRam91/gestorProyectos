@@ -38,6 +38,11 @@ export class SnapshotService {
       unidadMedidaSnapshot: c.unidadMedida.abreviatura,
       costoModificado: false,
       fechaCosto: new Date(),
+      // Snapshot tributario: el costo del catálogo ya incluye IVA
+      rubroCosto: c.rubroCosto,
+      condicionIva: c.condicionIva,
+      tasaIva: c.tasaIva,
+      porcentajeCreditoFiscal: c.porcentajeCreditoFiscal,
     };
 
     if (c.modoCosto === 'POR_RECURSOS') {
@@ -76,14 +81,28 @@ export class SnapshotService {
 
     // Precio por distribuidor: el elegido, o el del distribuidor preferido si tiene precio activo.
     if (usarReferencia && idDistribuidor) throw new ReglaNegocio('Indique un distribuidor o el costo de referencia, no ambos');
+    // Un precio es utilizable si está activo, su distribuidor está activo (DEF-014) y la cotización
+    // no está vencida (DEF-017). El preferido no utilizable cae al costo de referencia del catálogo.
+    const hoy = new Date().toISOString().slice(0, 10);
+    const motivoNoUtilizable = (p: (typeof c.precios)[number]) =>
+      p.estado !== 'ACTIVO'
+        ? 'el precio está inactivo'
+        : p.distribuidor.estado !== 'ACTIVO'
+          ? `el distribuidor ${p.distribuidor.razonSocial} está inactivo`
+          : p.vigenteHasta && p.vigenteHasta.toISOString().slice(0, 10) < hoy
+            ? `la cotización venció el ${p.vigenteHasta.toISOString().slice(0, 10)}`
+            : null;
     const idDist = usarReferencia ? null : (idDistribuidor ?? c.idDistribuidor);
-    const precio = idDist ? c.precios.find((p) => p.idDistribuidor === idDist && p.estado === 'ACTIVO') : undefined;
+    const candidato = idDist ? c.precios.find((p) => p.idDistribuidor === idDist) : undefined;
+    const motivo = candidato ? motivoNoUtilizable(candidato) : 'no tiene precio registrado';
+    const precio = candidato && !motivo ? candidato : undefined;
     if (idDistribuidor && !precio) {
-      throw new ReglaNegocio(`El distribuidor seleccionado no tiene un precio activo para ${c.codigoComponente}`, 'SIN_PRECIO_DISTRIBUIDOR');
+      throw new ReglaNegocio(`No se puede usar el precio de ${c.codigoComponente} con ese distribuidor: ${motivo}`, 'SIN_PRECIO_DISTRIBUIDOR');
     }
     const moneda = precio?.moneda ?? c.monedaReferencia;
     const costo = (precio?.costoAdquisicion ?? c.costoUnitarioReferencia).toString();
-    const distribuidor = precio?.distribuidor ?? c.distribuidor;
+    // Si se usa el costo de referencia, la línea no queda asociada a ningún distribuidor
+    const distribuidor = precio ? precio.distribuidor : null;
     return {
       linea: {
         ...base,

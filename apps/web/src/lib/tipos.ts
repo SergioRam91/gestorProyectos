@@ -115,6 +115,10 @@ export interface Componente {
   modoCosto: 'DIRECTO' | 'POR_RECURSOS' | null;
   costoUnitarioReferencia: Dec;
   monedaReferencia: 'USD' | 'PYG';
+  rubroCosto: string;
+  condicionIva: 'GRAVADO' | 'EXENTO' | 'NO_GRAVADO';
+  tasaIva: Dec;
+  porcentajeCreditoFiscal: Dec | null;
   idUnidadMedida: number;
   idMarca: number | null;
   modelo: string | null;
@@ -174,6 +178,15 @@ export interface LineaPlanilla {
   registroOportunidad: boolean;
   numeroRegistro: string | null;
   costoTotal: Dec;
+  // Desglose tributario (costo con IVA incluido)
+  rubroCosto: string | null;
+  condicionIva: 'GRAVADO' | 'EXENTO' | 'NO_GRAVADO' | null;
+  tasaIva: Dec | null;
+  porcentajeCreditoFiscal: Dec | null;
+  baseImponible: Dec | null;
+  ivaIncluido: Dec | null;
+  creditoFiscal: Dec | null;
+  costoEconomico: Dec | null;
   recursos: {
     id: number;
     codigoSnapshot: string;
@@ -238,6 +251,20 @@ export interface Planilla {
   costoTotalLocal: Dec;
   costoBienes: Dec;
   costoServicios: Dec;
+  // Reingeniería: costo de ejecución con IVA incluido y su desglose
+  modeloCalculo: 'LEGACY_V1' | 'EJECUCION_V2';
+  costoEjecucion: Dec;
+  costoGrupoComponentes: Dec;
+  costoGrupoServicios: Dec;
+  costoGrupoOtros: Dec;
+  baseImponible: Dec;
+  ivaIncluido: Dec;
+  creditoFiscal: Dec;
+  ivaNoRecuperable: Dec;
+  costoEconomico: Dec;
+  lineasSinCredito: number;
+  avisos?: string[];
+  actualizacion?: { lineasActualizadas: number; lineasOmitidas: { idLinea: number; codigo: string; motivo: string }[] };
   observaciones: string | null;
   revision: number;
   fechaCreacion: string;

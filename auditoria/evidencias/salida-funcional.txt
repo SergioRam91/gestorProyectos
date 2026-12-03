@@ -1,0 +1,189 @@
+
+── Módulo A
+✓ A01 Crear una empresa con datos válidos
+✓ A02 Consultar una empresa existente
+✓ A03 Editar la razón social
+✓ A04 Editar el RUC
+✓ A05 Registrar empresa con RUC duplicado
+✓ A06 Crear dos empresas diferentes
+✓ A07 Desactivar una empresa
+✓ A08 Desactivar empresa que tiene proyectos asociados
+✓ A09 Acceder a una empresa inexistente
+✓ A10 Persistencia tras cerrar sesión y volver a ingresar
+
+── Módulo B
+✓ B01 Crear proyecto asociado a una empresa
+✓ B02 Crear varios proyectos para una misma empresa
+✓ B03 Crear proyecto sin empresa
+✓ B04 Crear proyecto sin venta asociada
+✓ B05 Crear proyecto con venta asociada
+✓ B06 Modificar información del proyecto
+✓ B07 Cambiar el estado del proyecto
+✓ B08 Consultar proyectos por empresa
+✓ B09 Consultar proyectos por estado
+ERROR:  Los registros de proyecto no se eliminan físicamente; use desactivación o anulación
+CONTEXT:  PL/pgSQL function fn_sin_borrado_fisico() line 3 at RAISE
+✓ B10 Eliminar físicamente un proyecto con información relacionada
+✓ B11 Proyectos de una empresa no aparecen asociados a otra
+✓ B12 Persistencia de proyectos (lectura independiente)
+
+── Módulo C
+✓ C01 Crear una venta privada
+✓ C02 Crear una venta tipo licitación
+✓ C03 Asociar una licitación a DNCP
+✓ C04 Asociar una licitación a ITAIPU
+✓ C05 Asociar una licitación a PTI
+✓ C06 Asociar una licitación a TESAI
+✓ C07 Asociar una licitación a BID
+✓ C08 Asociar una licitación a UPNP
+✓ C09 Asociar una licitación a UNOPS
+✓ C10 Asociar una licitación a CONATEL
+✓ C11 Crear venta con tipo inválido
+✓ C12 Asociar entidad licitante a una venta privada
+✓ C13 Modificar una venta
+✓ C14 Relación proyecto–venta (una venta, varios proyectos)
+✓ C15 Proyecto sin venta sigue siendo válido
+
+── Módulo D
+✓ D01 Crear usuario (5 perfiles + 1 sin roles)
+✓ D02 Asignar rol global
+✓ D03 Asignar rol específico en un proyecto
+✓ D04 Mismo usuario con roles distintos en proyectos distintos
+✓ D05 Revocar un rol (por proyecto y global)
+✓ D06 Acceder a un módulo sin permisos
+✓ D07 Editar información sin permisos
+✓ D08 Aprobar una planilla sin permisos
+✓ D09 El administrador tiene acceso total
+✓ D10 El administrador gestiona usuarios (bloqueo, reset MFA/contraseña, sesiones)
+✓ D11 Un usuario no puede elevar sus propios privilegios
+✓ D12 Restricciones aplicadas en el backend (no solo UI)
+✓ D13 Datos de un proyecto no consultables sin autorización
+
+── Módulo E
+✓ E01 Iniciar sesión con credenciales válidas
+✓ E02 Contraseña incorrecta
+✓ E03 Exigencia del segundo factor
+✓ E04 Validar TOTP correcto (enrolamiento)
+✓ E05 TOTP incorrecto
+✓ E06 Reutilizar un código ya usado / de ventana expirada
+✓ E07 Vencimiento de sesiones
+✓ E08 Ingresar con código de recuperación
+✓ E09 Código de recuperación no reutilizable
+✓ E10 Bloqueo ante intentos fallidos + límite por IP
+✓ E11 Secretos MFA no se almacenan en texto plano
+✓ E12 Cierre y revocación de sesiones
+✓ E13 Endpoints protegidos sin autenticación
+✓ E14 Acceso con tokens vencidos o manipulados
+
+── Módulo F
+✓ F03 Crear una marca
+✓ F04 Crear una unidad de medida
+✓ F05 Crear distribuidores
+✓ F01 Crear un bien
+✓ F02 Crear un servicio (costo directo, en guaraníes)
+✓ F06 Componente con todos sus atributos
+✓ F07 Componente con opcionales omitidos
+✓ F08 Código de componente duplicado (incl. minúsculas/espacios)
+✓ F09 Editar un componente
+✓ F10 Modificar el costo de referencia
+✓ F17 Registrar distintos distribuidores para un componente
+✓ F18 Costos distintos según distribuidor y su historial
+✓ F12 Buscar por código
+✓ F13 Buscar por descripción (sin distinguir mayúsculas)
+✓ F14 Filtrar por marca
+✓ F15 Filtrar por distribuidor (preferido o con precio)
+✓ F16 Filtrar por tipo
+✓ F11 Desactivar un componente
+✓ F19 Importar CSV/Excel (válido, con errores, todo-o-nada)
+✓ F20 Exportar el catálogo (xlsx y csv)
+
+── Módulo G
+✓ G01 Crear una planilla para un proyecto
+✓ G02 Dos planillas para el mismo proyecto
+✓ G03 Planilla para proyecto inexistente
+✓ G04 Planilla nueva en estado borrador
+✓ G05 Crear un ítem
+✓ G06 Crear varios ítems
+✓ G07 Numeración de ítems (incl. eliminar y reordenar)
+ERROR:  duplicate key value violates unique constraint "costo_item_id_planilla_codigo_item_key"
+DETAIL:  Key (id_planilla, codigo_item)=(8, 001) already exists.
+✓ G08 Duplicar identificador de ítem en la misma planilla
+✓ G09 Misma numeración en planillas diferentes
+✓ G10 Agregar un componente a un ítem
+✓ G11 Varios componentes en el mismo ítem
+✓ G12 Eliminar un componente de un borrador
+✓ G13 Modificar cantidades
+✓ G14 Modificar costo unitario aplicado (con y sin permiso)
+✓ G15-G17 Subtotales, total de ítem y de componentes = recálculo independiente
+✓ G18-G20 Marcar/desmarcar RO y consolidado del ítem
+✓ G24 Aprobar una planilla (revisión → aprobada)
+ERROR:  La planilla está en estado APROBADA y su detalle no puede modificarse
+CONTEXT:  PL/pgSQL function fn_planilla_editable(integer) line 6 at RAISE
+SQL statement "SELECT fn_planilla_editable(v_planilla)"
+PL/pgSQL function fn_detalle_planilla_editable() line 18 at PERFORM
+✓ G23 Modificar una planilla aprobada (API y SQL)
+✓ G21 Crear nueva versión
+✓ G22 La versión anterior permanece intacta al editar la nueva
+✓ G25 Reemplazar una planilla (aprobar v2)
+✓ G26 Anular una planilla
+✓ G27 Costo histórico no cambia al modificar el catálogo
+✓ G28 Importes de la API = PostgreSQL = recálculo independiente (todas las planillas)
+
+── Módulo H
+✓ H01-H03 Crear servicio por recursos y asociar varios recursos
+✓ H04 Costo del servicio según recursos (PYG→USD con TC 7350)
+✓ H05 Modificar cantidad de un recurso
+✓ H06 Modificar el costo de un recurso propaga al servicio
+✓ H07 Servicio con costo directo
+ERROR:  Referencia circular: el componente 10 ya depende del servicio 10
+CONTEXT:  PL/pgSQL function fn_servicio_recurso_validar() line 20 at RAISE
+✓ H08 Servicio asociado consigo mismo
+✓ H09 Referencias circulares entre servicios (A→B→A, A→B→C→A)
+✓ H10 Servicio incorporado a un ítem
+✓ H10b Mismo servicio: costo unitario en catálogo = en planilla (mismo TC)
+✓ H11 Costos de recursos se conservan en la planilla
+✓ H12 Costo de servicio del catálogo tras registrar un nuevo tipo de cambio
+
+── Módulo I
+✓ I01 La planilla es costo de ejecución con IVA incluido; no admite costos administrat
+✓ I02 Administración interna sobre PV bruto y externa sobre PV neto (presupuesto USD 5
+✓ I03 Fiel cumplimiento 30 % × 0,4 % y mantenimiento de oferta 5 % × 0,7 % sobre PV br
+✓ I04 Póliza por cotización (accidentes personales): cobertura USD 100.000, costo USD 
+✓ I05 Póliza manual exige observación; modalidades validan sus datos
+✓ I06 Estado de resultados recalculado de forma independiente desde las tablas
+✓ I07 Cambiar el presupuesto a 6.600: AI, AE y pólizas sobre precio se recalculan; la 
+✓ I08 Cambiar porcentajes (AE 15 %, AI 2 %, IVA 5 %)
+✓ I09 Precio por utilidad deseada 35 % del PV neto
+✓ I10 Retención de IVA 30 % y DNCP 0,5 %: utilidad igual; flujo de caja menor; concili
+✓ I11 Acreditabilidad del IVA de los costos: no configurada = 0; 100 % separa el crédi
+✓ I12 AE 60 % y utilidad 45 % del PV neto
+ERROR:  new row for relation "configuracion_financiera" violates check constraint "ck_conf_base_admin_externo"
+DETAIL:  Failing row contains (2, 5, 1, 1.500000, t, PRECIO_VENTA_BRUTO, 20.000000, t, PRECIO_VENTA_BRUTO, NETO_SOBRE_PRECIO_NETO, 35.000000, null, 10.000000, SEGUN_COMPONENTES, null, t, 30.000000, IVA_DEBITO, null, null, t, 10.000000, RESULTADO_ANTES_IMPUESTOS, null, 0.0000, t, 0.500000, PRECIO_VENTA_NETO, null, RETENCION_RECUPERABLE, 2026-12-03 11:37:57.582+00, Configuración predeterminada inicial: valores de referencia, no..., 1, 2026-12-03 11:37:57.582+00).
+✓ I13 Porcentajes inválidos (-1, 100,01, texto, 7 decimales, vacío) y base de administ
+✓ I14 Cambiar la cantidad de un componente: el análisis lo detecta y se recalcula
+✓ I15 Recalcular 5 veces no duplica filas ni cambia importes
+✓ I16 Motor compartido (el que usa la UI) = resultado persistido por la API
+✓ I17 Simular no guarda
+ERROR:  El análisis financiero está en estado APROBADO y su detalle no puede modificarse
+CONTEXT:  PL/pgSQL function fn_detalle_analisis_editable() line 12 at RAISE
+✓ I18 Aprobado inmutable (API y SQL); nueva versión deja la anterior intacta
+
+── Módulo J
+✓ J01-J02 Total de proyectos y activos
+✓ J03 Proyectos por tipo de venta
+✓ J04 Proyectos por entidad licitante
+✓ J05-J06 Planillas en revisión y aprobadas
+✓ J07 Costos totales (planilla activa aprobada por proyecto)
+✓ J08 Filtros por empresa, estado, responsable y fecha
+✓ J09 Indicadores cambian al modificar datos
+✓ J10 Indicadores respetan visibilidad del usuario
+
+── Módulo K
+✓ K01 Exportar planilla a Excel
+✓ K02 Exportar planilla a PDF
+✓ K03 Importes del Excel = BD (cada línea y totales)
+✓ K04 Descripciones no truncadas (Excel y PDF)
+✓ K05 Totales del PDF = planilla original
+✓ K06 La exportación respeta permisos
+
+funcional: 151 casos · 151 aprobados · 0 rechazados · 0 no ejecutados · 0 bloqueados · 0 errores de arnés · 0 defectos

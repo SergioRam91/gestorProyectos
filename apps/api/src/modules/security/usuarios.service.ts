@@ -50,9 +50,13 @@ export class UsuariosService {
   }
 
   /** Lista mínima para selectores (responsable, miembros). */
-  opciones() {
+  /** DEF-002: sin visión global solo se listan los usuarios que comparten proyecto con quien consulta. */
+  async opciones(idUsuario: number, visibles: number[] | null) {
     return this.prisma.usuario.findMany({
-      where: { estado: { in: ['ACTIVO', 'PENDIENTE_MFA'] } },
+      where: {
+        estado: { in: ['ACTIVO', 'PENDIENTE_MFA'] },
+        ...(visibles ? { OR: [{ id: idUsuario }, { rolesEnProyectos: { some: { idProyecto: { in: visibles } } } }] } : {}),
+      },
       select: { id: true, nombre: true, apellido: true, email: true },
       orderBy: [{ apellido: 'asc' }, { nombre: 'asc' }],
     });

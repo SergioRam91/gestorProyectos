@@ -32,7 +32,7 @@ export class AuthController {
   private cookies(res: Response, t: Tokens) {
     const base: CookieOptions = { httpOnly: true, sameSite: 'strict', secure: env().COOKIE_SECURE };
     res.cookie(COOKIE_ACCESO, t.acceso, { ...base, path: '/', maxAge: 15 * 60 * 1000 });
-    res.cookie(COOKIE_REFRESH, t.refresh, { ...base, path: '/api/auth', expires: t.expiraSesion });
+    if (t.refresh) res.cookie(COOKIE_REFRESH, t.refresh, { ...base, path: '/api/auth', expires: t.expiraSesion });
   }
 
   private limpiarCookies(res: Response) {

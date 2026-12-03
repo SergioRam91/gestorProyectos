@@ -287,7 +287,14 @@ export default function FichaProyecto({ params }: { params: Promise<{ id: string
             <Prioridad valor={p.prioridad} />
           </>
         }
-        actions={tiene(p.permisos, 'core.proyecto.editar') && <Button onClick={() => setEditar(true)}><Pencil /> Editar</Button>}
+        actions={
+          <>
+            {tiene(p.permisos, 'finanzas.analisis.ver') && (
+              <Button asChild><Link href={`/finanzas?proyecto=${p.id}`}><Calculator /> Análisis financiero</Link></Button>
+            )}
+            {tiene(p.permisos, 'core.proyecto.editar') && <Button onClick={() => setEditar(true)}><Pencil /> Editar</Button>}
+          </>
+        }
       />
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList className="mb-5">

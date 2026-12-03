@@ -13,7 +13,7 @@ import { Badge, EstadoBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, DataList, Skeleton } from '@/components/ui/card';
 import { Field, Input, Select } from '@/components/ui/input';
-import { Aviso, Codigo, Monto, PageHeader, Vacio } from '@/components/ui/misc';
+import { Aviso, Codigo, Monto, PageHeader, Vacio, Confirmar } from '@/components/ui/misc';
 import { Dialog, DialogContent, DialogFooter, Menu, MenuContent, MenuItem, MenuTrigger, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/overlay';
 import { BuscadorComponentes } from '@/features/catalogo/buscador';
 import { FormComponente } from '@/features/catalogo/form-componente';
@@ -22,7 +22,7 @@ import { useMaestro } from '@/features/opciones';
 import { get, patch, put } from '@/lib/api';
 import { usePermiso } from '@/lib/sesion';
 import type { Componente, Precio } from '@/lib/tipos';
-import { aFechaInput, fecha } from '@/lib/utils';
+import { aFechaInput, fecha, hoyLocal } from '@/lib/utils';
 
 type PrecioForm = z.input<typeof precioDistribuidorSchema>;
 
@@ -36,7 +36,7 @@ function DialogoPrecio({ c, precio, abierto, onAbierto }: { c: Componente; preci
       codigoProveedor: precio?.codigoProveedor ?? '',
       costoAdquisicion: precio?.costoAdquisicion ?? '',
       moneda: precio?.moneda ?? 'USD',
-      vigenteDesde: aFechaInput(precio?.vigenteDesde) || new Date().toISOString().slice(0, 10),
+      vigenteDesde: aFechaInput(precio?.vigenteDesde) || hoyLocal(),
       vigenteHasta: aFechaInput(precio?.vigenteHasta),
       observaciones: '',
       estado: (precio?.estado as 'ACTIVO') ?? 'ACTIVO',
@@ -203,17 +203,28 @@ export default function FichaComponente({ params }: { params: Promise<{ id: stri
   const qc = useQueryClient();
   const [editar, setEditar] = useState(false);
   const [precio, setPrecio] = useState<Precio | null | undefined>(undefined);
+  const [confirmarBaja, setConfirmarBaja] = useState(false);
   const puedeEditar = usePermiso('catalogo.componente.editar');
   const puedePrecio = usePermiso('catalogo.precio.editar');
   const { data: c } = useQuery({ queryKey: ['componente', id], queryFn: () => get<Componente>(`/componentes/${id}`) });
   const estado = useMutation({
     mutationFn: () => patch(`/componentes/${id}`, { estado: c?.estado === 'ACTIVO' ? 'INACTIVO' : 'ACTIVO' }),
-    onSuccess: () => { toast.success('Estado actualizado'); qc.invalidateQueries({ queryKey: ['componente', id] }); },
+    onSuccess: () => { setConfirmarBaja(false); toast.success('Estado actualizado'); qc.invalidateQueries({ queryKey: ['componente', id] }); },
   });
   if (!c) return <Skeleton className="h-72 w-full rounded-xl" />;
   const porRecursos = c.modoCosto === 'POR_RECURSOS';
   return (
     <>
+      <Confirmar
+        abierto={confirmarBaja}
+        onAbierto={setConfirmarBaja}
+        peligro
+        titulo={`Desactivar ${c.codigoComponente}`}
+        descripcion="No podrá incorporarse a planillas nuevas. Las planillas existentes conservan su costo histórico."
+        textoConfirmar="Desactivar"
+        cargando={estado.isPending}
+        onConfirmar={() => estado.mutate()}
+      />
       <PageHeader
         migas={[{ label: 'Catálogo', href: '/catalogo/componentes' }, { label: c.codigoComponente }]}
         title={<span className="flex flex-wrap items-center gap-3">{c.descripcion} <EstadoBadge estado={c.estado} /></span>}
@@ -231,7 +242,7 @@ export default function FichaComponente({ params }: { params: Promise<{ id: stri
               <Menu>
                 <MenuTrigger asChild><Button size="icon" aria-label="Más"><MoreHorizontal /></Button></MenuTrigger>
                 <MenuContent>
-                  <MenuItem peligro={c.estado === 'ACTIVO'} onSelect={() => estado.mutate()}><Power /> {c.estado === 'ACTIVO' ? 'Desactivar' : 'Reactivar'}</MenuItem>
+                  <MenuItem peligro={c.estado === 'ACTIVO'} onSelect={() => (c.estado === 'ACTIVO' ? setConfirmarBaja(true) : estado.mutate())}><Power /> {c.estado === 'ACTIVO' ? 'Desactivar' : 'Reactivar'}</MenuItem>
                 </MenuContent>
               </Menu>
             </>

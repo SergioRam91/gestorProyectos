@@ -1,0 +1,93 @@
+{
+ "total": 237,
+ "resumenSuites": [
+  {
+   "suite": "Funcional (módulos A–K)",
+   "total": 147,
+   "aprobados": 142,
+   "rechazados": 5,
+   "bloqueados": 0,
+   "noEjecutados": 0
+  },
+  {
+   "suite": "Cálculos, BD y seguridad",
+   "total": 39,
+   "aprobados": 36,
+   "rechazados": 3,
+   "bloqueados": 0,
+   "noEjecutados": 0
+  },
+  {
+   "suite": "Rendimiento",
+   "total": 8,
+   "aprobados": 8,
+   "rechazados": 0,
+   "bloqueados": 0,
+   "noEjecutados": 0
+  },
+  {
+   "suite": "UI/UX y E2E",
+   "total": 18,
+   "aprobados": 13,
+   "rechazados": 5,
+   "bloqueados": 0,
+   "noEjecutados": 0
+  },
+  {
+   "suite": "Requisitos transversales",
+   "total": 7,
+   "aprobados": 5,
+   "rechazados": 1,
+   "bloqueados": 0,
+   "noEjecutados": 1
+  },
+  {
+   "suite": "Adversarial (2.ª auditoría)",
+   "total": 18,
+   "aprobados": 6,
+   "rechazados": 12,
+   "bloqueados": 0,
+   "noEjecutados": 0
+  }
+ ],
+ "porSev": {
+  "CRÍTICO": 1,
+  "ALTO": 6,
+  "MEDIO": 10,
+  "BAJO": 15
+ },
+ "defectos": [
+  "DEF-001 D-D11 CRÍTICO Escalada de privilegios: un coordinador puede asignarse a sí mismo roles más poderosos dentro del proyecto",
+  "DEF-002 D-D13 ALTO Fuga de información entre proyectos: listados y trazabilidad muestran datos de proyectos no autorizados",
+  "DEF-003 D-UI-TZ ALTO Las fechas se muestran un día antes para usuarios en Paraguay (zona horaria)",
+  "DEF-004 D-UI-VENTAS ALTO Con más de 200 ventas, el formulario de proyecto solo ofrece las 200 más antiguas: las nuevas no se pueden asociar",
+  "DEF-005 D-AD08b1 ALTO Totales de planillas en borrador quedan desactualizados al cambiar el monto referencial de la venta",
+  "DEF-006 D-AD08b2 ALTO No se puede crear una nueva versión de una planilla aprobada si cambió el monto referencial de la venta (error 500)",
+  "DEF-007 D-AD13 ALTO El límite de intentos por IP se evade enviando X-Forwarded-For falso a través del frontend",
+  "DEF-008 D-H12 MEDIO El costo de referencia de servicios por recursos queda desactualizado al registrar un nuevo tipo de cambio",
+  "DEF-009 D-S10 MEDIO Inyección de fórmulas (CSV injection) en la exportación CSV del catálogo",
+  "DEF-010 D-UI-I17 MEDIO La vista previa \"Costo total resultante\" del diálogo de costos administrativos ignora el efecto en cascada",
+  "DEF-011 D-UI-VENTA-NUEVA MEDIO La venta creada con \"+\" desde el formulario de proyecto se asocia al guardar, pero el selector muestra \"Sin venta asociada\"",
+  "DEF-012 D-AD01 MEDIO Ediciones concurrentes del detalle de una planilla: la última escritura gana sin aviso (lost update)",
+  "DEF-013 D-AD04 MEDIO Operaciones sin idempotencia: un corte de conexión seguido de reintento duplica el registro",
+  "DEF-014 D-AD06a MEDIO Se pueden incorporar precios de distribuidores INACTIVOS a planillas nuevas",
+  "DEF-015 D-AD12 MEDIO Dos pestañas que renuevan la sesión simultáneamente provocan la revocación de la sesión (cierre forzado)",
+  "DEF-016 D-AD15 MEDIO \"Restaurar costo del catálogo\" cambia silenciosamente el distribuidor elegido por el preferido",
+  "DEF-017 D-AD16 MEDIO Se aplican precios de distribuidor con validez vencida sin advertencia",
+  "DEF-018 D-A08 BAJO Desactivar una empresa con proyectos activos no advierte ni bloquea",
+  "DEF-019 D-G07 BAJO Al eliminar el último ítem de un borrador, el siguiente ítem reutiliza su código",
+  "DEF-020 D-H10b BAJO Regla de redondeo distinta para el costo de un servicio en el catálogo y en la planilla",
+  "DEF-021 D-M07 BAJO Valores fuera de rango se rechazan con el mensaje técnico \"numeric field overflow\" sin indicar el campo",
+  "DEF-022 D-S06 BAJO Swagger (/api/docs) accesible sin autenticación en modo producción",
+  "DEF-023 D-S11 BAJO El mensaje de cuenta bloqueada permite enumerar correos registrados",
+  "DEF-024 D-UI-CONFIRM BAJO Desactivar empresas, componentes y usuarios se ejecuta sin confirmación",
+  "DEF-025 D-X04 BAJO Prueba de integración dependiente de la fecha del sistema (falla desde el 2026-12-02)",
+  "DEF-026 D-AD06b BAJO \"Actualizar costos desde el catálogo\" omite en silencio las líneas con componentes inactivos",
+  "DEF-027 D-AD10a BAJO Archivos de importación corruptos producen error 500",
+  "DEF-028 D-AD10b BAJO La importación crea servicios \"por recursos\" con costo fijo y moneda arbitrarios, sin recursos",
+  "DEF-029 D-AD10c BAJO La importación acepta valores con fórmulas (=, +, -, @) que luego se exportan sin neutralizar",
+  "DEF-030 D-AD14 BAJO Altas simultáneas de proyectos fallan por colisión del código autogenerado",
+  "DEF-031 D-AD17 BAJO No se puede duplicar a otro proyecto una planilla que usa la base \"monto referencial de la venta\" si el destino no tiene venta",
+  "DEF-032 D-V01 BAJO Editar el monto referencial de una venta exige reenviar la moneda aunque ya esté registrada"
+ ]
+}

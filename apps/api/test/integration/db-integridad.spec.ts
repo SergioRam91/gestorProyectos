@@ -296,11 +296,22 @@ describe('Versionado de planillas', () => {
       prisma.costoAdministrativo.create({
         data: { idPlanilla: p.id, categoria: 'GESTION', descripcion: 'x', tipoCalculo: 'PORCENTAJE', importe: '1' },
       }),
+      // Reingeniería: las planillas de costo de ejecución no admiten costos administrativos (trigger)
+      /no admiten costos administrativos/,
+    );
+    // Las restricciones de costo_administrativo siguen protegiendo el histórico (planillas LEGACY_V1)
+    const legacy = await prisma.planillaCosto.create({
+      data: { idProyecto: p.idProyecto, codigoPlanilla: 'PC-LEG', nombre: 'Histórica', tipoCambio: '7500', fechaTipoCambio: new Date(), creadoPor: p.creadoPor, modeloCalculo: 'LEGACY_V1' },
+    });
+    await espera(
+      prisma.costoAdministrativo.create({
+        data: { idPlanilla: legacy.id, categoria: 'GESTION', descripcion: 'x', tipoCalculo: 'PORCENTAJE', importe: '1' },
+      }),
       /ck_ca_porcentaje/,
     );
     await espera(
       prisma.costoAdministrativo.create({
-        data: { idPlanilla: p.id, categoria: 'GESTION', descripcion: 'x', tipoCalculo: 'MANUAL', importe: '1' },
+        data: { idPlanilla: legacy.id, categoria: 'GESTION', descripcion: 'x', tipoCalculo: 'MANUAL', importe: '1' },
       }),
       /ck_ca_manual/,
     );

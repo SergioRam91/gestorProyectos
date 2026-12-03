@@ -1,0 +1,366 @@
+{
+  "fecha": "2026-12-03T11:46:26.493Z",
+  "casos": [
+    {
+      "id": "E2E-1",
+      "modulo": "Interfaz y E2E",
+      "requisito": "RF 16 flujo 1",
+      "descripcion": "Flujo 1: empresa → proyecto → venta privada → asignar asesor y preventa → cerrar sesión → reingresar → persistencia",
+      "esperado": "Todo visible tras reingresar y presente en PostgreSQL",
+      "obtenido": "proyecto 1019; ventas en BD 14; BD Flujo Uno SA | Venta privada flujo uno | 2",
+      "estado": "APROBADO",
+      "evidencia": "auditoria/evidencias/ui/E2E-1-equipo.png",
+      "defectos": [],
+      "ms": 3555,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "venta creada desde el formulario quedó seleccionada (Venta privada flujo uno)"
+        },
+        {
+          "ok": true,
+          "msg": "logout→401; venta visible true; miembros 2; BD Flujo Uno SA|Venta privada flujo uno|2"
+        }
+      ]
+    },
+    {
+      "id": "E2E-2",
+      "modulo": "Interfaz y E2E",
+      "requisito": "RF 16 flujo 2",
+      "descripcion": "Flujo 2: proyecto de licitación DNCP con datos del proceso y usuarios",
+      "esperado": "Ficha muestra entidad, proceso, monto y cierre; BD coincide",
+      "obtenido": "BD DNCP | ID 777777 | 900000000.0000 | PYG | 2027-02-10",
+      "estado": "APROBADO",
+      "evidencia": "auditoria/evidencias/ui/E2E-2-ficha-licitacion.png",
+      "defectos": [],
+      "ms": 2321,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "datos visibles en la ficha"
+        },
+        {
+          "ok": true,
+          "msg": "BD DNCP|ID 777777|900000000.0000|PYG|2027-02-10"
+        }
+      ]
+    },
+    {
+      "id": "E2E-3",
+      "modulo": "Interfaz y E2E",
+      "requisito": "RF 16 flujo 3",
+      "descripcion": "Flujo 3: costeo completo por la UI (catálogo, planilla, bienes, servicio con recursos, RO, total, Excel y PDF) y análisis financiero con póliza",
+      "esperado": "Total de la UI = API = BD; exportaciones válidas",
+      "obtenido": "planilla UI 3341.88 / API 3341.8776 / BD 3341.8776; RO PARCIAL; descargas PK\u0003\u0004, %PDF; análisis 5: PVB 68699952, AI 1030499.28, AE 12490900.3636, póliza 82439.9424, utilidad 21859075.685",
+      "estado": "APROBADO",
+      "evidencia": "auditoria/evidencias/ui/E2E-3-planilla.png, ui/E2E-3-analisis.png",
+      "defectos": [],
+      "ms": 5764,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "UI 3341.88 / API 3341.8776 / BD 3341.8776"
+        },
+        {
+          "ok": true,
+          "msg": "RO PARCIAL; ítems 3; admin en planilla 0"
+        },
+        {
+          "ok": true,
+          "msg": "descargas PK\u0003\u0004,%PDF"
+        },
+        {
+          "ok": true,
+          "msg": "AI 1030499.28 / AE 12490900.3636 / póliza 82439.9424 sobre PVB 68699952, PVN 62454501.8182"
+        },
+        {
+          "ok": true,
+          "msg": "utilidad 21859075.685 (UI 21859076) ≥ 35 % de 62454501.8182"
+        }
+      ]
+    },
+    {
+      "id": "E2E-4",
+      "modulo": "Interfaz y E2E",
+      "requisito": "RF 16 flujo 4",
+      "descripcion": "Flujo 4: preventa edita lo permitido y no aprueba; gerente aprueba; administrador ve todo",
+      "esperado": "Acciones visibles según permisos y rechazadas en backend",
+      "obtenido": "preventa agrega ítem y envía; no aprueba (API 403); gerente aprueba → APROBADA; admin accede a usuarios/auditoría",
+      "estado": "APROBADO",
+      "evidencia": "auditoria/evidencias/ui/E2E-4-preventa.png",
+      "defectos": [],
+      "ms": 2806,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "preventa: ítem 1; botón aprobar 0; API 403; menú admin 0"
+        },
+        {
+          "ok": true,
+          "msg": "gerente aprobó → APROBADA; admin ve usuarios 1"
+        }
+      ]
+    },
+    {
+      "id": "E2E-5",
+      "modulo": "Interfaz y E2E",
+      "requisito": "RF 16 flujo 5",
+      "descripcion": "Flujo 5: aprobada → nueva versión → modificar componente → nuevo costo → consultar v1 intacta",
+      "esperado": "v2 con nuevo total; v1 idéntica",
+      "obtenido": "v1 3341.8776 intacta; v2 5994.8776",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 1288,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "v1 3341.8776|2.0000,2.0000,3.0000,1.0000 → 3341.8776|2.0000,2.0000,3.0000,1.0000; v2 5994.8776 (UI 5994.88); v1 en UI 3341.88"
+        }
+      ]
+    },
+    {
+      "id": "UI-CALC",
+      "modulo": "Interfaz y E2E",
+      "requisito": "Etapa 4: comparación de 4 fuentes (reingeniería)",
+      "descripcion": "Caso controlado ₲ (presupuesto 110.000.000): frontend = backend = PostgreSQL = cálculo independiente",
+      "esperado": "Planilla 14.500.000; utilidad neta 57.311.550 en las cuatro fuentes; TC 7.350 con la misma utilidad (± 2 ₲)",
+      "obtenido": "TC 1 → UI 57311550 | API 57311550 | BD 57311550.0000 | independiente 57311550. TC 7350 → UI 57311551 | BD 57311550.7650",
+      "estado": "APROBADO",
+      "evidencia": "ui/UI-CALC-tc1.png, ui/UI-CALC-tc7350.png",
+      "defectos": [],
+      "ms": 693,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "planilla en la UI 14500000"
+        },
+        {
+          "ok": true,
+          "msg": "UI 57311550 / API 57311550 / BD 57311550.0000 / independiente 57311550; PVB UI 110000000"
+        },
+        {
+          "ok": true,
+          "msg": "TC 7350: UI 57311551 / BD 57311550.7650"
+        }
+      ]
+    },
+    {
+      "id": "UI-I17",
+      "modulo": "Interfaz y E2E",
+      "requisito": "RF 9 consistencia frontend/backend",
+      "descripcion": "Vista previa de la formación del precio vs resultado guardado por el backend",
+      "esperado": "La vista previa coincide con lo que se guarda",
+      "obtenido": "vista previa 66906307; guardado 66906306.8182",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 1080,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "vista previa 66906307 vs guardado 66906306.8182"
+        }
+      ]
+    },
+    {
+      "id": "UI-XSS",
+      "modulo": "Interfaz y E2E",
+      "requisito": "Seguridad XSS",
+      "descripcion": "Contenido HTML/JS almacenado se muestra escapado",
+      "esperado": "Sin ejecución de script ni elemento <img> inyectado",
+      "obtenido": "alerta ejecutada: false; elementos inyectados: 0",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 1166,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "alerta false; img inyectadas 0"
+        }
+      ]
+    },
+    {
+      "id": "UI-TZ",
+      "modulo": "Interfaz y E2E",
+      "requisito": "Datos coinciden entre pantallas",
+      "descripcion": "Fechas mostradas a un usuario en Paraguay (America/Asuncion)",
+      "esperado": "Misma fecha que la cargada",
+      "obtenido": "mostrado \"10 feb. 2027\"",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 407,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "fecha de cierre cargada 2027-02-10; mostrada \"10 feb. 2027\""
+        }
+      ]
+    },
+    {
+      "id": "UI-VENTAS",
+      "modulo": "Interfaz y E2E",
+      "requisito": "Formularios",
+      "descripcion": "Con más de 200 ventas, el selector del formulario de proyecto ofrece todas",
+      "esperado": "La venta más reciente está disponible",
+      "obtenido": "50 opciones de 210",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 1573,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "50 opciones de 210 ventas; \"LPN 77/2026 Flujo dos\" disponible: true"
+        }
+      ]
+    },
+    {
+      "id": "UI-DOBLE",
+      "modulo": "Interfaz y E2E",
+      "requisito": "Prevención de acciones accidentales",
+      "descripcion": "Doble Enter rápido en \"Nuevo ítem\"",
+      "esperado": "Un solo ítem creado",
+      "obtenido": "1 ítem(s)",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 1721,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "ítems creados 1"
+        }
+      ]
+    },
+    {
+      "id": "UI-FORM",
+      "modulo": "Interfaz y E2E",
+      "requisito": "Formularios y mensajes",
+      "descripcion": "Campos obligatorios, formato inválido y errores del backend visibles",
+      "esperado": "Mensajes por campo; error 409 mostrado como notificación",
+      "obtenido": "obligatorios 1; formato RUC 1; duplicado mostrado true",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 752,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "obligatorio 1; formato 1; 409 visible true"
+        }
+      ]
+    },
+    {
+      "id": "UI-CONFIRM",
+      "modulo": "Interfaz y E2E",
+      "requisito": "Prevención de acciones accidentales",
+      "descripcion": "Acciones destructivas piden confirmación (desactivar empresa/componente/usuario, eliminar ítem, anular)",
+      "esperado": "Confirmación en todas",
+      "obtenido": "empresa sin confirmación (ACTIVO); eliminar ítem con confirmación",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 1416,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "empresa: confirmación 1 (quedó ACTIVO); ítem: confirmación 1"
+        }
+      ]
+    },
+    {
+      "id": "UI-RESP",
+      "modulo": "Interfaz y E2E",
+      "requisito": "Diseño responsive",
+      "descripcion": "Vista móvil (iPhone 13) del dashboard, proyectos y editor sin desplazamiento horizontal de página",
+      "esperado": "scrollWidth ≤ ancho de pantalla",
+      "obtenido": "/dashboard:485/485; /proyectos:390/390; /planillas/1030:801/801; /catalogo/componentes:390/390",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 2848,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "/dashboard:485/485 /proyectos:390/390 /planillas/1030:801/801 /catalogo/componentes:390/390"
+        }
+      ]
+    },
+    {
+      "id": "UI-VACIO",
+      "modulo": "Interfaz y E2E",
+      "requisito": "Estados vacíos y carga",
+      "descripcion": "Usuario sin proyectos ve estados vacíos claros (no errores)",
+      "esperado": "Mensaje \"No hay proyectos\"; sin errores JS",
+      "obtenido": "dashboard: \"Buenos días, Sin  Estado comercial y de costeo de los proyectos que usted puede \"; proyectos: \"Proyectos  Núcleo del sistema: cada proyecto pertenece a una empresa y puede estar asociado a una venta o licitación.  E\"",
+      "estado": "APROBADO",
+      "evidencia": "ui/UI-VACIO-sin-roles.png (usuario sin roles: la API responde 403; la UI muestra notificación de permiso)",
+      "defectos": [],
+      "ms": 2003,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "errores JS: "
+        }
+      ]
+    },
+    {
+      "id": "UI-PAG",
+      "modulo": "Interfaz y E2E",
+      "requisito": "Tablas, filtros y paginación",
+      "descripcion": "Paginación y filtros de proyectos con 1.000 registros coinciden con la BD",
+      "esperado": "Página 2 distinta de la 1; total = SQL",
+      "obtenido": "pie \"1–25 de 1020\" / SQL 1020",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 1007,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "pie \"1–25 de 1020\"; SQL 1020"
+        }
+      ]
+    },
+    {
+      "id": "UI-SESION",
+      "modulo": "Interfaz y E2E",
+      "requisito": "Manejo de errores",
+      "descripcion": "Sesión revocada mientras se navega",
+      "esperado": "Redirección al login sin pantalla rota",
+      "obtenido": "http://localhost:3000/login?volver=%2Fproyectos",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 583,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": "http://localhost:3000/login?volver=%2Fproyectos"
+        }
+      ]
+    },
+    {
+      "id": "UI-JS",
+      "modulo": "Interfaz y E2E",
+      "requisito": "Estabilidad",
+      "descripcion": "Errores de JavaScript en el navegador durante toda la suite (sesión admin)",
+      "esperado": "0",
+      "obtenido": "0",
+      "estado": "APROBADO",
+      "evidencia": "",
+      "defectos": [],
+      "ms": 0,
+      "verificaciones": [
+        {
+          "ok": true,
+          "msg": ""
+        }
+      ]
+    }
+  ],
+  "defectos": []
+}

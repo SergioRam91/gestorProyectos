@@ -1,0 +1,1 @@
+{"lectura":[{"ms":300,"visible":"Venta sonda","valor":"211","opcion":1},{"ms":1000,"visible":"Venta sonda","valor":"211","opcion":1},{"ms":3000,"visible":"Venta sonda","valor":"211","opcion":1},{"ms":6000,"visible":"Venta sonda","valor":"211","opcion":1}],"ventaEnBD":"Venta sonda"}

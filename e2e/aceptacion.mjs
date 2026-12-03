@@ -359,55 +359,60 @@ try {
     afirmar(Math.abs(suma - Number(p.costoComponentes)) < 1e-6, 'suma de ítems = costo de componentes');
   });
 
-  await paso('15-16. Pólizas y costos administrativos; costo total (UI)', async () => {
-    await page.getByRole('tab', { name: /Costos administrativos/ }).click();
-    // Las opciones incluyen el monto de la base; se elige por texto parcial
-    const elegirBase = async (texto) => {
-      const opcion = await page.getByLabel('Base de cálculo').locator('option').filter({ hasText: texto }).first().getAttribute('value');
-      await page.getByLabel('Base de cálculo').selectOption(opcion);
-    };
-    const abrir = async (titulo) => {
-      await page.locator('div.rounded-xl').filter({ hasText: titulo }).getByRole('button', { name: 'Agregar' }).first().click();
-      await page.getByRole('dialog').waitFor();
-    };
-    await abrir('Gestiones administrativas');
-    await page.getByRole('dialog').getByLabel('Descripción').fill('Póliza de garantía de oferta');
-    await elegirBase('Monto base manual');
-    await page.getByRole('dialog').getByLabel('Porcentaje').fill('1');
-    await page.getByRole('dialog').getByLabel('Monto base (USD)').fill('95000');
-    await page.getByText('US$ 950,00').first().waitFor(); // vista previa
-    await foto('planilla-costo-administrativo-dialogo');
-    await page.getByRole('dialog').getByRole('button', { name: 'Guardar' }).click();
-    await page.getByRole('dialog').waitFor({ state: 'detached' });
-    await abrir('Gestiones administrativas');
-    await page.getByRole('dialog').getByLabel('Descripción').fill('Póliza de fiel cumplimiento');
-    await elegirBase('Monto referencial de la venta');
-    await page.getByRole('dialog').getByLabel('Porcentaje').fill('2');
-    await page.getByRole('dialog').getByRole('button', { name: 'Guardar' }).click();
-    await page.getByRole('dialog').waitFor({ state: 'detached' });
-    await abrir('Administración externa');
-    await page.getByRole('dialog').getByLabel('Descripción').fill('Administración externa');
-    await elegirBase('Componentes + gestiones');
-    await page.getByRole('dialog').getByLabel('Porcentaje').fill('3');
-    await page.getByRole('dialog').getByRole('button', { name: 'Guardar' }).click();
-    await page.getByRole('dialog').waitFor({ state: 'detached' });
-    await abrir('Administración interna');
-    await page.getByRole('dialog').getByLabel('Descripción').fill('Administración interna');
-    await elegirBase('Componentes + gestiones + adm. externa');
-    await page.getByRole('dialog').getByLabel('Porcentaje').fill('5');
-    await page.getByRole('dialog').getByRole('button', { name: 'Guardar' }).click();
-    await page.getByRole('dialog').waitFor({ state: 'detached' });
+  await paso('15. Costo de ejecución con IVA incluido (UI)', async () => {
     const p = await api('GET', `/planillas/${ids.planilla}`);
-    const c = Number(p.costoComponentes);
-    const g = 950 + (1250000000 / 7350) * 0.02;
-    const ext = (c + g) * 0.03;
-    const int = (c + g + ext) * 0.05;
-    afirmar(Math.abs(Number(p.costoGestiones) - g) < 0.001, `gestiones ${p.costoGestiones} ≈ ${g}`);
-    afirmar(Math.abs(Number(p.costoTotal) - (c + g + ext + int)) < 0.01, `total ${p.costoTotal} ≈ ${c + g + ext + int}`);
+    afirmar(p.modeloCalculo === 'EJECUCION_V2', 'planilla de costo de ejecución');
+    afirmar(p.costoTotal === p.costoEjecucion && Number(p.costoGestiones) === 0, 'el costo total es solo ejecución (sin administración ni pólizas)');
+    afirmar(Math.abs(Number(p.baseImponible) + Number(p.ivaIncluido) - Number(p.costoTotal)) < 0.0001, 'base imponible + IVA incluido = costo (no se suma IVA)');
     ids.total = p.costoTotal;
-    await foto('planilla-costos-administrativos', { completa: true });
     await page.getByRole('tab', { name: 'Resumen' }).click();
-    await foto('planilla-resumen');
+    await page.getByText('IVA incluido en los costos').waitFor();
+    await foto('planilla-resumen-iva', { completa: true });
+    await page.getByRole('tab', { name: /Ítems y componentes/ }).click();
+  });
+
+  await paso('16. Análisis financiero: precio, administración y pólizas (UI)', async () => {
+    await page.goto(`${BASE}/finanzas?proyecto=${ids.proyecto}`);
+    await page.getByRole('button', { name: 'Nuevo análisis' }).first().click();
+    const d = page.getByRole('dialog');
+    await d.getByLabel('Planilla de costos de referencia').locator('option').first().waitFor({ state: 'attached' });
+    await d.getByLabel('Nombre del escenario').fill('Escenario esperado');
+    await foto('finanzas-nuevo-analisis');
+    await d.getByRole('button', { name: 'Crear análisis' }).click();
+    await page.waitForURL(/\/finanzas\/\d+$/);
+    ids.analisis = Number(page.url().split('/').pop());
+    await page.getByText('Precio de venta bruto (con IVA)').waitFor();
+    // Pólizas (Pantalla 3): fiel cumplimiento con los valores sugeridos del tipo
+    await page.getByRole('tab', { name: /Pólizas/ }).click();
+    await page.getByRole('button', { name: 'Agregar póliza' }).first().click();
+    await page.getByRole('dialog').getByLabel('Tipo de póliza').selectOption({ label: 'Garantía de fiel cumplimiento' });
+    await page.getByRole('dialog').getByRole('button', { name: 'Agregar póliza' }).click();
+    await page.getByRole('dialog').waitFor({ state: 'detached' });
+    await page.getByText('Total pólizas').waitFor();
+    await foto('finanzas-polizas');
+    const a = await api('GET', `/analisis/${ids.analisis}`);
+    const pvb = Number(a.resultado.precioVentaBruto);
+    const pvn = Number(a.resultado.precioVentaNeto);
+    afirmar(Math.abs(pvn * 1.1 - pvb) < 0.01, `PV bruto = PV neto × 1,10 (${pvb} / ${pvn})`);
+    afirmar(Math.abs(Number(a.resultado.costoAdministrativoInterno) - pvb * 0.015) < 0.01, 'administración interna = 1,5 % del PV bruto');
+    afirmar(Math.abs(Number(a.resultado.costoAdministrativoExterno) - pvn * 0.2) < 0.01, 'administración externa = 20 % del PV neto');
+    afirmar(Math.abs(Number(a.polizas[0].costoCalculado) - pvb * 0.3 * 0.004) < 0.01, 'fiel cumplimiento = PV bruto × 30 % × 0,4 %');
+    const un = Number(a.resultado.utilidadDespuesImpuestos);
+    afirmar(un >= pvn * 0.35 - 0.01 && un - pvn * 0.35 < 1, `utilidad neta ≈ 35 % del PV neto (${un} / ${pvn * 0.35})`);
+    for (const [tab, nombre] of [['Resumen', 'finanzas-resumen'], ['Configuración', 'finanzas-configuracion'], ['Formación del precio', 'finanzas-formacion-precio'], ['Rentabilidad', 'finanzas-rentabilidad'], ['Comparación', 'finanzas-comparacion']]) {
+      await page.getByRole('tab', { name: new RegExp(tab) }).click();
+      await esperar(400);
+      await foto(nombre, { completa: true });
+    }
+    // Simulador (Pantalla 6): cambia un parámetro sin guardar
+    await page.getByRole('tab', { name: /Simulador/ }).click();
+    await page.locator('#sim-porcentajeAdminExterno').fill('15');
+    await page.waitForResponse((r) => r.url().includes('/simular') && r.ok());
+    await esperar(400);
+    await foto('finanzas-simulador', { completa: true });
+    const despues = await api('GET', `/analisis/${ids.analisis}`);
+    afirmar(despues.resultado.costoAdministrativoExterno === a.resultado.costoAdministrativoExterno, 'el simulador no guarda');
+    ids.pvb = a.resultado.precioVentaBruto;
   });
 
   await paso('17-18. Persistencia: recargar y consultar luego', async () => {
@@ -416,7 +421,9 @@ try {
     await foto('proyecto-costeo-resumen');
     await page.goto(`${BASE}/planillas/${ids.planilla}`);
     const p = await api('GET', `/planillas/${ids.planilla}`);
-    afirmar(p.costoTotal === ids.total && p.items.length === 5 && p.costosAdmin.length === 4, 'datos persistidos');
+    afirmar(p.costoTotal === ids.total && p.items.length === 5 && p.costosAdmin.length === 0, 'datos persistidos');
+    const a = await api('GET', `/analisis/${ids.analisis}`);
+    afirmar(a.resultado.precioVentaBruto === ids.pvb && a.polizas.length === 1, 'análisis financiero persistido');
   });
 
   await paso('Flujo de aprobación: enviar a revisión y aprobar (UI)', async () => {

@@ -4,7 +4,6 @@ import type { Response } from 'express';
 import { z } from 'zod';
 import {
   anularSchema,
-  costoAdminSchema,
   duplicarSchema,
   itemComponenteCrearSchema,
   itemComponenteEditarSchema,
@@ -195,23 +194,22 @@ export class CostingController {
   }
 
   // --------------------------------------------------- costos administrativos
+  // Reemplazados por el Análisis financiero (reingeniería 2026-12): responden 422 con la explicación.
   @Post('planillas/:id/costos-admin')
   @RequierePermiso('costeo.planilla.editar', 'planilla')
-  @DocCuerpo(costoAdminSchema)
-  crearAdmin(@Param('id', ParseIntPipe) id: number, @Body(zod(costoAdminSchema)) b: z.infer<typeof costoAdminSchema>) {
-    return this.detalle.crearCostoAdmin(id, b);
+  crearAdmin() {
+    return this.detalle.costosAdminReemplazados();
   }
 
   @Patch('costos-admin/:id')
   @RequierePermiso('costeo.planilla.editar', 'costoAdmin')
-  @DocCuerpo(costoAdminSchema)
-  editarAdmin(@Param('id', ParseIntPipe) id: number, @Body(zod(costoAdminSchema)) b: z.infer<typeof costoAdminSchema>) {
-    return this.detalle.editarCostoAdmin(id, b);
+  editarAdmin() {
+    return this.detalle.costosAdminReemplazados();
   }
 
   @Delete('costos-admin/:id')
   @RequierePermiso('costeo.planilla.editar', 'costoAdmin')
-  eliminarAdmin(@Param('id', ParseIntPipe) id: number) {
-    return this.detalle.eliminarCostoAdmin(id);
+  eliminarAdmin() {
+    return this.detalle.costosAdminReemplazados();
   }
 }

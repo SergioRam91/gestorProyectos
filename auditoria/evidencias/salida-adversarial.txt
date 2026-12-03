@@ -1,0 +1,30 @@
+✓ AD01 Dos usuarios modifican simultáneamente la misma línea de una planilla
+✓ AD02 Actualización de precio del catálogo mientras se incorpora el componente a plani
+✓ AD03 Revocar rol, quitar permiso a un rol y desactivar usuario durante una sesión
+✓ AD04 Conexión interrumpida durante el guardado y reintento del usuario
+✓ AD05 Doble envío simultáneo de altas (ítem, componente, planilla)
+✓ AD06 Desactivar componentes y distribuidores usados históricamente
+✓ AD07 5 solicitudes simultáneas de nueva versión y aprobación/anulación cruzadas
+ERROR:  El análisis financiero está en estado APROBADO y su detalle no puede modificarse
+CONTEXT:  PL/pgSQL function fn_detalle_analisis_editable() line 12 at RAISE
+ERROR:  El análisis financiero está en estado APROBADO y su detalle no puede modificarse
+CONTEXT:  PL/pgSQL function fn_detalle_analisis_editable() line 12 at RAISE
+ERROR:  El análisis financiero está en estado APROBADO y su detalle no puede modificarse
+CONTEXT:  PL/pgSQL function fn_detalle_analisis_editable() line 12 at RAISE
+ERROR:  La planilla PC-003 v1 está en estado APROBADA y no puede modificarse; genere una nueva versión
+CONTEXT:  PL/pgSQL function fn_planilla_validar() line 35 at RAISE
+ERROR:  Los registros de analisis_financiero no se eliminan físicamente; use desactivación o anulación
+CONTEXT:  PL/pgSQL function fn_sin_borrado_fisico() line 3 at RAISE
+✓ AD08 Cambiar porcentajes, pólizas y costos de un análisis y su planilla aprobados (AP
+✓ AD08b Cambiar el monto referencial de la venta de un proyecto con planillas aprobadas 
+✓ AD09 Barrido secuencial de IDs de planillas, ítems y exportaciones con un usuario de 
+✓ AD10 Archivos de importación corruptos o maliciosos
+✓ AD11 Reintentar altas rechazadas, aprobaciones sin permiso e importaciones fallidas
+✓ AD12 Dos pestañas renuevan la sesión al mismo tiempo (refresh token rotativo)
+✓ AD13 Evadir el límite por IP falsificando X-Forwarded-For a través del frontend (Next
+✓ AD14 Creación simultánea de 15 proyectos y de 5 componentes con el mismo código
+✓ AD15 Restaurar el costo de catálogo de una línea con distribuidor no preferido y cost
+✓ AD16 Usar un precio de distribuidor con validez vencida
+✓ AD17 Duplicar una planilla con póliza sobre monto referencial a un proyecto sin venta
+
+adversarial: 18 casos · 18 aprobados · 0 rechazados · 0 no ejecutados · 0 bloqueados · 0 errores de arnés · 0 defectos

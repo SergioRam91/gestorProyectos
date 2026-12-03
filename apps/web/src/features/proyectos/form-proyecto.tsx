@@ -3,7 +3,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { EstadoProyecto, PrioridadProyecto, etiqueta, proyectoSchema } from '@erp/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import type { z } from 'zod';
@@ -35,7 +35,28 @@ export function FormProyecto({
   const qc = useQueryClient();
   const empresas = useEmpresasOpc().data;
   const usuarios = useUsuariosOpc().data;
-  const ventas = useQuery({ queryKey: ['ventas', 'opc'], queryFn: () => get<Pagina<Venta>>('/ventas?pageSize=200'), enabled: abierto }).data;
+  // DEF-004: búsqueda en el servidor, ventas más recientes primero (antes: las 200 más antiguas, sin búsqueda)
+  const [busquedaVenta, setBusquedaVenta] = useState('');
+  const [busqueda, setBusqueda] = useState('');
+  useEffect(() => {
+    const t = setTimeout(() => setBusqueda(busquedaVenta.trim()), 250);
+    return () => clearTimeout(t);
+  }, [busquedaVenta]);
+  const ventas = useQuery({
+    queryKey: ['ventas', 'opc', busqueda],
+    queryFn: () => get<Pagina<Venta>>(`/ventas?pageSize=50&sort=fechaCreacion&dir=desc${busqueda ? `&q=${encodeURIComponent(busqueda)}` : ''}`),
+    enabled: abierto,
+  }).data;
+  // DEF-011: la venta elegida (o recién creada con "+") siempre figura entre las opciones
+  type OpcionVenta = { id: number; nombreProceso: string; entidad?: { nombre: string } | null };
+  const [seleccionada, setSeleccionada] = useState<OpcionVenta | null>(null);
+  useEffect(() => {
+    if (abierto) setSeleccionada(proyecto?.venta ? { id: proyecto.venta.id, nombreProceso: proyecto.venta.nombreProceso, entidad: proyecto.venta.entidad } : null);
+  }, [abierto, proyecto]);
+  const opcionesVenta = useMemo(() => {
+    const lista: OpcionVenta[] = ventas?.datos ?? [];
+    return seleccionada && !lista.some((v) => v.id === seleccionada.id) ? [seleccionada, ...lista] : lista;
+  }, [ventas, seleccionada]);
   const [nuevaVenta, setNuevaVenta] = useState(false);
   const puedeVenta = usePermiso('core.venta.crear');
   const f = useForm<Datos>({
@@ -64,6 +85,10 @@ export function FormProyecto({
       onGuardado?.(p);
     },
   });
+  // Fija el valor una vez que la opción existe en el selector
+  useEffect(() => {
+    if (seleccionada && f.getValues('idVenta') !== seleccionada.id) f.setValue('idVenta', seleccionada.id, { shouldDirty: true });
+  }, [seleccionada, opcionesVenta, f]);
   const err = f.formState.errors;
   const num = { setValueAs: (v: string) => (v ? Number(v) : null) };
   return (
@@ -105,10 +130,27 @@ export function FormProyecto({
             htmlFor="proyecto-venta"
             hint="Opcional. Sin venta, el proyecto queda en etapa de análisis/preventa."
           >
+            <Input
+              className="mb-2"
+              type="search"
+              aria-label="Filtrar ventas por nombre o número de proceso"
+              placeholder="Buscar por nombre o número de proceso…"
+              value={busquedaVenta}
+              onChange={(e) => setBusquedaVenta(e.target.value)}
+            />
             <div className="flex gap-2">
-              <Select id="proyecto-venta" {...f.register('idVenta', num)}>
+              <Select
+                id="proyecto-venta"
+                {...f.register('idVenta', {
+                  ...num,
+                  onChange: (e) => {
+                    const id = Number(e.target.value);
+                    setSeleccionada(opcionesVenta.find((v) => v.id === id) ?? null);
+                  },
+                })}
+              >
                 <option value="">Sin venta asociada</option>
-                {ventas?.datos.map((v) => (
+                {opcionesVenta.map((v) => (
                   <option key={v.id} value={v.id}>
                     {v.entidad ? `${v.entidad.nombre} · ` : ''}
                     {v.nombreProceso}
@@ -148,7 +190,9 @@ export function FormProyecto({
         abierto={nuevaVenta}
         onAbierto={setNuevaVenta}
         onGuardada={(v) => {
-          qc.invalidateQueries({ queryKey: ['ventas', 'opc'] }).then(() => f.setValue('idVenta', v.id));
+          // Se agrega a las opciones antes de seleccionarla: lo que se ve es lo que se guarda
+          setSeleccionada({ id: v.id, nombreProceso: v.nombreProceso, entidad: v.entidad ?? null });
+          qc.invalidateQueries({ queryKey: ['ventas', 'opc'] });
         }}
       />
     </Dialog>

@@ -1,0 +1,9 @@
+✓ X01 Módulos satélite: navegación presente, sin funciones simuladas
+✓ X02 Barrido de archivos versionados en git en busca de secretos
+✓ X03 Esquema de BD = migraciones = schema.prisma (sin deriva)
+✓ X04 Suites automatizadas del proyecto (unitarias e integración)
+✓ X05 Swagger documenta los endpoints (fuera de producción) y no se publica en producc
+✓ X06 Instrucciones de instalación y ejecución
+– X07 Despliegue Docker en Windows 11 del usuario → NO EJECUTADO: No se dispone de un equipo Windows 11 en el entorno de auditoría. (Docker se probó en Linux con adaptación de red para el proxy del entorno; ver nota X06).
+
+extra: 7 casos · 6 aprobados · 0 rechazados · 1 no ejecutados · 0 bloqueados · 0 errores de arnés · 0 defectos

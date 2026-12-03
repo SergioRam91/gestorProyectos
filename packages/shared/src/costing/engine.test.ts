@@ -35,14 +35,14 @@ describe('convertirAUsd', () => {
 });
 
 describe('costoServicioPorRecursos', () => {
-  it('suma cantidad × costo de cada recurso', () => {
+  it('suma cantidad × costo de cada recurso, redondeando cada recurso como una línea (DEF-020)', () => {
     expect(
       costoServicioPorRecursos([
         { cantidad: '8', costoUnitarioUsd: '25' }, // horas ingeniero
         { cantidad: '16', costoUnitarioUsd: '12.5' }, // horas técnico
         { cantidad: '1', costoUnitarioUsd: '40.333333' }, // viáticos
       ]),
-    ).toBe('440.333333');
+    ).toBe('440.333300'); // 200 + 200 + 40,3333 (cada recurso a 4 decimales, igual que en la planilla)
   });
 });
 
@@ -55,7 +55,18 @@ describe('consolidarRegistroOportunidad', () => {
   });
 });
 
-describe('calcularPlanilla', () => {
+describe('calcularPlanilla (costo de ejecución con IVA incluido)', () => {
+  const linea = (extra: Partial<Parameters<typeof calcularPlanilla>[0]['items'][0]['componentes'][0]>) => ({
+    tipo: 'BIEN' as const,
+    rubro: 'HARDWARE' as const,
+    cantidad: '1',
+    costoUnitarioUsd: '0',
+    registroOportunidad: false,
+    condicionIva: 'GRAVADO' as const,
+    tasaIva: '10',
+    porcentajeCredito: '100' as string | null,
+    ...extra,
+  });
   const base = {
     tipoCambio: '7500',
     items: [
@@ -63,91 +74,50 @@ describe('calcularPlanilla', () => {
       {
         estado: 'ACTIVO' as const,
         componentes: [
-          { tipo: 'BIEN' as const, cantidad: '2', costoUnitarioUsd: '650', registroOportunidad: true },
-          { tipo: 'BIEN' as const, cantidad: '2', costoUnitarioUsd: '310.5', registroOportunidad: false },
+          linea({ cantidad: '2', costoUnitarioUsd: '650', registroOportunidad: true }),
+          linea({ cantidad: '2', costoUnitarioUsd: '310.5', rubro: 'LICENCIA' }),
         ],
       },
-      // Ítem 2: servicio de instalación
+      // Ítem 2: servicio de instalación (crédito no configurado) y viáticos exentos
       {
         estado: 'ACTIVO' as const,
-        componentes: [{ tipo: 'SERVICIO' as const, cantidad: '1', costoUnitarioUsd: '440', registroOportunidad: false }],
+        componentes: [
+          linea({ tipo: 'SERVICIO', rubro: 'INSTALACION', costoUnitarioUsd: '440', porcentajeCredito: null }),
+          linea({ tipo: 'SERVICIO', rubro: 'VIATICOS', costoUnitarioUsd: '110', condicionIva: 'EXENTO' }),
+        ],
       },
       // Ítem 3: excluido, no suma
-      {
-        estado: 'EXCLUIDO' as const,
-        componentes: [{ tipo: 'BIEN' as const, cantidad: '10', costoUnitarioUsd: '1000', registroOportunidad: false }],
-      },
+      { estado: 'EXCLUIDO' as const, componentes: [linea({ cantidad: '10', costoUnitarioUsd: '1000' })] },
     ],
-    costosAdmin: [],
   };
 
-  it('calcula ítems, consolidado de oportunidad y total de componentes', () => {
+  it('el costo total es solo ejecución (sin administración ni pólizas) y no suma IVA', () => {
     const r = calcularPlanilla(base);
     expect(r.items[0].costoTotal).toBe('1921.0000');
     expect(r.items[0].registroOportunidad).toBe('PARCIAL');
-    expect(r.items[1].costoTotal).toBe('440.0000');
+    expect(r.items[1].costoTotal).toBe('550.0000');
     expect(r.items[2].costoTotal).toBe('10000.0000'); // se informa pero no suma
-    expect(r.totales.costoComponentes).toBe('2361.0000');
-    expect(r.totales.costoBienes).toBe('1921.0000');
-    expect(r.totales.costoServicios).toBe('440.0000');
-    expect(r.totales.costoTotal).toBe('2361.0000');
-    expect(r.totales.costoTotalLocal).toBe('17707500');
+    expect(r.totales.costoEjecucion).toBe('2471.0000');
+    expect(r.totales.costoTotal).toBe('2471.0000');
+    expect(r.totales.costoTotalLocal).toBe('18532500');
+    expect(r.totales.porGrupo).toEqual({ COMPONENTES: '1921.0000', SERVICIOS: '440.0000', OTROS: '110.0000' });
   });
 
-  it('aplica costos administrativos en orden y con distintas bases', () => {
-    const r = calcularPlanilla({
-      ...base,
-      montoReferencialVentaUsd: '10000',
-      costosAdmin: [
-        // Declarado primero pero es INTERNO: debe usar el subtotal con externos completo
-        { categoria: 'ADMIN_INTERNO', tipoCalculo: 'PORCENTAJE', porcentaje: '5', estrategiaBase: 'SUBTOTAL_CON_EXTERNOS' },
-        { categoria: 'GESTION', tipoCalculo: 'PORCENTAJE', porcentaje: '1', estrategiaBase: 'MONTO_MANUAL', montoBaseManual: '3000' },
-        { categoria: 'GESTION', tipoCalculo: 'PORCENTAJE', porcentaje: '2', estrategiaBase: 'MONTO_REFERENCIAL_VENTA' },
-        { categoria: 'ADMIN_EXTERNO', tipoCalculo: 'PORCENTAJE', porcentaje: '3', estrategiaBase: 'SUBTOTAL_CON_GESTIONES' },
-        { categoria: 'ADMIN_EXTERNO', tipoCalculo: 'IMPORTE_FIJO', importe: '15.5' },
-        { categoria: 'ADMIN_INTERNO', tipoCalculo: 'MANUAL', importe: '20' },
-      ],
-    });
-    // Gestiones: 30 + 200 = 230
-    expect(r.costosAdmin[1]).toEqual({ montoBase: '3000.0000', importe: '30.0000' });
-    expect(r.costosAdmin[2]).toEqual({ montoBase: '10000.0000', importe: '200.0000' });
-    expect(r.totales.costoGestiones).toBe('230.0000');
-    // Externo: (2361 + 230) × 3 % = 77.73 ; + 15.5 = 93.23
-    expect(r.costosAdmin[3]).toEqual({ montoBase: '2591.0000', importe: '77.7300' });
-    expect(r.totales.costoAdministrativoExterno).toBe('93.2300');
-    // Interno: (2361 + 230 + 93.23) × 5 % = 134.2115 ; + 20 = 154.2115
-    expect(r.costosAdmin[0]).toEqual({ montoBase: '2684.2300', importe: '134.2115' });
-    expect(r.totales.costoAdministrativoInterno).toBe('154.2115');
-    expect(r.totales.costoTotal).toBe('2838.4415');
-    expect(r.totales.costoTotalLocal).toBe('21288311');
-  });
-
-  it('impide bases circulares', () => {
-    expect(() =>
-      calcularPlanilla({
-        ...base,
-        costosAdmin: [{ categoria: 'GESTION', tipoCalculo: 'PORCENTAJE', porcentaje: '1', estrategiaBase: 'SUBTOTAL_CON_GESTIONES' }],
-      }),
-    ).toThrow(/no está permitida/);
-    expect(() =>
-      calcularPlanilla({
-        ...base,
-        costosAdmin: [{ categoria: 'ADMIN_EXTERNO', tipoCalculo: 'PORCENTAJE', porcentaje: '1', estrategiaBase: 'SUBTOTAL_CON_EXTERNOS' }],
-      }),
-    ).toThrow(/no está permitida/);
-  });
-
-  it('exige monto referencial si se usa esa base', () => {
-    expect(() =>
-      calcularPlanilla({
-        ...base,
-        costosAdmin: [{ categoria: 'GESTION', tipoCalculo: 'PORCENTAJE', porcentaje: '1', estrategiaBase: 'MONTO_REFERENCIAL_VENTA' }],
-      }),
-    ).toThrow(/monto referencial/);
+  it('desglosa el IVA incluido y el crédito fiscal sin asumir acreditabilidad', () => {
+    const r = calcularPlanilla(base);
+    // Por línea: 1300 / 1,1 → IVA 118,1818; 621 / 1,1 → IVA 56,4545 (100 % acreditable); 440 / 1,1 → IVA 40 (no configurado → 0)
+    expect(r.items[0].componentes[0]).toMatchObject({ costoTotal: '1300.0000', baseImponible: '1181.8182', ivaIncluido: '118.1818', creditoFiscal: '118.1818' });
+    expect(r.items[1].componentes[0]).toMatchObject({ ivaIncluido: '40.0000', creditoFiscal: '0.0000', creditoConfigurado: false });
+    expect(r.items[1].componentes[1]).toMatchObject({ ivaIncluido: '0.0000', costoEconomico: '110.0000' });
+    expect(r.totales.ivaIncluido).toBe('214.6363');
+    expect(r.totales.creditoFiscal).toBe('174.6363');
+    expect(r.totales.ivaNoRecuperable).toBe('40.0000');
+    expect(r.totales.costoEconomico).toBe('2296.3637');
+    expect(r.totales.lineasSinCreditoConfigurado).toBe(1);
   });
 
   it('planilla vacía da cero', () => {
-    const r = calcularPlanilla({ tipoCambio: '7000', items: [], costosAdmin: [] });
+    const r = calcularPlanilla({ tipoCambio: '7000', items: [] });
     expect(r.totales.costoTotal).toBe('0.0000');
     expect(r.totales.costoTotalLocal).toBe('0');
   });

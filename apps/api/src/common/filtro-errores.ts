@@ -1,6 +1,6 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { ErrorCalculo } from '@erp/shared';
+import { ErrorCalculo, ErrorFinanciero } from '@erp/shared';
 import type { Response } from 'express';
 import { ZodError } from 'zod';
 import { ErrorDominio } from './errores';
@@ -51,6 +51,9 @@ export class FiltroErrores implements ExceptionFilter {
         detalles: ex.issues.map((i) => ({ campo: i.path.join('.'), mensaje: i.message })),
       };
     }
+    if (ex instanceof ErrorFinanciero) {
+      return { statusCode: 422, codigo: ex.codigo, message: ex.message };
+    }
     if (ex instanceof ErrorCalculo) {
       return { statusCode: 422, codigo: ex.codigo, message: ex.message };
     }
@@ -93,6 +96,10 @@ export class FiltroErrores implements ExceptionFilter {
   }
 
   private desdePostgres(code: string | undefined, message: string): CuerpoError {
+    // DEF-021: el desbordamiento numérico residual se informa en español
+    if (/numeric field overflow/i.test(message)) {
+      return { statusCode: 422, codigo: 'VALOR_FUERA_DE_RANGO', message: 'Un valor numérico excede el máximo permitido (revise cantidades, costos y tipo de cambio)' };
+    }
     const check = /constraint \\?"(\w+)\\?"/.exec(message)?.[1];
     const legible = (check && NOMBRES_CHECK[check]) || message;
     if (code === '42501') return { statusCode: 409, codigo: 'OPERACION_NO_PERMITIDA', message: legible };

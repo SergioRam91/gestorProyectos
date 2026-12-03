@@ -57,8 +57,8 @@ export class EmpresasController {
 
   @Get(':id')
   @RequierePermiso('core.empresa.ver')
-  obtener(@Param('id', ParseIntPipe) id: number) {
-    return this.svc.obtener(id);
+  obtener(@Param('id', ParseIntPipe) id: number, @UsuarioActual() u: UsuarioSesion) {
+    return this.svc.obtener(id, u.id);
   }
 
   @Post()
@@ -144,14 +144,14 @@ export class VentasController {
 
   @Get('ventas')
   @RequierePermiso('core.venta.ver')
-  listar(@Query(zod(filtroVentas)) f: z.infer<typeof filtroVentas>) {
-    return this.svc.listar(f);
+  listar(@Query(zod(filtroVentas)) f: z.infer<typeof filtroVentas>, @UsuarioActual() u: UsuarioSesion) {
+    return this.svc.listar(f, u.id);
   }
 
   @Get('ventas/:id')
   @RequierePermiso('core.venta.ver')
-  obtener(@Param('id', ParseIntPipe) id: number) {
-    return this.svc.obtener(id);
+  obtener(@Param('id', ParseIntPipe) id: number, @UsuarioActual() u: UsuarioSesion) {
+    return this.svc.obtener(id, u.id);
   }
 
   @Post('ventas')

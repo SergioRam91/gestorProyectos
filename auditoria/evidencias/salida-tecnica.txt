@@ -1,0 +1,41 @@
+✓ M01 Caso controlado con TC = 1 (importes en guaraníes sin conversión)
+✓ M02 Caso controlado con TC = 7.350 (planilla en USD, análisis en ₲)
+✓ M03 Cantidades y costos con decimales
+✓ M04 Redondeo monetario half-up y precisión exacta
+✓ M05 Cantidad cero, negativa y nula
+✓ M06 Costos negativos, con más de 6 decimales y porcentajes > 100 %
+✓ M07 Valores extremadamente elevados
+✓ M08 Documentación de reglas de validación y redondeo
+✓ BD01 Proyectos sin empresa
+✓ BD02 Planillas sin proyecto
+✓ BD03 Ítems sin planilla / líneas sin ítem / desglose sin línea
+✓ BD04 Líneas de planilla que referencian componentes inexistentes
+✓ BD05 Códigos de componente duplicados (sin distinguir mayúsculas)
+✓ BD06 Relaciones duplicadas usuario-rol-proyecto / servicio-recurso
+✓ BD07 Versiones duplicadas o no consecutivas
+✓ BD08 Más de una versión abierta o aprobada por serie
+✓ BD09 Relaciones servicio-recurso inválidas (ciclos o servicio no POR_RECURSOS)
+✓ BD10 Planillas aprobadas/reemplazadas sin aprobador o anuladas sin motivo
+✓ BD11 Planillas cuyo historial de auditoría no registra su creación
+✓ BD12 Cambios de precio del catálogo sin fila en historial_precio
+✓ BD13 Totales consistentes en TODAS las planillas (recálculo independiente)
+✓ BD14 Restricciones e índices declarados
+✓ BD15 Error de cálculo después de insertar (base sin monto referencial) → rollback
+✓ BD16 Error de base de datos a mitad de operación (desbordamiento numérico) → rollback
+✓ BD17 Importación con fila que falla en la BD → todo o nada
+✓ S01 Inyección SQL en búsqueda, filtros y ordenamiento
+✓ S02 Almacenamiento de contenido HTML/JS
+✓ S03 Solicitudes con cookie sin cabecera anti-CSRF o con Origin ajeno
+✓ S04 Atributos de cookies de sesión
+✓ S05 Cabeceras de seguridad HTTP (API)
+✓ S06 Documentación Swagger expuesta en producción
+✓ S07 Campos no permitidos en el cuerpo (mass assignment)
+✓ S08 Manipulación de identificadores en operaciones de escritura
+✓ S09 Errores internos no exponen detalles
+✓ S10 Inyección de fórmulas en exportación CSV del catálogo
+✓ S11 Enumeración de cuentas por mensaje de bloqueo
+✓ S12 Política de contraseñas y cambio
+✓ S13 La API no arranca con secretos débiles o ausentes
+✓ S14 Barrido de respuestas buscando hashes, secretos o tokens
+
+tecnica: 39 casos · 39 aprobados · 0 rechazados · 0 no ejecutados · 0 bloqueados · 0 errores de arnés · 0 defectos

@@ -1,12 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { type Paginacion, type ProyectoInput } from '@erp/shared';
-import { Conflicto, NoEncontrado, ReglaNegocio } from '../../common/errores';
+import { Conflicto, Prohibido, NoEncontrado, ReglaNegocio } from '../../common/errores';
 import { orden, pagina, skipTake } from '../../common/paginacion';
 import { planillaActiva } from '../../common/planilla-activa';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuditService, diferencias } from '../audit/audit.service';
-import { PermisosService } from '../security/permisos.service';
+import { PermisosService, TODOS } from '../security/permisos.service';
 
 export interface FiltroProyectos extends Paginacion {
   idEmpresa?: number;
@@ -130,6 +130,8 @@ export class ProyectosService {
   private async siguienteCodigo(tx: Prisma.TransactionClient) {
     const anio = new Date().getFullYear();
     const prefijo = `PRY-${anio}-`;
+    // DEF-030: las altas simultáneas se serializan por año (bloqueo consultivo de la transacción)
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('proyecto-codigo:' || ${anio}::text))`;
     const ultimo = await tx.proyecto.findFirst({
       where: { codigoProyecto: { startsWith: prefijo } },
       orderBy: { codigoProyecto: 'desc' },
@@ -225,6 +227,20 @@ export class ProyectosService {
     ]);
     if (!rol || !rol.asignableProyecto) throw new ReglaNegocio('El rol no existe o no puede asignarse a proyectos');
     if (!usuario || usuario.estado === 'INACTIVO') throw new ReglaNegocio('El usuario no existe o está inactivo');
+    // DEF-001: sin escalada de privilegios. Nadie se asigna roles a sí mismo (salvo el administrador global)
+    // y solo se otorgan roles cuyos permisos de proyecto ya tiene quien asigna en ese proyecto.
+    const delActor = await this.permisos.enProyecto(idActor, idProyecto);
+    const esAdmin = delActor.has(TODOS);
+    if (idUsuario === idActor && !esAdmin) {
+      throw new Prohibido('No puede asignarse roles a sí mismo; solicítelo a otro responsable del proyecto', 'AUTO_ASIGNACION');
+    }
+    if (!esAdmin) {
+      const permisosRol = await this.prisma.rolPermiso.findMany({ where: { idRol, permiso: { soloGlobal: false } }, include: { permiso: true } });
+      const faltantes = permisosRol.map((rp) => rp.permiso.codigo).filter((c) => !delActor.has(c));
+      if (faltantes.length) {
+        throw new Prohibido(`No puede otorgar el rol ${rol.nombre}: incluye permisos que usted no tiene en este proyecto (${faltantes.join(', ')})`, 'ESCALADA_PRIVILEGIOS');
+      }
+    }
     const existe = await this.prisma.proyectoUsuario.findUnique({
       where: { idProyecto_idUsuario_idRol: { idProyecto, idUsuario, idRol } },
     });

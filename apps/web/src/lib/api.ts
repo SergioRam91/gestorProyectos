@@ -23,19 +23,37 @@ async function refrescar() {
   return refrescando;
 }
 
-type Opciones = { method?: string; body?: unknown; form?: FormData; reintento?: boolean };
+type Opciones = { method?: string; body?: unknown; form?: FormData; reintento?: boolean; headers?: Record<string, string>; clave?: string };
+
+function claveIdempotencia() {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
 
 export async function api<T = unknown>(url: string, o: Opciones = {}): Promise<T> {
-  const headers: Record<string, string> = { 'x-requested-with': 'erp-web' };
+  const metodo = o.method ?? (o.body !== undefined || o.form ? 'POST' : 'GET');
+  const headers: Record<string, string> = { 'x-requested-with': 'erp-web', ...(o.headers ?? {}) };
   if (o.body !== undefined) headers['content-type'] = 'application/json';
-  const res = await fetch(`/api${url}`, {
-    method: o.method ?? (o.body !== undefined || o.form ? 'POST' : 'GET'),
-    headers,
-    body: o.form ?? (o.body !== undefined ? JSON.stringify(o.body) : undefined),
-    credentials: 'same-origin',
-  });
+  // DEF-013: cada alta lleva una clave de idempotencia; si la red se corta, el reintento usa la MISMA clave
+  // y el servidor devuelve la respuesta original en lugar de duplicar el registro.
+  // (Las simulaciones no persisten nada: no necesitan clave.)
+  const clave = metodo === 'POST' && !url.startsWith('/auth/') && !url.endsWith('/simular') ? (o.clave ?? claveIdempotencia()) : undefined;
+  if (clave) headers['idempotency-key'] = clave;
+  let res: Response | undefined;
+  for (let intento = 0; !res; intento++) {
+    try {
+      res = await fetch(`/api${url}`, {
+        method: metodo,
+        headers,
+        body: o.form ?? (o.body !== undefined ? JSON.stringify(o.body) : undefined),
+        credentials: 'same-origin',
+      });
+    } catch (e) {
+      if (!clave || intento >= 2) throw new ApiError(0, 'SIN_CONEXION', 'No se pudo conectar con el servidor. Verifique la conexión e intente nuevamente.');
+      await new Promise((r) => setTimeout(r, 400 * (intento + 1)));
+    }
+  }
   if (res.status === 401 && !o.reintento && !url.startsWith('/auth/')) {
-    if (await refrescar()) return api<T>(url, { ...o, reintento: true });
+    if (await refrescar()) return api<T>(url, { ...o, reintento: true, clave });
     if (typeof window !== 'undefined' && !location.pathname.startsWith('/login')) {
       location.href = `/login?volver=${encodeURIComponent(location.pathname)}`;
     }
@@ -49,10 +67,10 @@ export async function api<T = unknown>(url: string, o: Opciones = {}): Promise<T
 }
 
 export const get = <T>(url: string) => api<T>(url);
-export const post = <T>(url: string, body?: unknown) => api<T>(url, { method: 'POST', body: body ?? {} });
-export const patch = <T>(url: string, body: unknown) => api<T>(url, { method: 'PATCH', body });
+export const post = <T>(url: string, body?: unknown, headers?: Record<string, string>) => api<T>(url, { method: 'POST', body: body ?? {}, headers });
+export const patch = <T>(url: string, body: unknown, headers?: Record<string, string>) => api<T>(url, { method: 'PATCH', body, headers });
 export const put = <T>(url: string, body: unknown) => api<T>(url, { method: 'PUT', body });
-export const del = <T>(url: string) => api<T>(url, { method: 'DELETE' });
+export const del = <T>(url: string, headers?: Record<string, string>) => api<T>(url, { method: 'DELETE', headers });
 
 /** Descarga un archivo binario (Excel/PDF) respetando la sesión. */
 export async function descargar(url: string) {

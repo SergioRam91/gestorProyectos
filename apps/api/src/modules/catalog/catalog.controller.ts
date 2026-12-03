@@ -152,8 +152,12 @@ export class ComponentesController {
   /** Motor de trazabilidad: uso y costo histórico del componente en todos los proyectos. */
   @Get(':id/trazabilidad')
   @RequierePermiso('catalogo.historial.ver')
-  trazabilidad(@Param('id', ParseIntPipe) id: number, @Query(zod(historialCostosFiltroSchema)) f: z.infer<typeof historialCostosFiltroSchema>) {
-    return this.traza.historialComponente(id, f);
+  trazabilidad(
+    @Param('id', ParseIntPipe) id: number,
+    @Query(zod(historialCostosFiltroSchema)) f: z.infer<typeof historialCostosFiltroSchema>,
+    @UsuarioActual() u: UsuarioSesion,
+  ) {
+    return this.traza.historialComponente(id, f, u.id);
   }
 }
 
@@ -164,8 +168,8 @@ export class TrazabilidadController {
 
   @Get('componentes')
   @RequierePermiso('catalogo.historial.ver')
-  buscar(@Query('q') q?: string) {
-    return this.traza.buscar(q?.slice(0, 100));
+  buscar(@UsuarioActual() u: UsuarioSesion, @Query('q') q?: string) {
+    return this.traza.buscar(q?.slice(0, 100), u.id);
   }
 }
 

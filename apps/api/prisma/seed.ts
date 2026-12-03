@@ -83,7 +83,26 @@ async function main() {
       await tx.paisProcedencia.upsert({ where: { codigo }, update: {}, create: { nombre, codigo } });
     }
 
-    // Bases de cálculo
+    // Análisis financiero: catálogos iniciales (la migración ya los crea; esto cubre bases restauradas sin ellos)
+    if (!(await tx.configuracionFinanciera.findFirst({ where: { idProyecto: null, idAnalisis: null } }))) {
+      await tx.configuracionFinanciera.create({
+        data: {
+          porcentajeAdminInterno: '1.5',
+          porcentajeAdminExterno: '20',
+          criterioUtilidad: 'NETO_SOBRE_PRECIO_NETO',
+          porcentajeUtilidadDeseada: '35',
+          tasaIva: '10',
+          retencionIvaAplica: true,
+          porcentajeRetencionIva: '30',
+          rentaAplica: true,
+          tasaRenta: '10',
+          porcentajeRetencionDncp: '0.5',
+          observaciones: 'Configuración predeterminada inicial: valores de referencia, no obligatorios',
+        },
+      });
+    }
+
+    // Bases de cálculo (solo modelo anterior de planillas)
     for (const b of BASES) {
       await tx.baseCalculo.upsert({
         where: { codigo: b.codigo },

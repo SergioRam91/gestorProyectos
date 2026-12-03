@@ -72,6 +72,9 @@ export class MaestrosService {
             data: { fecha, monedaOrigen: 'USD', monedaDestino: 'PYG', valor: d.valor, fuente: d.fuente, registradoPor: idUsuario },
           });
       await this.audit.registrar(tx, { entidad: 'TIPO_CAMBIO', idRegistro: tc.id, accion: antes ? 'EDITAR' : 'CREAR', antes, despues: tc });
+      // DEF-008: los servicios por recursos con recursos en guaraníes se recalculan con el TC vigente
+      const servicios = await tx.componente.findMany({ where: { modoCosto: 'POR_RECURSOS', estado: 'ACTIVO' }, select: { id: true } });
+      for (const s of servicios) await this.costos.recalcularServicio(tx, s.id, idUsuario);
       return tc;
     });
   }

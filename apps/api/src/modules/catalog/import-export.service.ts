@@ -21,7 +21,16 @@ export const COLUMNAS = [
   'pais',
   'distribuidor',
   'estado',
+  'rubro',
+  'condicion_iva',
+  'tasa_iva',
+  'credito_fiscal',
 ] as const;
+
+/** Texto que una planilla de cálculo interpretaría como fórmula (CSV/Excel injection). */
+const PATRON_FORMULA = /^[=+@\t\r]|^-[^0-9.]/;
+/** DEF-009: neutraliza celdas de texto en la exportación anteponiendo un apóstrofo. */
+export const celdaSegura = (v: unknown) => (typeof v === 'string' && PATRON_FORMULA.test(v) ? `'${v}` : v);
 
 export interface FilaResultado {
   fila: number;
@@ -47,10 +56,15 @@ export class ImportExportService {
 
   private async leer(buffer: Buffer, nombre: string) {
     const wb = new ExcelJS.Workbook();
-    if (nombre.toLowerCase().endsWith('.csv')) {
-      await wb.csv.read(Readable.from(buffer), { parserOptions: { delimiter: buffer.includes(';') && !buffer.includes(',') ? ';' : ',' } });
-    } else {
-      await wb.xlsx.load(buffer as unknown as ArrayBuffer);
+    try {
+      if (nombre.toLowerCase().endsWith('.csv')) {
+        await wb.csv.read(Readable.from(buffer), { parserOptions: { delimiter: buffer.includes(';') && !buffer.includes(',') ? ';' : ',' } });
+      } else {
+        await wb.xlsx.load(buffer as unknown as ArrayBuffer);
+      }
+    } catch {
+      // DEF-027: un archivo dañado o que no es una planilla válida es un error del usuario, no del servidor
+      throw new ReglaNegocio('No se pudo leer el archivo: está dañado o no es un Excel/CSV válido', 'ARCHIVO_ILEGIBLE');
     }
     const hoja = wb.worksheets[0];
     if (!hoja) throw new ReglaNegocio('El archivo no tiene hojas');
@@ -118,6 +132,14 @@ export class ImportExportService {
         if (!idPais) errores.push(`País "${datos.pais}" inexistente`);
       }
       const tipo = (datos.tipo ?? '').toUpperCase();
+      // DEF-029: no se aceptan valores que una planilla de cálculo ejecutaría como fórmula
+      for (const campo of ['descripcion', 'modelo', 'marca', 'distribuidor'] as const) {
+        if (datos[campo] && PATRON_FORMULA.test(datos[campo])) errores.push(`${campo}: no puede comenzar con =, +, -, @ (se interpretaría como fórmula)`);
+      }
+      // DEF-028: los servicios por recursos tienen costo calculado; no se crean por importación
+      if (tipo === 'SERVICIO' && (datos.modo_costo ?? '').toUpperCase() === 'POR_RECURSOS') {
+        errores.push('modo_costo: los servicios por recursos se arman en la aplicación (su costo se calcula a partir de los recursos)');
+      }
       const parse = componenteSchema.safeParse({
         codigoComponente: codigo,
         descripcion: datos.descripcion,
@@ -130,6 +152,10 @@ export class ImportExportService {
         modelo: datos.modelo,
         idPaisProcedencia: idPais,
         idDistribuidor: idDist,
+        ...(datos.rubro ? { rubroCosto: datos.rubro.toUpperCase() } : {}),
+        ...(datos.condicion_iva ? { condicionIva: datos.condicion_iva.toUpperCase() } : {}),
+        ...(datos.tasa_iva ? { tasaIva: datos.tasa_iva } : {}),
+        porcentajeCreditoFiscal: datos.credito_fiscal || null,
       });
       if (!parse.success) errores.push(...parse.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`));
       const existente = mExist.get(codigo);
@@ -169,6 +195,7 @@ export class ImportExportService {
       for (const v of validas) {
         const data = {
           ...v.datos,
+          rubroCosto: v.datos.rubroCosto ?? (v.datos.tipoComponente === 'BIEN' ? 'BIEN' : 'SERVICIO'),
           idMarca: v.marca ? mMarca.get(k(v.marca))! : v.datos.idMarca,
           idDistribuidor: v.dist ? mDist.get(k(v.dist))! : v.datos.idDistribuidor,
           estado: v.estado,
@@ -208,7 +235,7 @@ export class ImportExportService {
     const ws = wb.addWorksheet('Componentes');
     ws.columns = COLUMNAS.map((c) => ({ header: c, key: c, width: c === 'descripcion' ? 50 : 18 }));
     for (const c of datos) {
-      ws.addRow({
+      const fila = {
         codigo: c.codigoComponente,
         descripcion: c.descripcion,
         tipo: c.tipoComponente,
@@ -221,7 +248,12 @@ export class ImportExportService {
         pais: c.paisProcedencia?.codigo ?? '',
         distribuidor: c.distribuidor?.razonSocial ?? '',
         estado: c.estado,
-      });
+        rubro: c.rubroCosto,
+        condicion_iva: c.condicionIva,
+        tasa_iva: Number(c.tasaIva),
+        credito_fiscal: c.porcentajeCreditoFiscal === null ? '' : Number(c.porcentajeCreditoFiscal),
+      };
+      ws.addRow(Object.fromEntries(Object.entries(fila).map(([k, v]) => [k, celdaSegura(v)])));
     }
     ws.getRow(1).font = { bold: true };
     ws.views = [{ state: 'frozen', ySplit: 1 }];
@@ -247,6 +279,10 @@ export class ImportExportService {
       ['marca / distribuidor', 'Nombre existente; puede crearse automáticamente al importar.'],
       ['pais', 'Código ISO de 2 letras (US, CN, TW...) o nombre.'],
       ['estado', 'ACTIVO (por defecto) o INACTIVO.'],
+      ['rubro', 'Opcional: BIEN, EQUIPO, HARDWARE, LICENCIA, SERVICIO, MANO_OBRA, INSTALACION, CONFIGURACION, TRANSPORTE, VIATICOS, CONSUMIBLES, OTRO.'],
+      ['condicion_iva', 'GRAVADO (por defecto), EXENTO o NO_GRAVADO. El costo se registra CON IVA incluido.'],
+      ['tasa_iva', 'Tasa de IVA incluida en el costo (10 por defecto).'],
+      ['credito_fiscal', '% del IVA incluido que es crédito fiscal recuperable (vacío = no configurado: no se asume crédito).'],
     ].forEach((r) => ayuda.addRow(r));
     ayuda.getColumn(1).width = 22;
     ayuda.getColumn(2).width = 90;

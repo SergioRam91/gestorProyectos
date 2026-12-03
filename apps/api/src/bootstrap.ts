@@ -15,13 +15,16 @@ export function configurarApp(app: INestApplication) {
   app.setGlobalPrefix('api');
   app.use(cookieParser());
   const express = app.getHttpAdapter().getInstance();
-  express.set('trust proxy', 'loopback');
+  express.set('trust proxy', env().TRUST_PROXY.split(',').map((s) => s.trim()));
   express.disable('x-powered-by');
   // Cabeceras de seguridad básicas
-  express.use((_req: unknown, res: { setHeader: (k: string, v: string) => void }, next: () => void) => {
+  express.use((req: { url: string }, res: { setHeader: (k: string, v: string) => void }, next: () => void) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'same-origin');
+    // OBS-02: la API solo entrega JSON y archivos; ningún contenido activo
+    if (!req.url.startsWith('/api/docs')) res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+    if (env().COOKIE_SECURE) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     next();
   });
   app.enableCors({ origin: env().CORS_ORIGIN.split(','), credentials: true });

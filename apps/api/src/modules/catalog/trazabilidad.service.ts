@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import { NoEncontrado } from '../../common/errores';
+import { PermisosService } from '../security/permisos.service';
 import { PrismaService } from '../../prisma/prisma.service';
 
 /** Fila de la vista v_historial_costo_componente. */
@@ -67,9 +68,13 @@ const n = (d: Prisma.Decimal | Decimal | string | number) => new Decimal(d.toStr
  */
 @Injectable()
 export class TrazabilidadService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly permisos: PermisosService,
+  ) {}
 
-  async historialComponente(idComponente: number, opciones: { soloAprobadas: boolean; fecha?: string }) {
+  async historialComponente(idComponente: number, opciones: { soloAprobadas: boolean; fecha?: string }, idUsuario: number) {
+    const visibles = await this.permisos.idsProyectosVisibles(idUsuario);
     const comp = await this.prisma.componente.findUnique({
       where: { id: idComponente },
       include: { marca: true, unidadMedida: true },
@@ -81,8 +86,12 @@ export class TrazabilidadService {
        WHERE id_componente = ${idComponente}
        ORDER BY fecha_costo DESC, id_item_componente DESC`;
 
+    // DEF-002: sin visión global solo se ven los usos en proyectos propios
     const validas = filas.filter(
-      (f) => f.estado_planilla !== 'ANULADA' && (!opciones.soloAprobadas || ESTADOS_APROBADOS.includes(f.estado_planilla)),
+      (f) =>
+        f.estado_planilla !== 'ANULADA' &&
+        (!opciones.soloAprobadas || ESTADOS_APROBADOS.includes(f.estado_planilla)) &&
+        (!visibles || visibles.includes(f.id_proyecto)),
     );
 
     // Una nueva versión copia las líneas de la anterior: para las estadísticas se toma, por
@@ -259,8 +268,11 @@ export class TrazabilidadService {
   }
 
   /** Buscador global: componentes con historial de uso y su rango de costos. */
-  async buscar(q: string | undefined, limite = 50) {
+  async buscar(q: string | undefined, idUsuario: number, limite = 50) {
     const patron = q ? `%${q}%` : '%';
+    const visibles = await this.permisos.idsProyectosVisibles(idUsuario);
+    const todos = visibles === null;
+    const ids = visibles ?? [];
     return this.prisma.$queryRaw<
       {
         id_componente: number;
@@ -280,6 +292,7 @@ export class TrazabilidadService {
         FROM v_historial_costo_componente v
         JOIN componente c ON c.id_componente = v.id_componente
        WHERE v.estado_planilla <> 'ANULADA'
+         AND (${todos} OR v.id_proyecto = ANY(${ids}::int[]))
          AND (c.codigo_componente ILIKE ${patron} OR c.descripcion ILIKE ${patron} OR coalesce(c.modelo, '') ILIKE ${patron})
        GROUP BY c.id_componente
        ORDER BY max(v.fecha_costo) DESC

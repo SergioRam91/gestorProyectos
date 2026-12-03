@@ -1,11 +1,13 @@
 import { Injectable } from '@nestjs/common';
-import { calcularPlanilla, convertirAUsd } from '@erp/shared';
+import { calcularPlanilla } from '@erp/shared';
 import { Conflicto, NoEncontrado } from '../../common/errores';
 import { Tx } from '../../prisma/prisma.service';
 
 /**
  * Orquesta el recálculo de una planilla dentro de la transacción de cada operación.
- * La fórmula vive en @erp/shared (calcularPlanilla); aquí solo se cargan datos y se persisten resultados.
+ * La fórmula vive en @erp/shared (calcularPlanilla): la planilla es SOLO costo de ejecución con
+ * IVA incluido y su desglose. Administración, pólizas, impuestos y utilidad se calculan en el
+ * Análisis financiero sobre el precio de venta.
  */
 @Injectable()
 export class CalculoService {
@@ -24,41 +26,51 @@ export class CalculoService {
     return p;
   }
 
-  async recalcular(tx: Tx, idPlanilla: number) {
+  async recalcular(tx: Tx, idPlanilla: number, idUsuario?: number) {
     const p = await tx.planillaCosto.findUniqueOrThrow({
       where: { id: idPlanilla },
       include: {
-        items: { orderBy: { numeroItem: 'asc' }, include: { componentes: { orderBy: [{ orden: 'asc' }, { id: 'asc' }] } } },
-        costosAdmin: { orderBy: [{ orden: 'asc' }, { id: 'asc' }], include: { baseCalculo: true } },
-        proyecto: { include: { venta: true } },
+        items: {
+          orderBy: { numeroItem: 'asc' },
+          include: { componentes: { orderBy: [{ orden: 'asc' }, { id: 'asc' }], include: { componente: true } } },
+        },
       },
     });
-    const tc = p.tipoCambio.toString();
-    const venta = p.proyecto.venta;
-    const montoVentaUsd =
-      venta?.montoReferencial && venta.monedaMonto
-        ? convertirAUsd(venta.montoReferencial.toString(), venta.monedaMonto, tc)
-        : null;
+
+    // Un borrador del modelo anterior (p. ej. devuelto desde revisión) pasa al modelo de ejecución
+    const convertir = p.modeloCalculo === 'LEGACY_V1';
+    if (convertir && p.estado !== 'BORRADOR') return p;
+
+    // Snapshot tributario de líneas que aún no lo tienen (planillas anteriores a la reingeniería)
+    for (const item of p.items) {
+      for (const c of item.componentes) {
+        if (c.tasaIva === null || c.condicionIva === null || c.rubroCosto === null) {
+          const datos = {
+            rubroCosto: c.rubroCosto ?? c.componente.rubroCosto,
+            condicionIva: c.condicionIva ?? c.componente.condicionIva,
+            tasaIva: c.tasaIva ?? c.componente.tasaIva,
+            porcentajeCreditoFiscal: c.tasaIva === null ? c.componente.porcentajeCreditoFiscal : c.porcentajeCreditoFiscal,
+          };
+          Object.assign(c, datos);
+          await tx.itemComponente.update({ where: { id: c.id }, data: datos });
+        }
+      }
+    }
 
     const r = calcularPlanilla({
-      tipoCambio: tc,
-      montoReferencialVentaUsd: montoVentaUsd,
+      tipoCambio: p.tipoCambio.toString(),
       items: p.items.map((i) => ({
         estado: i.estado,
         componentes: i.componentes.map((c) => ({
           tipo: c.tipoSnapshot,
+          rubro: c.rubroCosto!,
           cantidad: c.cantidad.toString(),
           costoUnitarioUsd: c.costoUnitarioSnapshot.toString(),
           registroOportunidad: c.registroOportunidad,
+          condicionIva: c.condicionIva!,
+          tasaIva: c.tasaIva!.toString(),
+          porcentajeCredito: c.porcentajeCreditoFiscal?.toString() ?? null,
         })),
-      })),
-      costosAdmin: p.costosAdmin.map((a) => ({
-        categoria: a.categoria,
-        tipoCalculo: a.tipoCalculo,
-        porcentaje: a.porcentaje?.toString() ?? null,
-        estrategiaBase: a.baseCalculo?.estrategia ?? null,
-        montoBaseManual: a.baseCalculo?.estrategia === 'MONTO_MANUAL' ? (a.montoBase?.toString() ?? null) : null,
-        importe: a.importe.toString(),
       })),
     });
 
@@ -66,8 +78,23 @@ export class CalculoService {
     for (const [i, item] of p.items.entries()) {
       const ri = r.items[i];
       for (const [j, c] of item.componentes.entries()) {
-        if (!c.costoTotal.equals(ri.componentes[j].costoTotal)) {
-          await tx.itemComponente.update({ where: { id: c.id }, data: { costoTotal: ri.componentes[j].costoTotal } });
+        const rc = ri.componentes[j];
+        if (
+          !c.costoTotal.equals(rc.costoTotal) ||
+          c.baseImponible?.toFixed(4) !== rc.baseImponible ||
+          c.creditoFiscal?.toFixed(4) !== rc.creditoFiscal ||
+          c.costoEconomico?.toFixed(4) !== rc.costoEconomico
+        ) {
+          await tx.itemComponente.update({
+            where: { id: c.id },
+            data: {
+              costoTotal: rc.costoTotal,
+              baseImponible: rc.baseImponible,
+              ivaIncluido: rc.ivaIncluido,
+              creditoFiscal: rc.creditoFiscal,
+              costoEconomico: rc.costoEconomico,
+            },
+          });
         }
       }
       if (!item.costoTotal.equals(ri.costoTotal) || item.registroOportunidad !== ri.registroOportunidad) {
@@ -77,21 +104,35 @@ export class CalculoService {
         });
       }
     }
-    for (const [k, a] of p.costosAdmin.entries()) {
-      const ra = r.costosAdmin[k];
-      const base = ra.montoBase ?? (a.baseCalculo?.estrategia === 'MONTO_MANUAL' ? a.montoBase?.toString() : null) ?? null;
-      if (!a.importe.equals(ra.importe) || (a.montoBase?.toString() ?? null) !== base) {
-        await tx.costoAdministrativo.update({ where: { id: a.id }, data: { importe: ra.importe, montoBase: base } });
-      }
-    }
     const t = r.totales;
+    if (convertir) {
+      await tx.auditoria.create({
+        data: {
+          idUsuario: idUsuario ?? null,
+          entidad: 'PLANILLA_COSTO',
+          idRegistro: String(p.id),
+          idProyecto: p.idProyecto,
+          accion: 'REINGENIERIA_COSTEO',
+          valorAnterior: { modelo: 'LEGACY_V1', costoTotal: p.costoTotal.toString() },
+          valorNuevo: { modelo: 'EJECUCION_V2', costoTotal: t.costoTotal, nota: 'Administración y pólizas pasan al Análisis financiero' },
+        },
+      });
+    }
     return tx.planillaCosto.update({
       where: { id: idPlanilla },
       data: {
-        costoComponentes: t.costoComponentes,
-        costoGestiones: t.costoGestiones,
-        costoAdministrativoExterno: t.costoAdministrativoExterno,
-        costoAdministrativoInterno: t.costoAdministrativoInterno,
+        ...(convertir ? { modeloCalculo: 'EJECUCION_V2', costoGestiones: 0, costoAdministrativoExterno: 0, costoAdministrativoInterno: 0 } : {}),
+        costoComponentes: t.costoEjecucion,
+        costoEjecucion: t.costoEjecucion,
+        costoGrupoComponentes: t.porGrupo.COMPONENTES,
+        costoGrupoServicios: t.porGrupo.SERVICIOS,
+        costoGrupoOtros: t.porGrupo.OTROS,
+        baseImponible: t.baseImponible,
+        ivaIncluido: t.ivaIncluido,
+        creditoFiscal: t.creditoFiscal,
+        ivaNoRecuperable: t.ivaNoRecuperable,
+        costoEconomico: t.costoEconomico,
+        lineasSinCredito: t.lineasSinCreditoConfigurado,
         costoTotal: t.costoTotal,
         costoTotalLocal: t.costoTotalLocal,
         revision: { increment: 1 },

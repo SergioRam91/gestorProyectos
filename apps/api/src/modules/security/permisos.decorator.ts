@@ -7,7 +7,10 @@ export type AlcanceProyecto =
   | 'item'
   | 'itemComponente'
   | 'costoAdmin'
-  | 'recursoSnapshot';
+  | 'recursoSnapshot'
+  | 'analisis'
+  | 'analisisPoliza'
+  | 'analisisConcepto';
 
 export interface RequisitoPermiso {
   permiso: string;

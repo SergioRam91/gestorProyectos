@@ -1,0 +1,673 @@
+import { Injectable } from '@nestjs/common';
+import { ConfiguracionFinanciera, Prisma } from '@prisma/client';
+import Decimal from 'decimal.js';
+import {
+  calcularAnalisis,
+  configuracionFinancieraSchema,
+  type EntradaAnalisis,
+  ErrorFinanciero,
+  type ModoAnalisis,
+  type ParametrosFinancieros,
+  type ResultadoCompleto,
+  type TipoEscenario,
+} from '@erp/shared';
+import { contexto } from '../../common/contexto';
+import { Conflicto, NoEncontrado, ReglaNegocio } from '../../common/errores';
+import { PrismaService, Tx } from '../../prisma/prisma.service';
+import { AuditService } from '../audit/audit.service';
+import { ProyectosService } from '../core/proyectos.service';
+import { ConfiguracionService, datosConfiguracion } from './configuracion.service';
+
+const INCLUDE_ANALISIS = {
+  configuracion: true,
+  polizas: { orderBy: [{ orden: 'asc' }, { id: 'asc' }], include: { tipoPoliza: { select: { codigo: true, nombre: true } } } },
+  conceptos: { orderBy: [{ orden: 'asc' }, { id: 'asc' }] },
+  administraciones: { orderBy: { tipoAdministracion: 'asc' } },
+  resultado: true,
+  resultadoFiscal: true,
+  planilla: {
+    select: {
+      id: true,
+      codigoPlanilla: true,
+      nombre: true,
+      version: true,
+      estado: true,
+      modeloCalculo: true,
+      tipoCambio: true,
+      costoEjecucion: true,
+      costoGrupoComponentes: true,
+      costoGrupoServicios: true,
+      costoGrupoOtros: true,
+      baseImponible: true,
+      ivaIncluido: true,
+      creditoFiscal: true,
+      ivaNoRecuperable: true,
+      costoEconomico: true,
+      lineasSinCredito: true,
+    },
+  },
+  proyecto: { select: { id: true, codigoProyecto: true, nombre: true, empresa: { select: { razonSocial: true } } } },
+  creador: { select: { id: true, nombre: true, apellido: true } },
+  aprobador: { select: { id: true, nombre: true, apellido: true } },
+} satisfies Prisma.AnalisisFinancieroInclude;
+
+type AnalisisCompleto = Prisma.AnalisisFinancieroGetPayload<{ include: typeof INCLUDE_ANALISIS }>;
+type Datos = Record<string, unknown>;
+const hoy = () => new Date().toISOString().slice(0, 10);
+const str = (d: Prisma.Decimal | null | undefined) => (d === null || d === undefined ? null : d.toString());
+const r4 = (v: Decimal.Value) => new Decimal(v).toDecimalPlaces(4, Decimal.ROUND_HALF_UP).toFixed(4);
+
+/** Convierte la configuración persistida en los parámetros del motor. */
+export function parametrosDe(c: ConfiguracionFinanciera): ParametrosFinancieros {
+  return {
+    tasaIva: c.tasaIva.toString(),
+    adminInterno: { activo: c.adminInternoActivo, porcentaje: c.porcentajeAdminInterno.toString() },
+    adminExterno: { activo: c.adminExternoActivo, porcentaje: c.porcentajeAdminExterno.toString() },
+    credito: { tratamiento: c.tratamientoCredito, porcentajeUniforme: str(c.porcentajeCreditoUniforme) },
+    retencionIva: { aplica: c.retencionIvaAplica, porcentaje: c.porcentajeRetencionIva.toString(), base: c.baseRetencionIva, montoBase: str(c.montoBaseRetencionIva) },
+    renta: { aplica: c.rentaAplica, tasa: c.tasaRenta.toString(), base: c.baseRenta, montoBase: str(c.montoBaseRenta), ajusteFiscal: c.ajusteFiscalRenta.toString() },
+    retencionDncp: {
+      aplica: c.retencionDncpAplica,
+      porcentaje: c.porcentajeRetencionDncp.toString(),
+      base: c.baseRetencionDncp,
+      montoBase: str(c.montoBaseRetencionDncp),
+      tratamiento: c.tratamientoDncp,
+    },
+    utilidad: { criterio: c.criterioUtilidad, porcentaje: str(c.porcentajeUtilidadDeseada), absoluta: str(c.utilidadAbsolutaDeseada) },
+  };
+}
+
+/** Errores del motor que dejan el análisis guardado pero sin resultado (el usuario debe ajustar parámetros). */
+const ERRORES_DE_ESCENARIO = new Set(['ESCENARIO_IMPOSIBLE', 'SIN_CONVERGENCIA']);
+
+@Injectable()
+export class AnalisisService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly audit: AuditService,
+    private readonly proyectos: ProyectosService,
+    private readonly configuracion: ConfiguracionService,
+  ) {}
+
+  // ------------------------------------------------------------------ consultas
+  async listar(idUsuario: number, f: { idProyecto?: number; estado?: string }) {
+    return this.prisma.analisisFinanciero.findMany({
+      where: {
+        proyecto: await this.proyectos.filtroVisibilidad(idUsuario),
+        idProyecto: f.idProyecto,
+        estado: f.estado as Prisma.AnalisisFinancieroWhereInput['estado'],
+      },
+      orderBy: [{ idProyecto: 'desc' }, { codigoAnalisis: 'asc' }, { version: 'desc' }],
+      include: {
+        proyecto: { select: { id: true, codigoProyecto: true, nombre: true } },
+        planilla: { select: { id: true, codigoPlanilla: true, version: true, estado: true } },
+        resultado: { select: { flujoCaja: true, costoPolizas: true, costoEconomico: true } },
+      },
+      take: 500,
+    });
+  }
+
+  async obtener(id: number) {
+    const a = await this.prisma.analisisFinanciero.findUnique({ where: { id }, include: INCLUDE_ANALISIS });
+    if (!a) throw new NoEncontrado('Análisis financiero', id);
+    const versiones = await this.prisma.analisisFinanciero.findMany({
+      where: { idProyecto: a.idProyecto, codigoAnalisis: a.codigoAnalisis },
+      select: { id: true, version: true, estado: true, fechaCreacion: true },
+      orderBy: { version: 'desc' },
+    });
+    const planillas = await this.prisma.planillaCosto.findMany({
+      where: { idProyecto: a.idProyecto, estado: { not: 'ANULADA' } },
+      select: { id: true, codigoPlanilla: true, version: true, nombre: true, estado: true, costoEjecucion: true },
+      orderBy: [{ codigoPlanilla: 'asc' }, { version: 'desc' }],
+    });
+    return { ...a, versiones, planillasDisponibles: planillas, costosDesactualizados: this.costosDesactualizados(a) };
+  }
+
+  /** ¿La planilla de referencia cambió desde el último cálculo? (solo informativo en borrador) */
+  private costosDesactualizados(a: AnalisisCompleto) {
+    if (!a.resultado) return false;
+    const c = this.costosEnMoneda(a);
+    return c.costoBruto !== r4(a.resultado.costoProyecto.toString()) || c.ivaIncluido !== r4(a.resultado.ivaIncluidoCostos.toString());
+  }
+
+  private costosEnMoneda(a: Pick<AnalisisCompleto, 'planilla' | 'moneda' | 'tipoCambio'>) {
+    const tc = new Decimal(a.tipoCambio.toString());
+    const conv = (usd: Prisma.Decimal) => (a.moneda === 'USD' ? r4(usd.toString()) : r4(new Decimal(usd.toString()).mul(tc)));
+    return {
+      costoBruto: conv(a.planilla.costoEjecucion),
+      ivaIncluido: conv(a.planilla.ivaIncluido),
+      creditoSegunComponentes: conv(a.planilla.creditoFiscal),
+      lineasSinCreditoConfigurado: a.planilla.lineasSinCredito,
+    };
+  }
+
+  // ------------------------------------------------------------------ motor
+  private entrada(a: AnalisisCompleto, conf: ConfiguracionFinanciera): EntradaAnalisis {
+    const tc = a.tipoCambio.toString();
+    return {
+      moneda: a.moneda,
+      fechaReferencia: hoy(),
+      costos: this.costosEnMoneda(a),
+      parametros: parametrosDe(conf),
+      polizas: a.polizas.map((p) => ({
+        nombre: p.nombre,
+        modalidad: p.modalidadCalculo,
+        activa: p.activa,
+        porcentajeBaseAsegurada: str(p.porcentajeBaseAsegurada),
+        tarifa: str(p.tarifaAseguradora),
+        montoAsegurado: str(p.montoAsegurado),
+        monedaCobertura: p.monedaCobertura,
+        importe: str(p.costoCotizado),
+        monedaImporte: p.monedaCotizacion,
+        tipoCambio: str(p.tipoCambio) ?? tc,
+        vigenciaHasta: p.vigenciaHasta ? p.vigenciaHasta.toISOString().slice(0, 10) : null,
+        observaciones: p.observaciones,
+      })),
+      conceptos: a.conceptos.map((c) => ({ nombre: c.nombre, modalidad: c.modalidad, clasificacion: c.clasificacion, valor: c.valor.toString(), activo: c.activo })),
+    };
+  }
+
+  private ejecutar(e: EntradaAnalisis, modo: ModoAnalisis, presupuesto: string | null, incluyeIva: boolean): ResultadoCompleto {
+    return calcularAnalisis(e, { modo, presupuesto, presupuestoIncluyeIva: incluyeIva });
+  }
+
+  /** Recalcula y persiste el análisis (dentro de la transacción). Devuelve el error de escenario si lo hay. */
+  private async calcularYGuardar(tx: Tx, id: number) {
+    const a = await tx.analisisFinanciero.findUniqueOrThrow({ where: { id }, include: INCLUDE_ANALISIS });
+    if (!a.configuracion) throw new ReglaNegocio('El análisis no tiene configuración financiera');
+    const e = this.entrada(a, a.configuracion);
+    let r: ResultadoCompleto;
+    try {
+      r = this.ejecutar(e, a.modoCalculo, str(a.presupuestoCliente), a.presupuestoIncluyeIva);
+    } catch (err) {
+      if (err instanceof ErrorFinanciero && ERRORES_DE_ESCENARIO.has(err.codigo)) {
+        // Se guarda el escenario sin resultado: el usuario debe ajustar los parámetros
+        await tx.resultadoFinanciero.deleteMany({ where: { idAnalisis: id } });
+        await tx.resultadoFiscal.deleteMany({ where: { idAnalisis: id } });
+        await tx.administracionFinanciera.deleteMany({ where: { idAnalisis: id } });
+        await tx.analisisFinanciero.update({
+          where: { id },
+          data: { errorCalculo: err.message, precioVentaBruto: null, precioVentaNeto: null, utilidadCalculada: null, margenNeto: null, cumpleObjetivo: null, calculadoEn: new Date(), revision: { increment: 1 } },
+        });
+        return { error: err.message };
+      }
+      if (err instanceof ErrorFinanciero) throw new ReglaNegocio(err.message, err.codigo);
+      throw err;
+    }
+    await this.persistir(tx, a, e, r);
+    return { resultado: r };
+  }
+
+  private async persistir(tx: Tx, a: AnalisisCompleto, e: EntradaAnalisis, r: ResultadoCompleto) {
+    const res = r.resultados;
+    const datosResultado = {
+      precioVentaBruto: r.precio.bruto,
+      precioVentaNeto: r.precio.neto,
+      costoProyecto: r.costos.costoProyecto,
+      ivaIncluidoCostos: r.costos.ivaIncluido,
+      creditoFiscal: r.costos.creditoFiscal,
+      costoEconomico: r.costos.costoEconomico,
+      costoAdministrativoInterno: r.administracion.interna.importe,
+      costoAdministrativoExterno: r.administracion.externa.importe,
+      costoPolizas: r.costoPolizas,
+      otrosCostosDefinitivos: new Decimal(res.costosDefinitivosAdicionales).add(res.retencionDncpComoGasto).toFixed(4),
+      utilidadAntesImpuestos: res.utilidadAntesImpuestos,
+      impuestosDefinitivos: res.impuestosDefinitivos,
+      utilidadDespuesImpuestos: res.utilidadNeta,
+      utilidadObjetivo: r.objetivo.utilidadObjetivo,
+      margenNeto: res.margenNeto,
+      rentabilidadSobreCosto: res.rentabilidadSobreCosto,
+      importeCobrado: r.flujo.importeCobrado,
+      flujoCaja: r.flujo.flujoCaja,
+      pendienteRecuperar: r.flujo.pendienteRecuperar,
+      precioMinimoAceptable: r.negociacion.precioMinimoAceptable,
+      precioObjetivo: r.negociacion.precioObjetivo,
+      metodoResolucion: r.resolucion?.metodo ?? null,
+      iteraciones: r.resolucion?.iteraciones ?? null,
+      // Parámetros usados + traza completa: el cálculo es reproducible
+      detalle: JSON.parse(JSON.stringify({ entrada: e, resultado: r })) as Prisma.InputJsonValue,
+      calculadoEn: new Date(),
+    };
+    await tx.resultadoFinanciero.upsert({ where: { idAnalisis: a.id }, create: { idAnalisis: a.id, ...datosResultado }, update: datosResultado });
+    const fiscal = {
+      ivaDebito: r.fiscal.ivaDebito,
+      ivaCredito: r.fiscal.ivaCredito,
+      ivaNeto: r.fiscal.ivaNeto,
+      retencionIva: r.fiscal.retencionIva,
+      ivaAPagar: r.fiscal.ivaAPagar,
+      saldoIvaAFavor: r.fiscal.saldoIvaAFavor,
+      baseImponibleRenta: r.fiscal.baseImponibleRenta,
+      impuestoRenta: r.fiscal.impuestoRenta,
+      retencionDncp: r.fiscal.retencionDncp,
+    };
+    await tx.resultadoFiscal.upsert({ where: { idAnalisis: a.id }, create: { idAnalisis: a.id, ...fiscal }, update: fiscal });
+    for (const [tipo, adm] of [
+      ['INTERNA', r.administracion.interna],
+      ['EXTERNA', r.administracion.externa],
+    ] as const) {
+      const datos = { activo: adm.activo, porcentaje: adm.porcentaje, baseCalculo: adm.base, baseUtilizada: adm.baseUtilizada, importeCalculado: adm.importe, fechaAplicacion: new Date() };
+      await tx.administracionFinanciera.upsert({
+        where: { idAnalisis_tipoAdministracion: { idAnalisis: a.id, tipoAdministracion: tipo } },
+        create: { idAnalisis: a.id, tipoAdministracion: tipo, ...datos },
+        update: datos,
+      });
+    }
+    for (const [i, p] of a.polizas.entries()) {
+      const rp = r.polizas[i];
+      const precioRef = p.modalidadCalculo === 'PCT_PRECIO_BRUTO' ? r.precio.bruto : p.modalidadCalculo === 'PCT_PRECIO_NETO' ? r.precio.neto : null;
+      await tx.analisisPoliza.update({ where: { id: p.id }, data: { costoCalculado: rp.costo, montoAseguradoCalculado: rp.montoAsegurado, precioReferencia: precioRef } });
+    }
+    const activos = a.conceptos.filter((c) => c.activo);
+    for (const c of a.conceptos) {
+      const k = activos.indexOf(c);
+      await tx.analisisConcepto.update({ where: { id: c.id }, data: { importeCalculado: k >= 0 ? r.conceptos[k].importe : 0 } });
+    }
+    await tx.analisisFinanciero.update({
+      where: { id: a.id },
+      data: {
+        precioVentaBruto: r.precio.bruto,
+        precioVentaNeto: r.precio.neto,
+        costoTotalProyecto: r.costos.costoProyecto,
+        utilidadCalculada: res.utilidadNeta,
+        margenNeto: res.margenNeto,
+        cumpleObjetivo: r.objetivo.cumple,
+        errorCalculo: null,
+        calculadoEn: new Date(),
+        revision: { increment: 1 },
+      },
+    });
+  }
+
+  // ------------------------------------------------------------------ alta
+  private async siguienteCodigo(tx: Tx, idProyecto: number) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('analisis-proyecto:' || ${idProyecto}::text))`;
+    const filas = await tx.analisisFinanciero.findMany({ where: { idProyecto }, select: { codigoAnalisis: true }, distinct: ['codigoAnalisis'] });
+    const max = Math.max(0, ...filas.map((f) => Number(f.codigoAnalisis.replace(/\D/g, '')) || 0));
+    return `AF-${String(max + 1).padStart(3, '0')}`;
+  }
+
+  private async validarPlanilla(tx: Tx, idProyecto: number, idPlanilla: number) {
+    const p = await tx.planillaCosto.findUnique({ where: { id: idPlanilla } });
+    if (!p || p.idProyecto !== idProyecto) throw new ReglaNegocio('La planilla de costos no pertenece al proyecto', 'PLANILLA_INVALIDA');
+    if (p.estado === 'ANULADA') throw new ReglaNegocio('No puede usarse una planilla anulada', 'PLANILLA_INVALIDA');
+    return p;
+  }
+
+  async crear(
+    idProyecto: number,
+    d: {
+      idPlanilla: number;
+      nombreEscenario: string;
+      tipoEscenario: TipoEscenario;
+      modoCalculo: ModoAnalisis;
+      presupuestoCliente: string | null;
+      presupuestoIncluyeIva: boolean;
+      moneda: 'PYG' | 'USD';
+      tipoCambio: string | null;
+      observaciones: string | null;
+    },
+    idUsuario: number,
+    confOverride?: Datos,
+  ) {
+    return this.prisma.tx(async (tx) => {
+      const pl = await this.validarPlanilla(tx, idProyecto, d.idPlanilla);
+      // Copia propia de la configuración vigente del proyecto (o la predeterminada)
+      const { configuracion: base } = await this.configuracion.vigenteParaProyecto(tx, idProyecto);
+      const conf = confOverride ? this.configuracion.validar({ ...datosConfiguracion(base), ...confOverride }) : datosConfiguracion(base);
+      const a = await tx.analisisFinanciero.create({
+        data: {
+          idProyecto,
+          idPlanilla: pl.id,
+          codigoAnalisis: await this.siguienteCodigo(tx, idProyecto),
+          nombreEscenario: d.nombreEscenario,
+          tipoEscenario: d.tipoEscenario,
+          modoCalculo: d.modoCalculo,
+          presupuestoCliente: d.presupuestoCliente,
+          presupuestoIncluyeIva: d.presupuestoIncluyeIva,
+          moneda: d.moneda,
+          tipoCambio: d.tipoCambio ?? pl.tipoCambio,
+          criterioUtilidad: conf.criterioUtilidad as never,
+          porcentajeUtilidadDeseada: (conf.porcentajeUtilidadDeseada as string | null) ?? null,
+          observaciones: d.observaciones,
+          creadoPor: idUsuario,
+        },
+      });
+      await tx.configuracionFinanciera.create({ data: { ...(conf as Prisma.ConfiguracionFinancieraUncheckedCreateInput), idProyecto, idAnalisis: a.id, creadoPor: idUsuario } });
+      const calc = await this.calcularYGuardar(tx, a.id);
+      await this.audit.registrar(tx, { entidad: 'ANALISIS_FINANCIERO', idRegistro: a.id, idProyecto, accion: 'CREAR', despues: { ...d, codigo: a.codigoAnalisis, error: calc.error ?? null } });
+      return this.cargar(tx, a.id);
+    });
+  }
+
+  private async cargar(tx: Tx | PrismaService, id: number) {
+    const a = await tx.analisisFinanciero.findUniqueOrThrow({ where: { id }, include: INCLUDE_ANALISIS });
+    return { ...a, costosDesactualizados: this.costosDesactualizados(a) };
+  }
+
+  /** Bloquea el análisis, exige BORRADOR y, si se informa, la revisión vigente (bloqueo optimista). */
+  private async bloquear(tx: Tx, id: number, revision?: number) {
+    const filas = await tx.$queryRaw<{ estado: string; revision: number; codigo_analisis: string; version: number }[]>`
+      SELECT estado, revision, codigo_analisis, version FROM analisis_financiero WHERE id_analisis = ${id} FOR UPDATE`;
+    const a = filas[0];
+    if (!a) throw new NoEncontrado('Análisis financiero', id);
+    if (a.estado !== 'BORRADOR') {
+      throw new Conflicto(`El análisis ${a.codigo_analisis} v${a.version} está ${a.estado.toLowerCase()}: no se modifica. Use el simulador o genere una nueva versión.`, 'ANALISIS_NO_EDITABLE');
+    }
+    const esperada = revision ?? contexto().revisionEsperada;
+    if (esperada !== undefined && esperada !== a.revision) {
+      throw new Conflicto('El análisis fue modificado por otro usuario; recargue para ver la versión vigente', 'REVISION_DESACTUALIZADA');
+    }
+  }
+
+  /** Plantilla de mutación: bloquea, ejecuta, recalcula, audita y devuelve el análisis completo. */
+  private async operar(id: number, accion: string, revision: number | undefined, fn: (tx: Tx, a: AnalisisCompleto) => Promise<{ antes?: unknown; despues?: unknown } | void>) {
+    return this.prisma.tx(async (tx) => {
+      await this.bloquear(tx, id, revision);
+      const a = await tx.analisisFinanciero.findUniqueOrThrow({ where: { id }, include: INCLUDE_ANALISIS });
+      const ev = (await fn(tx, a)) ?? {};
+      const calc = await this.calcularYGuardar(tx, id);
+      const despues = await tx.analisisFinanciero.findUniqueOrThrow({ where: { id }, select: { precioVentaBruto: true, utilidadCalculada: true, margenNeto: true } });
+      await this.audit.registrar(tx, {
+        entidad: 'ANALISIS_FINANCIERO',
+        idRegistro: id,
+        idProyecto: a.idProyecto,
+        accion,
+        antes: { ...(ev.antes as object), precioVentaBruto: a.precioVentaBruto, utilidadCalculada: a.utilidadCalculada },
+        despues: { ...(ev.despues as object), ...despues, error: calc.error ?? null },
+      });
+      return this.cargar(tx, id);
+    });
+  }
+
+  editar(id: number, d: Datos & { revision?: number }) {
+    const { revision, ...datos } = d;
+    return this.operar(id, 'EDITAR', revision, async (tx, a) => {
+      if (datos.idPlanilla !== undefined) await this.validarPlanilla(tx, a.idProyecto, datos.idPlanilla as number);
+      const modo = (datos.modoCalculo ?? a.modoCalculo) as ModoAnalisis;
+      const presupuesto = datos.presupuestoCliente !== undefined ? datos.presupuestoCliente : str(a.presupuestoCliente);
+      if (modo === 'PRESUPUESTO_CLIENTE' && !presupuesto) throw new ReglaNegocio('Ingrese el presupuesto del cliente');
+      await tx.analisisFinanciero.update({ where: { id }, data: datos as Prisma.AnalisisFinancieroUncheckedUpdateInput });
+      return { antes: Object.fromEntries(Object.keys(datos).map((k) => [k, (a as Datos)[k]])), despues: datos };
+    });
+  }
+
+  configurar(id: number, d: Datos & { revision?: number }) {
+    const { revision, ...cambios } = d;
+    return this.operar(id, 'CONFIGURACION', revision, async (tx, a) => {
+      if (!a.configuracion) throw new ReglaNegocio('El análisis no tiene configuración');
+      const nueva = this.configuracion.validar({ ...datosConfiguracion(a.configuracion), ...cambios });
+      await tx.configuracionFinanciera.update({ where: { id: a.configuracion.id }, data: nueva as Prisma.ConfiguracionFinancieraUncheckedUpdateInput });
+      await tx.analisisFinanciero.update({
+        where: { id },
+        data: { criterioUtilidad: nueva.criterioUtilidad as never, porcentajeUtilidadDeseada: (nueva.porcentajeUtilidadDeseada as string | null) ?? null },
+      });
+      return { antes: datosConfiguracion(a.configuracion), despues: nueva };
+    });
+  }
+
+  recalcular(id: number) {
+    return this.operar(id, 'RECALCULAR', undefined, async () => undefined);
+  }
+
+  // ------------------------------------------------------------------ pólizas y conceptos
+  private async datosPoliza(tx: Tx, d: Datos) {
+    const tipo = await tx.tipoPoliza.findUnique({ where: { id: d.idTipoPoliza as number } });
+    if (!tipo || tipo.estado !== 'ACTIVO') throw new ReglaNegocio('El tipo de póliza no existe o está inactivo');
+    const fecha = (v: unknown) => (v ? new Date(`${String(v)}T00:00:00Z`) : null);
+    return { ...d, nombre: (d.nombre as string | null) ?? tipo.nombre, fechaCotizacion: fecha(d.fechaCotizacion), vigenciaDesde: fecha(d.vigenciaDesde), vigenciaHasta: fecha(d.vigenciaHasta) };
+  }
+
+  agregarPoliza(id: number, d: Datos) {
+    return this.operar(id, 'POLIZA_AGREGADA', undefined, async (tx) => {
+      const agg = await tx.analisisPoliza.aggregate({ where: { idAnalisis: id }, _max: { orden: true } });
+      const p = await tx.analisisPoliza.create({ data: { ...((await this.datosPoliza(tx, d)) as Prisma.AnalisisPolizaUncheckedCreateInput), idAnalisis: id, orden: (agg._max.orden ?? 0) + 1 } });
+      return { despues: p };
+    });
+  }
+
+  async editarPoliza(idPoliza: number, d: Datos) {
+    const p = await this.prisma.analisisPoliza.findUnique({ where: { id: idPoliza } });
+    if (!p) throw new NoEncontrado('Póliza', idPoliza);
+    return this.operar(p.idAnalisis, 'POLIZA_EDITADA', undefined, async (tx) => {
+      const despues = await tx.analisisPoliza.update({ where: { id: idPoliza }, data: (await this.datosPoliza(tx, d)) as Prisma.AnalisisPolizaUncheckedUpdateInput });
+      return { antes: p, despues };
+    });
+  }
+
+  async eliminarPoliza(idPoliza: number) {
+    const p = await this.prisma.analisisPoliza.findUnique({ where: { id: idPoliza } });
+    if (!p) throw new NoEncontrado('Póliza', idPoliza);
+    return this.operar(p.idAnalisis, 'POLIZA_ELIMINADA', undefined, async (tx) => {
+      await tx.analisisPoliza.delete({ where: { id: idPoliza } });
+      return { antes: p };
+    });
+  }
+
+  agregarConcepto(id: number, d: Datos) {
+    return this.operar(id, 'CONCEPTO_AGREGADO', undefined, async (tx) => {
+      const agg = await tx.analisisConcepto.aggregate({ where: { idAnalisis: id }, _max: { orden: true } });
+      const c = await tx.analisisConcepto.create({ data: { ...(d as Prisma.AnalisisConceptoUncheckedCreateInput), idAnalisis: id, orden: (agg._max.orden ?? 0) + 1 } });
+      return { despues: c };
+    });
+  }
+
+  async editarConcepto(idConcepto: number, d: Datos) {
+    const c = await this.prisma.analisisConcepto.findUnique({ where: { id: idConcepto } });
+    if (!c) throw new NoEncontrado('Concepto', idConcepto);
+    return this.operar(c.idAnalisis, 'CONCEPTO_EDITADO', undefined, async (tx) => {
+      const despues = await tx.analisisConcepto.update({ where: { id: idConcepto }, data: d as Prisma.AnalisisConceptoUncheckedUpdateInput });
+      return { antes: c, despues };
+    });
+  }
+
+  async eliminarConcepto(idConcepto: number) {
+    const c = await this.prisma.analisisConcepto.findUnique({ where: { id: idConcepto } });
+    if (!c) throw new NoEncontrado('Concepto', idConcepto);
+    return this.operar(c.idAnalisis, 'CONCEPTO_ELIMINADO', undefined, async (tx) => {
+      await tx.analisisConcepto.delete({ where: { id: idConcepto } });
+      return { antes: c };
+    });
+  }
+
+  // ------------------------------------------------------------------ simulador
+  /** Calcula sin persistir aplicando cambios a la configuración, el modo o el precio. Válido también en análisis aprobados. */
+  async simular(id: number, s: { configuracion?: Datos; modoCalculo?: ModoAnalisis; presupuestoCliente?: string | null; presupuestoIncluyeIva?: boolean; tipoCambio?: string }) {
+    const a = await this.prisma.analisisFinanciero.findUnique({ where: { id }, include: INCLUDE_ANALISIS });
+    if (!a || !a.configuracion) throw new NoEncontrado('Análisis financiero', id);
+    const conf = this.configuracion.validar({ ...datosConfiguracion(a.configuracion), ...(s.configuracion ?? {}) });
+    const confPersistible = { ...a.configuracion, ...this.configuracion.aDecimal(conf) } as ConfiguracionFinanciera;
+    const sim = { ...a, tipoCambio: s.tipoCambio ? new Prisma.Decimal(s.tipoCambio) : a.tipoCambio };
+    const modo = s.modoCalculo ?? a.modoCalculo;
+    const presupuesto = s.presupuestoCliente !== undefined ? s.presupuestoCliente : str(a.presupuestoCliente);
+    if (modo === 'PRESUPUESTO_CLIENTE' && !presupuesto) throw new ReglaNegocio('Ingrese el presupuesto del cliente');
+    try {
+      const r = this.ejecutar(this.entrada(sim, confPersistible), modo, presupuesto, s.presupuestoIncluyeIva ?? a.presupuestoIncluyeIva);
+      return { simulacion: true, guardado: false, configuracion: conf, resultado: r, error: null };
+    } catch (err) {
+      if (err instanceof ErrorFinanciero) return { simulacion: true, guardado: false, configuracion: conf, resultado: null, error: { codigo: err.codigo, mensaje: err.message } };
+      throw err;
+    }
+  }
+
+  /** Guarda la simulación como un escenario NUEVO (nunca modifica el análisis de origen). */
+  async guardarEscenario(id: number, s: Datos & { nombreEscenario: string; tipoEscenario: TipoEscenario }, idUsuario: number) {
+    const a = await this.prisma.analisisFinanciero.findUnique({ where: { id }, include: { polizas: true, conceptos: true, configuracion: true } });
+    if (!a || !a.configuracion) throw new NoEncontrado('Análisis financiero', id);
+    const nuevo = await this.crear(
+      a.idProyecto,
+      {
+        idPlanilla: a.idPlanilla,
+        nombreEscenario: s.nombreEscenario,
+        tipoEscenario: s.tipoEscenario,
+        modoCalculo: (s.modoCalculo as ModoAnalisis) ?? a.modoCalculo,
+        presupuestoCliente: s.presupuestoCliente !== undefined ? (s.presupuestoCliente as string | null) : str(a.presupuestoCliente),
+        presupuestoIncluyeIva: (s.presupuestoIncluyeIva as boolean) ?? a.presupuestoIncluyeIva,
+        moneda: a.moneda as 'PYG' | 'USD',
+        tipoCambio: (s.tipoCambio as string) ?? a.tipoCambio.toString(),
+        observaciones: `Escenario generado desde ${a.codigoAnalisis} v${a.version}`,
+      },
+      idUsuario,
+      { ...datosConfiguracion(a.configuracion), ...((s.configuracion as Datos) ?? {}) },
+    );
+    return this.copiarDetalle(a.id, nuevo.id);
+  }
+
+  private async copiarDetalle(idOrigen: number, idDestino: number, tx?: Tx) {
+    const hacer = async (t: Tx) => {
+      const o = await t.analisisFinanciero.findUniqueOrThrow({ where: { id: idOrigen }, include: { polizas: true, conceptos: true } });
+      for (const p of o.polizas) {
+        const { id: _i, idAnalisis: _a, costoCalculado: _c, montoAseguradoCalculado: _m, precioReferencia: _p, ...datos } = p;
+        await t.analisisPoliza.create({ data: { ...datos, idAnalisis: idDestino } });
+      }
+      for (const c of o.conceptos) {
+        const { id: _i, idAnalisis: _a, importeCalculado: _c, ...datos } = c;
+        await t.analisisConcepto.create({ data: { ...datos, idAnalisis: idDestino } });
+      }
+      await this.calcularYGuardar(t, idDestino);
+      return this.cargar(t, idDestino);
+    };
+    return tx ? hacer(tx) : this.prisma.tx(hacer);
+  }
+
+  // ------------------------------------------------------------------ ciclo de vida
+  async aprobar(id: number, idUsuario: number) {
+    return this.prisma.tx(async (tx) => {
+      await this.bloquear(tx, id);
+      // Se recalcula con los datos vigentes antes de aprobar: lo aprobado es lo que se ve
+      const calc = await this.calcularYGuardar(tx, id);
+      if (calc.error) throw new ReglaNegocio(`No se puede aprobar: ${calc.error}`, 'ANALISIS_SIN_RESULTADO');
+      const a = await tx.analisisFinanciero.findUniqueOrThrow({ where: { id }, include: { planilla: true } });
+      if (a.planilla.estado !== 'APROBADA') {
+        throw new ReglaNegocio(`La planilla de costos ${a.planilla.codigoPlanilla} v${a.planilla.version} debe estar aprobada antes de aprobar el análisis`, 'PLANILLA_NO_APROBADA');
+      }
+      const previa = await tx.analisisFinanciero.findFirst({ where: { idProyecto: a.idProyecto, codigoAnalisis: a.codigoAnalisis, estado: 'APROBADO' } });
+      if (previa) await tx.analisisFinanciero.update({ where: { id: previa.id }, data: { estado: 'REEMPLAZADO' } });
+      await tx.analisisFinanciero.update({ where: { id }, data: { estado: 'APROBADO', aprobadoPor: idUsuario, fechaAprobacion: new Date() } });
+      await this.audit.registrar(tx, {
+        entidad: 'ANALISIS_FINANCIERO',
+        idRegistro: id,
+        idProyecto: a.idProyecto,
+        accion: 'APROBAR',
+        antes: { estado: 'BORRADOR' },
+        despues: { estado: 'APROBADO', precioVentaBruto: a.precioVentaBruto, utilidadCalculada: a.utilidadCalculada, reemplaza: previa?.id ?? null },
+      });
+      return this.cargar(tx, id);
+    });
+  }
+
+  async anular(id: number, motivo: string, idUsuario: number) {
+    return this.prisma.tx(async (tx) => {
+      const a = await tx.analisisFinanciero.findUnique({ where: { id } });
+      if (!a) throw new NoEncontrado('Análisis financiero', id);
+      if (!['BORRADOR', 'APROBADO'].includes(a.estado)) throw new ReglaNegocio(`Un análisis ${a.estado.toLowerCase()} no puede anularse`);
+      await tx.analisisFinanciero.update({ where: { id }, data: { estado: 'ANULADO', anuladoPor: idUsuario, fechaAnulacion: new Date(), motivoAnulacion: motivo } });
+      await this.audit.registrar(tx, { entidad: 'ANALISIS_FINANCIERO', idRegistro: id, idProyecto: a.idProyecto, accion: 'ANULAR', antes: { estado: a.estado }, despues: { estado: 'ANULADO', motivo } });
+      return this.cargar(tx, id);
+    });
+  }
+
+  /** Nueva versión de la última versión cerrada: copia parámetros, pólizas y conceptos; la anterior queda intacta. */
+  async nuevaVersion(id: number, idUsuario: number) {
+    return this.prisma.tx(async (tx) => {
+      const o = await tx.analisisFinanciero.findUnique({ where: { id }, include: { configuracion: true } });
+      if (!o || !o.configuracion) throw new NoEncontrado('Análisis financiero', id);
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('analisis:' || ${o.idProyecto}::text || ':' || ${o.codigoAnalisis}))`;
+      const ultima = await tx.analisisFinanciero.findFirstOrThrow({ where: { idProyecto: o.idProyecto, codigoAnalisis: o.codigoAnalisis }, orderBy: { version: 'desc' } });
+      if (ultima.id !== o.id) throw new ReglaNegocio(`Solo puede versionarse la última versión (v${ultima.version})`);
+      if (o.estado === 'BORRADOR') throw new Conflicto('Esta versión todavía es un borrador: edítela directamente', 'VERSION_ABIERTA');
+      const nueva = await tx.analisisFinanciero.create({
+        data: {
+          idProyecto: o.idProyecto,
+          idPlanilla: o.idPlanilla,
+          codigoAnalisis: o.codigoAnalisis,
+          version: o.version + 1,
+          idVersionAnterior: o.id,
+          nombreEscenario: o.nombreEscenario,
+          tipoEscenario: o.tipoEscenario,
+          modoCalculo: o.modoCalculo,
+          criterioUtilidad: o.criterioUtilidad,
+          porcentajeUtilidadDeseada: o.porcentajeUtilidadDeseada,
+          presupuestoCliente: o.presupuestoCliente,
+          presupuestoIncluyeIva: o.presupuestoIncluyeIva,
+          moneda: o.moneda,
+          tipoCambio: o.tipoCambio,
+          observaciones: o.observaciones,
+          creadoPor: idUsuario,
+        },
+      });
+      await tx.configuracionFinanciera.create({ data: { ...(datosConfiguracion(o.configuracion) as Prisma.ConfiguracionFinancieraUncheckedCreateInput), idProyecto: o.idProyecto, idAnalisis: nueva.id, creadoPor: idUsuario } });
+      const r = await this.copiarDetalle(o.id, nueva.id, tx);
+      await this.audit.registrar(tx, {
+        entidad: 'ANALISIS_FINANCIERO',
+        idRegistro: nueva.id,
+        idProyecto: o.idProyecto,
+        accion: 'NUEVA_VERSION',
+        antes: { id: o.id, version: o.version, precioVentaBruto: o.precioVentaBruto, utilidadCalculada: o.utilidadCalculada },
+        despues: { id: nueva.id, version: nueva.version, precioVentaBruto: r.precioVentaBruto, utilidadCalculada: r.utilidadCalculada },
+      });
+      return r;
+    });
+  }
+
+  /** Duplica como un escenario independiente (serie nueva), opcionalmente con otra planilla o nombre. */
+  async duplicar(id: number, d: { nombreEscenario?: string; tipoEscenario?: TipoEscenario; idPlanilla?: number }, idUsuario: number) {
+    const o = await this.prisma.analisisFinanciero.findUnique({ where: { id }, include: { configuracion: true } });
+    if (!o || !o.configuracion) throw new NoEncontrado('Análisis financiero', id);
+    const nuevo = await this.crear(
+      o.idProyecto,
+      {
+        idPlanilla: d.idPlanilla ?? o.idPlanilla,
+        nombreEscenario: d.nombreEscenario ?? `${o.nombreEscenario} (copia)`,
+        tipoEscenario: d.tipoEscenario ?? o.tipoEscenario,
+        modoCalculo: o.modoCalculo,
+        presupuestoCliente: str(o.presupuestoCliente),
+        presupuestoIncluyeIva: o.presupuestoIncluyeIva,
+        moneda: o.moneda as 'PYG' | 'USD',
+        tipoCambio: o.tipoCambio.toString(),
+        observaciones: `Duplicado de ${o.codigoAnalisis} v${o.version}`,
+      },
+      idUsuario,
+      datosConfiguracion(o.configuracion),
+    );
+    return this.copiarDetalle(o.id, nuevo.id);
+  }
+
+  // ------------------------------------------------------------------ comparación
+  async comparar(idProyecto: number, ids: number[]) {
+    const lista = await this.prisma.analisisFinanciero.findMany({
+      where: { idProyecto, ...(ids.length ? { id: { in: ids } } : { estado: { in: ['BORRADOR', 'APROBADO'] } }) },
+      include: { resultado: true, resultadoFiscal: true, configuracion: true, planilla: { select: { codigoPlanilla: true, version: true } } },
+      orderBy: [{ codigoAnalisis: 'asc' }, { version: 'desc' }],
+    });
+    return lista.map((a) => ({
+      id: a.id,
+      codigo: `${a.codigoAnalisis} v${a.version}`,
+      nombreEscenario: a.nombreEscenario,
+      tipoEscenario: a.tipoEscenario,
+      modoCalculo: a.modoCalculo,
+      estado: a.estado,
+      moneda: a.moneda,
+      planilla: `${a.planilla.codigoPlanilla} v${a.planilla.version}`,
+      error: a.errorCalculo,
+      precioVentaBruto: str(a.resultado?.precioVentaBruto),
+      precioVentaNeto: str(a.resultado?.precioVentaNeto),
+      costoProyecto: str(a.resultado?.costoProyecto),
+      costoEconomico: str(a.resultado?.costoEconomico),
+      administracionInterna: str(a.resultado?.costoAdministrativoInterno),
+      administracionExterna: str(a.resultado?.costoAdministrativoExterno),
+      polizas: str(a.resultado?.costoPolizas),
+      impuestoRenta: str(a.resultadoFiscal?.impuestoRenta),
+      utilidadNeta: str(a.resultado?.utilidadDespuesImpuestos),
+      margenNeto: str(a.resultado?.margenNeto),
+      rentabilidadSobreCosto: str(a.resultado?.rentabilidadSobreCosto),
+      flujoCaja: str(a.resultado?.flujoCaja),
+      pendienteRecuperar: str(a.resultado?.pendienteRecuperar),
+      precioMinimoAceptable: str(a.resultado?.precioMinimoAceptable),
+      cumpleObjetivo: a.cumpleObjetivo,
+      utilidadDeseada: a.configuracion ? { criterio: a.configuracion.criterioUtilidad, porcentaje: str(a.configuracion.porcentajeUtilidadDeseada), absoluta: str(a.configuracion.utilidadAbsolutaDeseada) } : null,
+    }));
+  }
+
+  /** Esquema de configuración expuesto para validaciones del frontend. */
+  static esquemaConfiguracion = configuracionFinancieraSchema;
+}

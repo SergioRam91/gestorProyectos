@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 import { EstadoBadge, Prioridad } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, DataList, Skeleton } from '@/components/ui/card';
-import { Codigo, PageHeader, Vacio } from '@/components/ui/misc';
+import { Codigo, PageHeader, Vacio, Confirmar } from '@/components/ui/misc';
 import { Menu, MenuContent, MenuItem, MenuTrigger } from '@/components/ui/overlay';
 import { FormEmpresa } from '@/features/empresas/form-empresa';
 import { get, patch } from '@/lib/api';
@@ -21,12 +21,15 @@ export default function EmpresaDetalle({ params }: { params: Promise<{ id: strin
   const { id } = use(params);
   const qc = useQueryClient();
   const [editar, setEditar] = useState(false);
+  const [confirmarBaja, setConfirmarBaja] = useState(false);
   const puedeEditar = usePermiso('core.empresa.editar');
   const puedeProyecto = usePermiso('core.proyecto.crear');
   const { data: e } = useQuery({ queryKey: ['empresa', Number(id)], queryFn: () => get<Detalle>(`/empresas/${id}`) });
   const estado = useMutation({
-    mutationFn: () => patch(`/empresas/${id}`, { estado: e?.estado === 'ACTIVO' ? 'INACTIVO' : 'ACTIVO' }),
+    // DEF-018/024: la desactivación se confirma (la API exige "confirmar" si hay proyectos activos)
+    mutationFn: () => patch(`/empresas/${id}`, e?.estado === 'ACTIVO' ? { estado: 'INACTIVO', confirmar: true } : { estado: 'ACTIVO' }),
     onSuccess: () => {
+      setConfirmarBaja(false);
       toast.success('Estado actualizado');
       qc.invalidateQueries({ queryKey: ['empresa', Number(id)] });
     },
@@ -62,7 +65,7 @@ export default function EmpresaDetalle({ params }: { params: Promise<{ id: strin
                     <Button size="icon" aria-label="Más acciones"><MoreHorizontal /></Button>
                   </MenuTrigger>
                   <MenuContent>
-                    <MenuItem onSelect={() => estado.mutate()} peligro={e.estado === 'ACTIVO'}>
+                    <MenuItem onSelect={() => (e.estado === 'ACTIVO' ? setConfirmarBaja(true) : estado.mutate())} peligro={e.estado === 'ACTIVO'}>
                       <Power /> {e.estado === 'ACTIVO' ? 'Desactivar empresa' : 'Reactivar empresa'}
                     </MenuItem>
                   </MenuContent>
@@ -109,6 +112,23 @@ export default function EmpresaDetalle({ params }: { params: Promise<{ id: strin
         </Card>
       </div>
       <FormEmpresa abierto={editar} onAbierto={setEditar} empresa={e} />
+      <Confirmar
+        abierto={confirmarBaja}
+        onAbierto={setConfirmarBaja}
+        peligro
+        titulo={`Desactivar ${e.razonSocial}`}
+        descripcion={
+          <>
+            La empresa no podrá usarse en proyectos nuevos.{' '}
+            {e.proyectos.filter((p) => !['CERRADO', 'PERDIDO', 'CANCELADO'].includes(p.estado)).length > 0 && (
+              <b>Tiene {e.proyectos.filter((p) => !['CERRADO', 'PERDIDO', 'CANCELADO'].includes(p.estado)).length} proyecto(s) activo(s), que seguirán abiertos.</b>
+            )}
+          </>
+        }
+        textoConfirmar="Desactivar"
+        cargando={estado.isPending}
+        onConfirmar={() => estado.mutate()}
+      />
     </>
   );
 }
