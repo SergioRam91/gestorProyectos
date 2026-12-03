@@ -3,8 +3,8 @@ import { etiqueta, formatMonto } from '@erp/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BarChart3, Boxes, History, MoreHorizontal, Pencil, Plus, Power, Save, Trash2, Wrench } from 'lucide-react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
-import { use, useState } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { use, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Badge, EstadoBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -135,7 +135,15 @@ function HistorialPrecios({ id }: { id: number }) {
 export default function FichaComponente({ params }: { params: Promise<{ id: string }> }) {
   const { id: idStr } = use(params);
   const id = Number(idStr);
-  const tabInicial = useSearchParams().get('tab') ?? 'ficha';
+  const sp = useSearchParams();
+  const tabInicial = sp.get('tab') ?? 'ficha';
+  // Recién creado: se abre directamente el formulario de la primera alternativa de adquisición
+  const [abrirNueva] = useState(() => sp.get('nuevaAlternativa') === '1');
+  const router = useRouter();
+  const ruta = usePathname();
+  useEffect(() => {
+    if (abrirNueva) router.replace(ruta, { scroll: false }); // al recargar no se vuelve a abrir
+  }, [abrirNueva, router, ruta]);
   const qc = useQueryClient();
   const [editar, setEditar] = useState(false);
   const [confirmarBaja, setConfirmarBaja] = useState(false);
@@ -218,7 +226,7 @@ export default function FichaComponente({ params }: { params: Promise<{ id: stri
                 ) : null}
               </div>
             </Card>
-            {!porRecursos && <AlternativasComponente c={c} puede={puedePrecio} />}
+            {!porRecursos && <AlternativasComponente c={c} puede={puedePrecio} abrirNueva={abrirNueva} />}
             {porRecursos && <EditorRecursos key={JSON.stringify(c.recursos?.map((r) => [r.idRecurso, r.cantidad]))} c={c} puede={puedeEditar} />}
           </div>
         </TabsContent>

@@ -543,9 +543,13 @@ export function FormAlternativa({ c, alternativa, abierto, onAbierto }: { c: Com
 }
 
 // ------------------------------------------------------------------ lista
-export function AlternativasComponente({ c, puede }: { c: Componente; puede: boolean }) {
+/**
+ * `abrirNueva`: al llegar desde el alta del componente, el formulario de la primera alternativa se
+ * abre directamente (el costo de adquisición es parte del alta, no un paso aparte).
+ */
+export function AlternativasComponente({ c, puede, abrirNueva = false }: { c: Componente; puede: boolean; abrirNueva?: boolean }) {
   const qc = useQueryClient();
-  const [editar, setEditar] = useState<Alternativa | null | undefined>(undefined);
+  const [editar, setEditar] = useState<Alternativa | null | undefined>(abrirNueva && puede ? null : undefined);
   const { data } = useQuery({ queryKey: ['alternativas', c.id], queryFn: () => get<Alternativa[]>(`/componentes/${c.id}/alternativas`) });
   const preferida = useMutation({
     mutationFn: (id: number) => post(`/alternativas/${id}/preferida`),
@@ -612,7 +616,12 @@ export function AlternativasComponente({ c, puede }: { c: Componente; puede: boo
           </table>
         </div>
       ) : (
-        <Vacio icono={Truck} titulo="Sin alternativas de adquisición" descripcion="Se usará el costo de referencia general (queda pendiente de confirmación en la planilla)." />
+        <Vacio
+          icono={Truck}
+          titulo="Falta el costo de adquisición"
+          descripcion="Registre cómo se compra este componente (proveedor, modalidad, precio, costos adicionales e impuestos). Mientras tanto, en las planillas se usará el costo de referencia y quedará pendiente de confirmación."
+          accion={puede && <Button variant="primary" size="sm" onClick={() => setEditar(null)}><Plus /> Registrar costo de adquisición</Button>}
+        />
       )}
       {editar !== undefined && <FormAlternativa key={editar?.id ?? 'nueva'} c={c} alternativa={editar} abierto onAbierto={(x) => !x && setEditar(undefined)} />}
     </Card>
