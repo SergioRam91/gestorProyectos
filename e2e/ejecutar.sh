@@ -15,5 +15,5 @@ pkill -f "servidor-seguro.mjs" 2>/dev/null || true
 # Punto de entrada público con la IP real del cliente (DEF-007); Next escucha solo en 127.0.0.1:3101
 (cd "$RAIZ/apps/web" && nohup node servidor-seguro.mjs npx next start -p 3101 -H 127.0.0.1 > "$LOGS/web.log" 2>&1 < /dev/null &)
 for _ in $(seq 1 30); do curl -sf http://localhost:3000/api/salud >/dev/null && break; sleep 1; done
-rm -rf "$RAIZ/e2e/capturas"
-node "$RAIZ/e2e/aceptacion.mjs"
+[ "${E2E_SCRIPT:-aceptacion}" = aceptacion ] && rm -rf "$RAIZ/e2e/capturas"
+node "$RAIZ/e2e/${E2E_SCRIPT:-aceptacion}.mjs"

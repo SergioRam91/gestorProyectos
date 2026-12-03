@@ -32,6 +32,8 @@ interface Fila {
   fechaCreacion: string;
   proyecto: { id: number; codigoProyecto: string; nombre: string };
   planilla: { codigoPlanilla: string; version: number; estado: string };
+  /** El escenario usa una versión de costos anterior a la vigente (sus resultados son históricos). */
+  costosVersionAnterior?: boolean;
 }
 
 function Listado() {
@@ -87,7 +89,7 @@ function Listado() {
                   <tr key={a.id} className="border-b last:border-0 hover:bg-subtle/60">
                     <td className="px-4 py-2">
                       <Link href={`/finanzas/${a.id}`} className="font-medium hover:text-primary">{a.nombreEscenario}</Link>
-                      <p className="text-xs text-muted-foreground"><Codigo>{a.codigoAnalisis} v{a.version}</Codigo> · {etiqueta(a.tipoEscenario)} · planilla {a.planilla.codigoPlanilla} v{a.planilla.version}</p>
+                      <p className="text-xs text-muted-foreground"><Codigo>{a.codigoAnalisis} v{a.version}</Codigo> · {etiqueta(a.tipoEscenario)} · planilla {a.planilla.codigoPlanilla} v{a.planilla.version}{a.costosVersionAnterior && <span className="ml-1.5 text-warning">· costos de una versión anterior</span>}</p>
                     </td>
                     <td className="px-2"><Link href={`/proyectos/${a.proyecto.id}`} className="hover:text-primary">{a.proyecto.codigoProyecto}</Link><p className="text-xs text-muted-foreground">{a.proyecto.nombre}</p></td>
                     <td className="px-2 text-xs">{etiqueta(a.modoCalculo)}</td>

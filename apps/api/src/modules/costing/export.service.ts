@@ -59,7 +59,7 @@ export class ExportService {
       ws.getCell(`C${i + 2}`).value = v;
     });
 
-    const cab = ['Ítem', 'Código', 'Descripción', 'Marca', 'Modelo', 'Distribuidor', 'Cant.', 'Unid.', 'Moneda orig.', 'Unitario orig.', 'Unitario USD', 'Total USD', 'Reg. oport.'];
+    const cab = ['Ítem', 'Código', 'Descripción', 'Marca', 'Modelo', 'Distribuidor', 'Cant.', 'Unid.', 'Moneda orig.', 'Unitario orig.', 'Unitario USD', 'Total USD', 'Reg. oport.', 'Modalidad', 'Incoterm', 'Crédito fiscal USD', 'Subtotal económico USD', 'Calidad del costo'];
     const filaCab = ws.getRow(8);
     filaCab.values = cab;
     filaCab.font = { bold: true, color: { argb: 'FFFFFFFF' } };
@@ -88,7 +88,15 @@ export class ExportService {
           Number(c.costoUnitarioSnapshot),
           Number(c.costoTotal),
           c.registroOportunidad ? `Sí${c.numeroRegistro ? ` (${c.numeroRegistro})` : ''}` : '',
+          c.modalidadSnapshot ? etiqueta(c.modalidadSnapshot) : '',
+          c.incotermSnapshot ?? '',
+          c.creditoFiscal === null ? '' : Number(c.creditoFiscal),
+          c.costoEconomico === null ? '' : Number(c.costoEconomico),
+          // Sin alternativa (costo de referencia, recursos o costo modificado): pendiente de confirmación
+          c.estadoCosto ? etiqueta(c.estadoCosto) : 'Pendiente de confirmación',
         ];
+        fc.getCell(16).numFmt = fmtUsd;
+        fc.getCell(17).numFmt = fmtUsd;
         fc.getCell(10).numFmt = fmtUnit;
         fc.getCell(11).numFmt = fmtUnit;
         fc.getCell(12).numFmt = fmtUsd;

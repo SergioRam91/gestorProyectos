@@ -102,7 +102,7 @@ export type ModoAnalisis = (typeof ModoAnalisis)[number];
 export const CriterioUtilidad = ['NETO_SOBRE_PRECIO_NETO', 'NETO_SOBRE_PRECIO_BRUTO', 'SOBRE_COSTO_ECONOMICO', 'UTILIDAD_ABSOLUTA'] as const;
 export type CriterioUtilidad = (typeof CriterioUtilidad)[number];
 
-export const TipoEscenario = ['CONSERVADOR', 'ESPERADO', 'OPTIMISTA', 'PRESUPUESTO_CLIENTE', 'PRECIO_MINIMO', 'OTRO'] as const;
+export const TipoEscenario = ['CONSERVADOR', 'ESPERADO', 'OPTIMISTA', 'UTILIDAD_OBJETIVO', 'PRESUPUESTO_CLIENTE', 'PRECIO_MINIMO', 'OTRO'] as const;
 export type TipoEscenario = (typeof TipoEscenario)[number];
 
 export const EstadoAnalisis = ['BORRADOR', 'APROBADO', 'REEMPLAZADO', 'ANULADO'] as const;
@@ -128,6 +128,69 @@ export type ModalidadConcepto = (typeof ModalidadConcepto)[number];
 
 export const ClasificacionConcepto = ['COSTO_DEFINITIVO', 'IMPUESTO_DEFINITIVO'] as const;
 export type ClasificacionConcepto = (typeof ClasificacionConcepto)[number];
+
+// ---------- Adquisición (nivel 1: costo de cada bien o servicio) ----------
+export const ModalidadAdquisicion = ['DISTRIBUIDOR_LOCAL', 'DISTRIBUIDOR_EXTRANJERO', 'IMPORTACION_DIRECTA', 'PRECIO_LISTA'] as const;
+export type ModalidadAdquisicion = (typeof ModalidadAdquisicion)[number];
+
+/** Si el importe registrado contiene el IVA, lo excluye (y hay que agregarlo) o no aplica. */
+export const ModoIva = ['INCLUIDO', 'ADICIONAL'] as const;
+export type ModoIva = (typeof ModoIva)[number];
+
+export const AcreditabilidadIva = ['TOTAL', 'PARCIAL', 'NO_ACREDITABLE', 'NO_DEFINIDA'] as const;
+export type AcreditabilidadIva = (typeof AcreditabilidadIva)[number];
+
+export const CategoriaConceptoAdquisicion = [
+  'TRANSPORTE_INTERNACIONAL',
+  'SEGURO_INTERNACIONAL',
+  'TRANSPORTE_LOCAL',
+  'DESPACHO_ADUANERO',
+  'ARANCELES',
+  'IVA_IMPORTACION',
+  'TASAS_ADUANERAS',
+  'GASTOS_NACIONALIZACION',
+  'HONORARIOS',
+  'ALMACENAMIENTO',
+  'MANIPULACION',
+  'OTROS_IMPUESTOS',
+  'OTROS_GASTOS',
+] as const;
+export type CategoriaConceptoAdquisicion = (typeof CategoriaConceptoAdquisicion)[number];
+
+/** Agrupación para la presentación del costo de adquisición. */
+export const GrupoConceptoAdquisicion = ['TRANSPORTE_SEGURO', 'NACIONALIZACION', 'ARANCELES_IMPUESTOS', 'OTROS_GASTOS'] as const;
+export type GrupoConceptoAdquisicion = (typeof GrupoConceptoAdquisicion)[number];
+export const GRUPO_DE_CATEGORIA: Record<CategoriaConceptoAdquisicion, GrupoConceptoAdquisicion> = {
+  TRANSPORTE_INTERNACIONAL: 'TRANSPORTE_SEGURO',
+  SEGURO_INTERNACIONAL: 'TRANSPORTE_SEGURO',
+  TRANSPORTE_LOCAL: 'TRANSPORTE_SEGURO',
+  DESPACHO_ADUANERO: 'NACIONALIZACION',
+  GASTOS_NACIONALIZACION: 'NACIONALIZACION',
+  HONORARIOS: 'NACIONALIZACION',
+  ALMACENAMIENTO: 'NACIONALIZACION',
+  MANIPULACION: 'NACIONALIZACION',
+  ARANCELES: 'ARANCELES_IMPUESTOS',
+  IVA_IMPORTACION: 'ARANCELES_IMPUESTOS',
+  TASAS_ADUANERAS: 'ARANCELES_IMPUESTOS',
+  OTROS_IMPUESTOS: 'ARANCELES_IMPUESTOS',
+  OTROS_GASTOS: 'OTROS_GASTOS',
+};
+
+export const TipoCalculoConcepto = ['IMPORTE_MANUAL', 'PORCENTAJE_BASE', 'FORMULA', 'INFORMATIVO'] as const;
+export type TipoCalculoConcepto = (typeof TipoCalculoConcepto)[number];
+
+export const BaseConceptoAdquisicion = ['PRECIO_ORIGEN', 'VALOR_CIF', 'VALOR_ADUANA', 'SUBTOTAL_ACUMULADO'] as const;
+export type BaseConceptoAdquisicion = (typeof BaseConceptoAdquisicion)[number];
+
+export const EstadoConceptoAdquisicion = ['ESTIMADO', 'CONFIRMADO', 'DESCARTADO'] as const;
+export type EstadoConceptoAdquisicion = (typeof EstadoConceptoAdquisicion)[number];
+
+export const MetodoCostosAdicionales = ['DETALLADO', 'ESTIMACION_PORCENTUAL'] as const;
+export type MetodoCostosAdicionales = (typeof MetodoCostosAdicionales)[number];
+
+/** Estado del costo: confirmado, estimado, o migrado sin revisar (pendiente de revisión). */
+export const EstadoCosto = ['CONFIRMADO', 'ESTIMADO', 'PENDIENTE_REVISION'] as const;
+export type EstadoCosto = (typeof EstadoCosto)[number];
 
 /** Bases invariables por requerimiento (no configurables). */
 export const BASE_ADMIN_INTERNO = 'PRECIO_VENTA_BRUTO';
@@ -208,6 +271,29 @@ export const ETIQUETAS: Record<string, string> = {
   RESULTADO_ANTES_IMPUESTOS: 'Resultado antes de impuestos',
   COSTO_DEFINITIVO: 'Costo definitivo', IMPUESTO_DEFINITIVO: 'Impuesto definitivo',
   INTERNA: 'Administración interna', EXTERNA: 'Administración externa',
+  UTILIDAD_OBJETIVO: 'Utilidad objetivo',
+  DISTRIBUIDOR_LOCAL: 'Compra a distribuidor local', DISTRIBUIDOR_EXTRANJERO: 'Compra a distribuidor extranjero',
+  IMPORTACION_DIRECTA: 'Importación directa', PRECIO_LISTA: 'Precio de lista / referencia',
+  INCLUIDO: 'IVA incluido', ADICIONAL: 'IVA adicional (no incluido)',
+  NO_ACREDITABLE: 'No acreditable', NO_DEFINIDA: 'Acreditabilidad no definida',
+  TRANSPORTE_INTERNACIONAL: 'Transporte internacional', SEGURO_INTERNACIONAL: 'Seguro internacional', TRANSPORTE_LOCAL: 'Transporte local',
+  DESPACHO_ADUANERO: 'Despacho aduanero', ARANCELES: 'Aranceles', IVA_IMPORTACION: 'IVA de importación', TASAS_ADUANERAS: 'Tasas aduaneras',
+  GASTOS_NACIONALIZACION: 'Gastos de nacionalización', HONORARIOS: 'Honorarios', ALMACENAMIENTO: 'Almacenamiento', MANIPULACION: 'Manipulación',
+  OTROS_IMPUESTOS: 'Otros impuestos', OTROS_GASTOS: 'Otros gastos',
+  TRANSPORTE_SEGURO: 'Transporte y seguro', NACIONALIZACION: 'Gastos de nacionalización', ARANCELES_IMPUESTOS: 'Aranceles e impuestos',
+  IMPORTE_MANUAL: 'Importe manual', PORCENTAJE_BASE: 'Porcentaje sobre una base', FORMULA: 'Fórmula', INFORMATIVO: 'Informativo (no suma)',
+  PRECIO_ORIGEN: 'Precio de origen', VALOR_CIF: 'Valor CIF (origen + transporte internacional + seguro)',
+  VALOR_ADUANA: 'Valor en aduana + aranceles + tasas', SUBTOTAL_ACUMULADO: 'Subtotal acumulado',
+  ESTIMADO: 'Estimado', CONFIRMADO: 'Confirmado', DESCARTADO: 'Descartado', PENDIENTE_REVISION: 'Pendiente de revisión',
+  DETALLADO: 'Costos detallados', ESTIMACION_PORCENTUAL: 'Estimación porcentual',
+};
+
+/** Etiquetas de acreditabilidad (TOTAL/PARCIAL se repiten con otros enums). */
+export const ETIQUETAS_ACREDITABILIDAD: Record<AcreditabilidadIva, string> = {
+  TOTAL: 'Acreditable total (100 %)',
+  PARCIAL: 'Acreditable parcial',
+  NO_ACREDITABLE: 'No acreditable',
+  NO_DEFINIDA: 'No definida (crédito 0)',
 };
 
 export function etiqueta(valor: string | null | undefined): string {

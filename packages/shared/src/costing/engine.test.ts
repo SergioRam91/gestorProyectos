@@ -1,3 +1,4 @@
+import Decimal from 'decimal.js';
 import { describe, expect, it } from 'vitest';
 import {
   calcularPlanilla,
@@ -114,6 +115,60 @@ describe('calcularPlanilla (costo de ejecución con IVA incluido)', () => {
     expect(r.totales.ivaNoRecuperable).toBe('40.0000');
     expect(r.totales.costoEconomico).toBe('2296.3637');
     expect(r.totales.lineasSinCreditoConfigurado).toBe(1);
+  });
+
+  it('línea con alternativa de adquisición: usa el IVA y el crédito de la composición (no re-desglosa)', () => {
+    // 2 cámaras importadas EXW: unitario 121,50 con IVA de importación 10,50 (100 % acreditable)
+    const r = calcularPlanilla({
+      tipoCambio: '7300',
+      items: [
+        {
+          estado: 'ACTIVO',
+          componentes: [
+            { tipo: 'BIEN', rubro: 'BIEN', cantidad: '2', costoUnitarioUsd: '121.5', registroOportunidad: false, condicionIva: 'GRAVADO', tasaIva: '10', porcentajeCredito: null, ivaUnitarioUsd: '10.5', creditoUnitarioUsd: '10.5' },
+          ],
+        },
+      ],
+    });
+    // Con la tasa daría 243 − 243/1,1 = 22,0909: incorrecto para una importación. La composición da 2 × 10,50 = 21
+    expect(r.items[0].componentes[0]).toMatchObject({ costoTotal: '243.0000', ivaIncluido: '21.0000', creditoFiscal: '21.0000', costoEconomico: '222.0000', creditoConfigurado: true });
+    expect(r.totales.costoEconomico).toBe('222.0000');
+  });
+
+  it('caso 5: consolida bienes locales, importados, servicios y otros sin duplicar IVA; separa confirmado / estimado / pendiente', () => {
+    const r = calcularPlanilla({
+      tipoCambio: '7300',
+      items: [
+        {
+          estado: 'ACTIVO',
+          componentes: [
+            // Bien local confirmado: 2 × 110 IVA incluido 10 → IVA 2 × 10 (100 % acreditable)
+            { tipo: 'BIEN', rubro: 'BIEN', cantidad: '2', costoUnitarioUsd: '110', registroOportunidad: false, condicionIva: 'GRAVADO', tasaIva: '10', porcentajeCredito: '100', ivaUnitarioUsd: '10', creditoUnitarioUsd: '10', estadoCosto: 'CONFIRMADO', estimadoUnitarioUsd: '0' },
+            // Importado con estimación del 35 %: 1 × 121,50, de los cuales 31,50 estimados; sin crédito
+            { tipo: 'BIEN', rubro: 'BIEN', cantidad: '1', costoUnitarioUsd: '121.5', registroOportunidad: false, condicionIva: 'GRAVADO', tasaIva: '10', porcentajeCredito: null, ivaUnitarioUsd: '0', creditoUnitarioUsd: '0', estadoCosto: 'ESTIMADO', estimadoUnitarioUsd: '31.5' },
+          ],
+        },
+        {
+          estado: 'ACTIVO',
+          componentes: [
+            // Servicio sin alternativa (costo de referencia): pendiente de confirmación, IVA por tasa
+            { tipo: 'SERVICIO', rubro: 'SERVICIO', cantidad: '1', costoUnitarioUsd: '220', registroOportunidad: false, condicionIva: 'GRAVADO', tasaIva: '10', porcentajeCredito: '100' },
+            // Otro costo directo exento, migrado sin revisar
+            { tipo: 'SERVICIO', rubro: 'VIATICOS', cantidad: '1', costoUnitarioUsd: '50', registroOportunidad: false, condicionIva: 'EXENTO', tasaIva: '0', porcentajeCredito: null, ivaUnitarioUsd: '0', creditoUnitarioUsd: '0', estadoCosto: 'PENDIENTE_REVISION' },
+          ],
+        },
+        { estado: 'EXCLUIDO', componentes: [{ tipo: 'BIEN', rubro: 'BIEN', cantidad: '1', costoUnitarioUsd: '999', registroOportunidad: false, condicionIva: 'GRAVADO', tasaIva: '10', porcentajeCredito: '100', estadoCosto: 'CONFIRMADO' }] },
+      ],
+    });
+    const t = r.totales;
+    expect(t.costoEjecucion).toBe('611.5000'); // 220 + 121,5 + 220 + 50
+    expect(t.ivaIncluido).toBe('40.0000'); // 20 (local) + 0 (importado sin IVA desglosado) + 20 (servicio por tasa) + 0
+    expect(t.creditoFiscal).toBe('40.0000');
+    expect(t.costoEconomico).toBe('571.5000');
+    expect(t.costoConfirmado).toBe('310.0000'); // 220 + (121,5 − 31,5)
+    expect(t.costoEstimado).toBe('31.5000');
+    expect(t.costoPendiente).toBe('270.0000'); // 220 + 50
+    expect(new Decimal(t.costoConfirmado).add(t.costoEstimado).add(t.costoPendiente).toFixed(4)).toBe(t.costoEjecucion);
   });
 
   it('planilla vacía da cero', () => {

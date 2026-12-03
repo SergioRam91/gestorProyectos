@@ -30,16 +30,6 @@ export const INCLUDE_COMPONENTE = {
 
 type EditarComponente = Partial<Omit<ComponenteInput, 'tipoComponente'>> & { estado?: 'ACTIVO' | 'INACTIVO' };
 
-export interface PrecioInput {
-  idDistribuidor: number;
-  codigoProveedor: string | null;
-  costoAdquisicion: string;
-  moneda: 'USD' | 'PYG';
-  vigenteDesde: string | null;
-  vigenteHasta: string | null;
-  observaciones: string | null;
-  estado: 'ACTIVO' | 'INACTIVO';
-}
 
 @Injectable()
 export class ComponentesService {
@@ -237,56 +227,6 @@ export class ComponentesService {
         });
       }
       return c;
-    });
-  }
-
-  async guardarPrecio(idComponente: number, d: PrecioInput, idUsuario: number) {
-    const c = await this.prisma.componente.findUnique({ where: { id: idComponente } });
-    if (!c) throw new NoEncontrado('Componente', idComponente);
-    if (c.modoCosto === 'POR_RECURSOS') {
-      throw new ReglaNegocio('Un servicio calculado por recursos no tiene precios por distribuidor');
-    }
-    const dist = await this.prisma.distribuidor.findUnique({ where: { id: d.idDistribuidor } });
-    if (!dist) throw new ReglaNegocio('El distribuidor no existe');
-    if (dist.estado !== 'ACTIVO' && d.estado === 'ACTIVO') throw new ReglaNegocio('El distribuidor está inactivo');
-    return this.prisma.tx(async (tx) => {
-      const antes = await tx.componenteDistribuidor.findUnique({
-        where: { idComponente_idDistribuidor: { idComponente, idDistribuidor: d.idDistribuidor } },
-      });
-      const datos = {
-        codigoProveedor: d.codigoProveedor,
-        costoAdquisicion: d.costoAdquisicion,
-        moneda: d.moneda,
-        vigenteDesde: d.vigenteDesde ? new Date(d.vigenteDesde) : new Date(),
-        vigenteHasta: d.vigenteHasta ? new Date(d.vigenteHasta) : null,
-        observaciones: d.observaciones,
-        estado: d.estado,
-      };
-      const precio = antes
-        ? await tx.componenteDistribuidor.update({ where: { id: antes.id }, data: datos })
-        : await tx.componenteDistribuidor.create({ data: { idComponente, idDistribuidor: d.idDistribuidor, ...datos } });
-      const cambioCosto = !antes || !antes.costoAdquisicion.equals(precio.costoAdquisicion) || antes.moneda !== precio.moneda;
-      if (cambioCosto) {
-        await tx.historialPrecio.create({
-          data: {
-            idComponente,
-            idDistribuidor: d.idDistribuidor,
-            costoAnterior: antes?.costoAdquisicion ?? null,
-            costoNuevo: precio.costoAdquisicion,
-            moneda: precio.moneda,
-            origen: 'MANUAL',
-            idUsuario,
-          },
-        });
-      }
-      await this.audit.registrar(tx, {
-        entidad: 'COMPONENTE',
-        idRegistro: idComponente,
-        accion: antes ? 'PRECIO_DISTRIBUIDOR_EDITADO' : 'PRECIO_DISTRIBUIDOR_CREADO',
-        antes,
-        despues: { ...precio, distribuidor: dist.razonSocial },
-      });
-      return precio;
     });
   }
 

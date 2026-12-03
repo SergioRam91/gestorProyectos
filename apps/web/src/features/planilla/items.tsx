@@ -21,8 +21,10 @@ import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/input';
 import { Confirmar, Monto, Vacio } from '@/components/ui/misc';
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Popover, PopoverContent, PopoverTrigger, Tip } from '@/components/ui/overlay';
-import { del, patch, post } from '@/lib/api';
-import type { ItemPlanilla, LineaPlanilla, Planilla } from '@/lib/tipos';
+import { useQuery } from '@tanstack/react-query';
+import { EstadoCostoBadge } from '@/features/catalogo/alternativas';
+import { del, get, patch, post } from '@/lib/api';
+import type { Alternativa, ItemPlanilla, LineaPlanilla, Planilla } from '@/lib/tipos';
 import { cn } from '@/lib/utils';
 import { AgregarComponente } from './agregar-componente';
 import { useMutacionPlanilla } from './comun';
@@ -39,6 +41,14 @@ function DatosFiscales({ planilla, linea, editable }: { planilla: Planilla; line
   }, [abierto, linea]);
   const m = useMutacionPlanilla(planilla.id, (_: void, h) => patch<Planilla>(`/item-componentes/${linea.id}`, { ...d, porcentajeCreditoFiscal: d.porcentajeCreditoFiscal === '' ? null : d.porcentajeCreditoFiscal }, h), 'Datos tributarios actualizados');
   if (linea.tasaIva === null) return <span className="text-[11px]">IVA: modelo anterior</span>;
+  if (linea.ivaUnitarioSnapshot !== null) {
+    // IVA y crédito tomados de la composición de la alternativa: no se re-desglosan con una tasa
+    return (
+      <Tip contenido={`IVA ${formatMonto(linea.ivaIncluido)} · crédito ${formatMonto(linea.creditoFiscal)} · costo económico ${formatMonto(linea.costoEconomico)}. Se corrige en la alternativa de adquisición.`}>
+        <Badge className="py-0">{etiqueta(linea.rubroCosto)} · IVA y crédito de la composición</Badge>
+      </Tip>
+    );
+  }
   const sinCredito = linea.porcentajeCreditoFiscal === null && linea.condicionIva === 'GRAVADO';
   const etiquetaIva = linea.condicionIva === 'GRAVADO' ? `IVA ${formatPorcentaje(linea.tasaIva)} incl.` : etiqueta(linea.condicionIva);
   const resumen = (
@@ -74,6 +84,80 @@ function DatosFiscales({ planilla, linea, editable }: { planilla: Planilla; line
         </Field>
         <p className="text-xs text-muted-foreground">IVA incluido {formatMonto(linea.ivaIncluido)} · crédito {formatMonto(linea.creditoFiscal)} · costo económico {formatMonto(linea.costoEconomico)}</p>
         <Button variant="primary" className="w-full" loading={m.isPending} onClick={() => m.mutate(undefined, { onSuccess: () => setAbierto(false) })}>Guardar</Button>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/**
+ * Alternativa de adquisición aplicada a la línea (snapshot): proveedor, modalidad, Incoterm,
+ * calidad del costo y la composición congelada al incorporarla. En borrador permite cambiarla.
+ */
+function Adquisicion({ planilla, linea, editable }: { planilla: Planilla; linea: LineaPlanilla; editable: boolean }) {
+  const [abierto, setAbierto] = useState(false);
+  const comp = linea.composicionSnapshot;
+  const { data: alternativas } = useQuery({
+    queryKey: ['alternativas', linea.idComponente],
+    queryFn: () => get<Alternativa[]>(`/componentes/${linea.idComponente}/alternativas`),
+    enabled: abierto && editable && linea.recursos.length === 0,
+  });
+  const cambiar = useMutacionPlanilla(planilla.id, (idAlternativa: number | null, h) => patch<Planilla>(`/item-componentes/${linea.id}`, idAlternativa ? { idAlternativa } : { idDistribuidor: null }, h), 'Alternativa aplicada');
+  const titulo = linea.recursos.length ? 'Recursos del servicio' : comp?.nombre ?? linea.distribuidorSnapshot ?? 'Costo de referencia';
+  const resumen = (
+    <span className="block min-w-0 text-left">
+      <span className="block truncate">{titulo}</span>
+      <span className="mt-0.5 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
+        {comp?.nombre && linea.distribuidorSnapshot && <span>{linea.distribuidorSnapshot}</span>}
+        {linea.modalidadSnapshot && <span>{etiqueta(linea.modalidadSnapshot)}</span>}
+        {linea.incotermSnapshot && <span className="num">{linea.incotermSnapshot}</span>}
+        <EstadoCostoBadge estado={linea.estadoCosto} />
+      </span>
+    </span>
+  );
+  return (
+    <Popover open={abierto} onOpenChange={setAbierto}>
+      <PopoverTrigger asChild>
+        <button type="button" className="w-full rounded px-1 py-0.5 hover:bg-muted" aria-label={`Adquisición de ${linea.codigoSnapshot}`}>{resumen}</button>
+      </PopoverTrigger>
+      <PopoverContent className="w-96 space-y-3 p-4">
+        <p className="text-[13px] font-medium">Costo de adquisición aplicado</p>
+        {comp ? (
+          <>
+            <table className="w-full text-xs">
+              <tbody>
+                <tr><td className="py-0.5 text-muted-foreground">Precio de origen</td><td className="num text-right">{formatMonto(linea.precioOrigenSnapshot, linea.monedaOriginal)}</td></tr>
+                {(comp.conceptos ?? []).filter((k) => k.computado).map((k, i) => (
+                  <tr key={i}><td className="py-0.5 text-muted-foreground">+ {k.descripcion}</td><td className="num text-right">{formatMonto(k.total, linea.monedaOriginal)}</td></tr>
+                ))}
+                {Number(comp.importeEstimadoUnitario ?? 0) > 0 && comp.metodoCostos === 'ESTIMACION_PORCENTUAL' && (
+                  <tr><td className="py-0.5 text-muted-foreground">+ Estimación {String(comp.porcentajeEstimacion)} %</td><td className="num text-right">{formatMonto(String(comp.importeEstimadoUnitario), linea.monedaOriginal)}</td></tr>
+                )}
+                <tr className="border-t font-medium"><td className="py-1">Costo total bruto unitario</td><td className="num text-right">{formatMonto(linea.costoUnitarioCatalogo, linea.monedaOriginal)}</td></tr>
+                <tr><td className="py-0.5 text-muted-foreground">IVA contenido · crédito</td><td className="num text-right">{formatMonto(linea.ivaUnitarioSnapshot, linea.monedaOriginal)} · {formatMonto(linea.creditoUnitarioSnapshot, linea.monedaOriginal)}</td></tr>
+                <tr className="font-medium"><td className="py-0.5">Costo económico unitario</td><td className="num text-right">{formatMonto(linea.costoEconomicoUnitarioSnapshot, linea.monedaOriginal)}</td></tr>
+              </tbody>
+            </table>
+            <p className="text-[11px] text-muted-foreground">Copia congelada el {String(comp.fechaSnapshot ?? '').slice(0, 10)} con TC {String(comp.tipoCambioPlanilla ?? planilla.tipoCambio)}: los cambios posteriores de la alternativa no alteran esta planilla.</p>
+          </>
+        ) : linea.recursos.length ? (
+          <p className="text-xs text-muted-foreground">Costo calculado a partir de los recursos del servicio. Se informa como pendiente de confirmación.</p>
+        ) : (
+          <p className="text-xs text-muted-foreground">{linea.costoModificado ? 'Costo modificado manualmente: reemplaza la composición y queda pendiente de confirmación.' : 'Costo de referencia del catálogo, sin composición: queda pendiente de confirmación.'}</p>
+        )}
+        {editable && linea.recursos.length === 0 && (
+          <Field label="Cambiar alternativa">
+            <Select
+              value={linea.idAlternativa ?? ''}
+              disabled={cambiar.isPending}
+              onChange={(e) => cambiar.mutate(e.target.value ? Number(e.target.value) : null, { onSuccess: () => setAbierto(false) })}
+            >
+              <option value="">Costo de referencia del catálogo</option>
+              {alternativas?.filter((a) => a.estado === 'ACTIVO' || a.id === linea.idAlternativa).map((a) => (
+                <option key={a.id} value={a.id}>{a.nombre ?? a.distribuidor.razonSocial} · {a.modalidad ? etiqueta(a.modalidad) : 'sin modalidad'} · {formatMonto(a.costoAdquisicion, a.moneda)}</option>
+              ))}
+            </Select>
+          </Field>
+        )}
       </PopoverContent>
     </Popover>
   );
@@ -116,6 +200,9 @@ function CostoOverride({ planilla, linea, puede }: { planilla: Planilla; linea: 
         <span className="num">{formatMonto(linea.costoUnitarioSnapshot)}</span>
       </span>
       {linea.monedaOriginal !== 'USD' && <span className="num text-[11px] text-muted-foreground">{formatMonto(linea.costoUnitarioOriginal, linea.monedaOriginal)}</span>}
+      {linea.costoEconomico !== null && Number(linea.cantidad) > 0 && (
+        <span className="num text-[11px] text-muted-foreground">econ. {formatMonto((Number(linea.costoEconomico) / Number(linea.cantidad)).toFixed(4))}</span>
+      )}
     </span>
   );
   if (!puede || tieneRecursos) {
@@ -189,7 +276,7 @@ function FilaComponente({ planilla, linea, editable, puedeCosto }: { planilla: P
             </div>
           </div>
         </td>
-        <td className="px-2 text-[13px] text-muted-foreground">{linea.distribuidorSnapshot ?? '—'}</td>
+        <td className="px-2 text-[13px]"><Adquisicion planilla={planilla} linea={linea} editable={editable} /></td>
         <td className="px-2">
           <div className="flex items-center justify-end gap-1">
             {editable ? (
@@ -205,6 +292,11 @@ function FilaComponente({ planilla, linea, editable, puedeCosto }: { planilla: P
         </td>
         <td className="px-2 text-right">
           <Monto valor={preliminar} className={cn('text-[13px]', esPreliminar && 'italic text-muted-foreground')} />
+        </td>
+        <td className="px-2 text-right">
+          <Tip contenido={`Bruto ${formatMonto(linea.costoTotal)} − crédito fiscal ${formatMonto(linea.creditoFiscal)}`}>
+            <span><Monto valor={linea.costoEconomico} className="text-[13px] text-muted-foreground" /></span>
+          </Tip>
         </td>
         <td className="px-2 text-center">
           <Tip contenido={linea.registroOportunidad ? `Registro de oportunidad${linea.numeroRegistro ? `: ${linea.numeroRegistro}` : ''}` : 'Sin registro de oportunidad'}>
@@ -250,7 +342,7 @@ function FilaComponente({ planilla, linea, editable, puedeCosto }: { planilla: P
             </td>
             <td className="num px-2 text-right">{formatMonto(r.costoUnitarioUsd)}</td>
             <td className="num px-2 text-right">{formatMonto(r.costoTotalUsd)}</td>
-            <td colSpan={2} className="px-2 text-[11px]">por unidad</td>
+            <td colSpan={3} className="px-2 text-[11px]">por unidad</td>
           </tr>
         ))}
       <Confirmar
@@ -299,6 +391,9 @@ function FilaItem({ planilla, item, idx, total, editable, puedeCosto }: { planil
         <td className="px-2 text-right">
           <Monto valor={item.costoTotal} className="text-[13px] font-semibold" />
         </td>
+        <td className="px-2 text-right">
+          <Monto valor={item.componentes.reduce((a, l) => a + Number(l.costoEconomico ?? l.costoTotal), 0).toFixed(4)} className="text-[13px] text-muted-foreground" />
+        </td>
         <td className="px-2 text-center">
           {item.registroOportunidad !== 'NINGUNO' && (
             <Tip contenido={`Registro de oportunidad: ${etiqueta(item.registroOportunidad).toLowerCase()}`}>
@@ -332,7 +427,7 @@ function FilaItem({ planilla, item, idx, total, editable, puedeCosto }: { planil
       {editable && (
         <tr>
           <td />
-          <td colSpan={7} className="py-1.5">
+          <td colSpan={8} className="py-1.5">
             <button onClick={() => setAgregar(true)} className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-primary hover:bg-primary-soft">
               <Plus className="size-3.5" /> Agregar componente
             </button>
@@ -340,7 +435,7 @@ function FilaItem({ planilla, item, idx, total, editable, puedeCosto }: { planil
         </tr>
       )}
       {!editable && !item.componentes.length && (
-        <tr><td /><td colSpan={7} className="py-2 text-xs text-muted-foreground">Sin componentes</td></tr>
+        <tr><td /><td colSpan={8} className="py-2 text-xs text-muted-foreground">Sin componentes</td></tr>
       )}
       {agregar && <AgregarComponente planilla={planilla} item={item} onCerrar={() => setAgregar(false)} />}
       <Confirmar
@@ -363,16 +458,17 @@ export function EditorItems({ planilla, editable, puedeCosto }: { planilla: Plan
   return (
     <div className="overflow-hidden rounded-xl border bg-card shadow-xs">
       <div className="overflow-x-auto scrollbar-thin">
-        <table className="w-full min-w-[860px] border-collapse">
+        <table className="w-full min-w-[1000px] border-collapse">
           <thead>
             <tr className="text-[11px] uppercase tracking-wide text-muted-foreground">
               <th className="h-9 w-10" />
               <th className="text-left font-medium">Ítem / componente</th>
-              <th className="px-2 text-left font-medium">Distribuidor</th>
-              <th className="w-36 px-2 text-right font-medium">Cantidad</th>
-              <th className="w-32 px-2 text-right font-medium">Unitario USD</th>
-              <th className="w-32 px-2 text-right font-medium">Total USD</th>
-              <th className="w-24 px-2 text-center font-medium"><Tip contenido="Registro de oportunidad"><span>RO</span></Tip></th>
+              <th className="px-2 text-left font-medium">Alternativa de adquisición</th>
+              <th className="w-28 px-2 text-right font-medium">Cantidad</th>
+              <th className="w-32 px-2 text-right font-medium"><Tip contenido="Costo bruto unitario (con IVA) y, debajo, el costo económico unitario"><span>Unitario USD</span></Tip></th>
+              <th className="w-32 px-2 text-right font-medium">Subtotal bruto</th>
+              <th className="w-32 px-2 text-right font-medium"><Tip contenido="Subtotal bruto − crédito fiscal reconocido"><span>Subtotal económico</span></Tip></th>
+              <th className="w-16 px-2 text-center font-medium"><Tip contenido="Registro de oportunidad"><span>RO</span></Tip></th>
               <th className="w-10" />
             </tr>
           </thead>

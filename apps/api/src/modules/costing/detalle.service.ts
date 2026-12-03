@@ -16,6 +16,7 @@ export interface LineaEditar {
   costoUnitarioOriginal?: string;
   monedaOriginal?: 'USD' | 'PYG';
   restaurarCosto?: boolean;
+  idAlternativa?: number | null;
   idDistribuidor?: number | null;
   rubroCosto?: RubroCosto;
   condicionIva?: CondicionIva;
@@ -139,11 +140,11 @@ export class DetalleService {
   // ------------------------------------------------------- componentes de ítem
   async agregarComponente(
     idItem: number,
-    d: { idComponente: number; idDistribuidor: number | null; usarCostoReferencia?: boolean; cantidad: string; registroOportunidad: boolean; numeroRegistro: string | null },
+    d: { idComponente: number; idDistribuidor: number | null; idAlternativa?: number | null; usarCostoReferencia?: boolean; cantidad: string; registroOportunidad: boolean; numeroRegistro: string | null },
   ) {
     const idPlanilla = await this.planillaDeItem(idItem);
     return this.operar(idPlanilla, 'COMPONENTE_AGREGADO', async (tx, p) => {
-      const snap = await this.snapshot.construir(tx, d.idComponente, d.idDistribuidor, p.tipoCambio, d.usarCostoReferencia);
+      const snap = await this.snapshot.construir(tx, d.idComponente, d.idAlternativa ? null : d.idDistribuidor, p.tipoCambio, d.usarCostoReferencia, d.idAlternativa);
       const agg = await tx.itemComponente.aggregate({ where: { idItem }, _max: { orden: true } });
       const linea = await tx.itemComponente.create({
         data: {
@@ -165,7 +166,8 @@ export class DetalleService {
 
   async editarLinea(idLinea: number, d: LineaEditar, puedeModificarCosto: boolean) {
     const l = await this.lineaYPlanilla(idLinea);
-    const tocaCosto = d.costoUnitarioOriginal !== undefined || d.monedaOriginal !== undefined || d.restaurarCosto || d.idDistribuidor !== undefined;
+    const cambiaFuente = d.restaurarCosto || d.idDistribuidor !== undefined || d.idAlternativa !== undefined;
+    const tocaCosto = d.costoUnitarioOriginal !== undefined || d.monedaOriginal !== undefined || cambiaFuente;
     if (d.costoUnitarioOriginal !== undefined && !puedeModificarCosto) {
       throw new Prohibido('No tiene permiso para modificar el costo unitario aplicado (costeo.planilla.modificar_costo)');
     }
@@ -175,15 +177,29 @@ export class DetalleService {
       const data: Prisma.ItemComponenteUncheckedUpdateInput = {};
       let unitario = antes.costoUnitarioSnapshot.toString();
 
-      if (d.restaurarCosto || d.idDistribuidor !== undefined) {
-        // Rehace el snapshot de costo desde el catálogo. DEF-016: al restaurar se respeta el distribuidor de
-        // la línea (o el costo de referencia si no tenía), nunca se cambia en silencio por el preferido.
-        const idDist = d.idDistribuidor !== undefined ? d.idDistribuidor : antes.idDistribuidor;
-        const snap = await this.snapshot.construir(tx, antes.idComponente, idDist, p.tipoCambio, idDist === null);
+      const editaTributo = d.condicionIva !== undefined || d.tasaIva !== undefined || d.porcentajeCreditoFiscal !== undefined;
+      if (editaTributo && antes.ivaUnitarioSnapshot !== null && !cambiaFuente && d.costoUnitarioOriginal === undefined) {
+        throw new ReglaNegocio(
+          'El IVA y el crédito de esta línea provienen de la composición de su alternativa de adquisición: corrija la alternativa y restaure el costo',
+          'TRIBUTO_DE_COMPOSICION',
+        );
+      }
+      if (cambiaFuente) {
+        // Rehace el snapshot de costo desde el catálogo. DEF-016: al restaurar se respeta la alternativa
+        // (o el distribuidor) de la línea, o el costo de referencia si no tenía; nunca se cambia en silencio.
+        let idAlt: number | null = null;
+        let idDist: number | null = null;
+        if (d.idAlternativa !== undefined) idAlt = d.idAlternativa;
+        else if (d.idDistribuidor !== undefined) idDist = d.idDistribuidor;
+        else if (antes.idAlternativa) idAlt = antes.idAlternativa;
+        else idDist = antes.idDistribuidor;
+        const snap = await this.snapshot.construir(tx, antes.idComponente, idDist, p.tipoCambio, idAlt === null && idDist === null, idAlt);
         Object.assign(data, snap.linea);
         delete (data as Record<string, unknown>).idComponente;
-        // El desglose tributario editado en la línea se conserva al restaurar el costo
-        for (const k of ['rubroCosto', 'condicionIva', 'tasaIva', 'porcentajeCreditoFiscal'] as const) delete (data as Record<string, unknown>)[k];
+        // Sin composición, el desglose tributario editado en la línea se conserva al restaurar el costo
+        if (snap.linea.ivaUnitarioSnapshot === null) {
+          for (const k of ['rubroCosto', 'condicionIva', 'tasaIva', 'porcentajeCreditoFiscal'] as const) delete (data as Record<string, unknown>)[k];
+        }
         unitario = String(snap.linea.costoUnitarioSnapshot);
         await tx.itemComponenteRecurso.deleteMany({ where: { idItemComponente: idLinea } });
         if (snap.recursos.length) {
@@ -201,6 +217,12 @@ export class DetalleService {
           costoUnitarioSnapshot: unitario,
           costoModificado: true,
           fechaCosto: new Date(),
+          // El importe manual reemplaza la composición: el IVA vuelve a desglosarse con la tasa de la
+          // línea y el costo queda pendiente de confirmación (la composición sigue en el snapshot JSON)
+          ivaUnitarioSnapshot: null,
+          creditoUnitarioSnapshot: null,
+          costoEconomicoUnitarioSnapshot: null,
+          estadoCosto: null,
         });
       }
       const cantidad = d.cantidad ?? antes.cantidad.toString();

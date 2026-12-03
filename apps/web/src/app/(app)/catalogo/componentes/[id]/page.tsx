@@ -1,89 +1,25 @@
 'use client';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { etiqueta, formatMonto, precioDistribuidorSchema } from '@erp/shared';
+import { etiqueta, formatMonto } from '@erp/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BarChart3, Boxes, History, MoreHorizontal, Pencil, Plus, Power, Save, Trash2, Truck, Wrench } from 'lucide-react';
+import { BarChart3, Boxes, History, MoreHorizontal, Pencil, Plus, Power, Save, Trash2, Wrench } from 'lucide-react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { use, useState } from 'react';
-import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
-import type { z } from 'zod';
 import { Badge, EstadoBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader, DataList, Skeleton } from '@/components/ui/card';
-import { Field, Input, Select } from '@/components/ui/input';
+import { Input } from '@/components/ui/input';
 import { Aviso, Codigo, Monto, PageHeader, Vacio, Confirmar } from '@/components/ui/misc';
-import { Dialog, DialogContent, DialogFooter, Menu, MenuContent, MenuItem, MenuTrigger, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/overlay';
+import { Dialog, DialogContent, Menu, MenuContent, MenuItem, MenuTrigger, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/overlay';
 import { BuscadorComponentes } from '@/features/catalogo/buscador';
+import { AlternativasComponente } from '@/features/catalogo/alternativas';
 import { FormComponente } from '@/features/catalogo/form-componente';
 import { TrazabilidadComponente } from '@/features/catalogo/trazabilidad';
-import { useMaestro } from '@/features/opciones';
 import { get, patch, put } from '@/lib/api';
 import { usePermiso } from '@/lib/sesion';
-import type { Componente, Precio } from '@/lib/tipos';
-import { aFechaInput, fecha, hoyLocal } from '@/lib/utils';
-
-type PrecioForm = z.input<typeof precioDistribuidorSchema>;
-
-function DialogoPrecio({ c, precio, abierto, onAbierto }: { c: Componente; precio?: Precio | null; abierto: boolean; onAbierto: (v: boolean) => void }) {
-  const qc = useQueryClient();
-  const dists = useMaestro<{ id: number; razonSocial: string; estado: string }>('distribuidores').data;
-  const f = useForm<PrecioForm>({
-    resolver: zodResolver(precioDistribuidorSchema),
-    values: {
-      idDistribuidor: precio?.idDistribuidor ?? (undefined as unknown as number),
-      codigoProveedor: precio?.codigoProveedor ?? '',
-      costoAdquisicion: precio?.costoAdquisicion ?? '',
-      moneda: precio?.moneda ?? 'USD',
-      vigenteDesde: aFechaInput(precio?.vigenteDesde) || hoyLocal(),
-      vigenteHasta: aFechaInput(precio?.vigenteHasta),
-      observaciones: '',
-      estado: (precio?.estado as 'ACTIVO') ?? 'ACTIVO',
-    },
-  });
-  const m = useMutation({
-    mutationFn: (d: PrecioForm) => put(`/componentes/${c.id}/precios`, d),
-    onSuccess: () => {
-      toast.success('Precio registrado', { description: 'El cambio quedó en el historial de precios.' });
-      qc.invalidateQueries({ queryKey: ['componente', c.id] });
-      qc.invalidateQueries({ queryKey: ['historial-precios', c.id] });
-      onAbierto(false);
-    },
-  });
-  const e = f.formState.errors;
-  return (
-    <Dialog open={abierto} onOpenChange={onAbierto}>
-      <DialogContent title={precio ? 'Actualizar precio' : 'Agregar precio de distribuidor'} description={`${c.codigoComponente} · ${c.descripcion}`}>
-        <form id="form-precio" onSubmit={f.handleSubmit((d) => m.mutate(d))} className="space-y-4 px-5 py-5">
-          <Field label="Distribuidor" required error={e.idDistribuidor?.message}>
-            <Select disabled={!!precio} {...f.register('idDistribuidor', { valueAsNumber: true })}>
-              <option value="">Seleccione…</option>
-              {dists?.filter((d) => d.estado === 'ACTIVO').map((d) => <option key={d.id} value={d.id}>{d.razonSocial}</option>)}
-            </Select>
-          </Field>
-          <div className="grid grid-cols-[1fr_100px] gap-3">
-            <Field label="Costo de adquisición" required error={e.costoAdquisicion?.message}>
-              <Input inputMode="decimal" className="num text-right" autoFocus {...f.register('costoAdquisicion')} />
-            </Field>
-            <Field label="Moneda">
-              <Select {...f.register('moneda')}><option value="USD">USD</option><option value="PYG">PYG</option></Select>
-            </Field>
-          </div>
-          <div className="grid grid-cols-3 gap-3">
-            <Field label="SKU proveedor"><Input className="num" {...f.register('codigoProveedor')} /></Field>
-            <Field label="Vigente desde"><Input type="date" {...f.register('vigenteDesde')} /></Field>
-            <Field label="Válido hasta" error={e.vigenteHasta?.message}><Input type="date" {...f.register('vigenteHasta')} /></Field>
-          </div>
-        </form>
-        <DialogFooter>
-          <Button onClick={() => onAbierto(false)}>Cancelar</Button>
-          <Button variant="primary" type="submit" form="form-precio" loading={m.isPending}>Guardar precio</Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
+import type { Componente } from '@/lib/tipos';
+import { fecha } from '@/lib/utils';
 
 function EditorRecursos({ c, puede }: { c: Componente; puede: boolean }) {
   const qc = useQueryClient();
@@ -202,7 +138,6 @@ export default function FichaComponente({ params }: { params: Promise<{ id: stri
   const tabInicial = useSearchParams().get('tab') ?? 'ficha';
   const qc = useQueryClient();
   const [editar, setEditar] = useState(false);
-  const [precio, setPrecio] = useState<Precio | null | undefined>(undefined);
   const [confirmarBaja, setConfirmarBaja] = useState(false);
   const puedeEditar = usePermiso('catalogo.componente.editar');
   const puedePrecio = usePermiso('catalogo.precio.editar');
@@ -251,7 +186,7 @@ export default function FichaComponente({ params }: { params: Promise<{ id: stri
       />
       <Tabs defaultValue={tabInicial}>
         <TabsList className="mb-5">
-          <TabsTrigger value="ficha"><Boxes /> Ficha y precios</TabsTrigger>
+          <TabsTrigger value="ficha"><Boxes /> Ficha y adquisición</TabsTrigger>
           {porRecursos && <TabsTrigger value="recursos"><Wrench /> Recursos</TabsTrigger>}
           <TabsTrigger value="traza"><BarChart3 /> Costos históricos <span className="num text-xs text-muted-foreground">{c._count?.usosEnPlanillas}</span></TabsTrigger>
           <TabsTrigger value="historial"><History /> Historial de precios</TabsTrigger>
@@ -283,36 +218,7 @@ export default function FichaComponente({ params }: { params: Promise<{ id: stri
                 ) : null}
               </div>
             </Card>
-            {!porRecursos && (
-              <Card>
-                <CardHeader title="Precios por distribuidor" description="Costos de adquisición vigentes. Al incorporar el componente a una planilla se elige el distribuidor." actions={puedePrecio && <Button size="sm" onClick={() => setPrecio(null)}><Plus /> Agregar precio</Button>} />
-                {c.precios?.length ? (
-                  <ul className="divide-y">
-                    {c.precios.map((p, i) => (
-                      <li key={p.id} className="flex items-center gap-3 px-4 py-3">
-                        <div className="grid size-8 place-items-center rounded-lg bg-muted text-muted-foreground"><Truck className="size-4" /></div>
-                        <div className="min-w-0 flex-1">
-                          <p className="flex items-center gap-2 text-[13px] font-medium">
-                            {p.distribuidor.razonSocial}
-                            {i === 0 && c.precios!.length > 1 && <Badge tone="success">Menor costo</Badge>}
-                            {p.idDistribuidor === c.idDistribuidor && <Badge tone="primary">Preferido</Badge>}
-                            {p.estado !== 'ACTIVO' && <EstadoBadge estado={p.estado} />}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {p.codigoProveedor && <>SKU <Codigo>{p.codigoProveedor}</Codigo> · </>}desde {fecha(p.vigenteDesde)}
-                            {p.vigenteHasta && ` · válido hasta ${fecha(p.vigenteHasta)}`}
-                          </p>
-                        </div>
-                        <Monto valor={p.costoAdquisicion} moneda={p.moneda} className="text-[15px] font-semibold" />
-                        {puedePrecio && <Button variant="ghost" size="icon-sm" onClick={() => setPrecio(p)} aria-label="Actualizar precio"><Pencil /></Button>}
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <Vacio icono={Truck} titulo="Sin precios por distribuidor" descripcion="Se usará el costo de referencia general." />
-                )}
-              </Card>
-            )}
+            {!porRecursos && <AlternativasComponente c={c} puede={puedePrecio} />}
             {porRecursos && <EditorRecursos key={JSON.stringify(c.recursos?.map((r) => [r.idRecurso, r.cantidad]))} c={c} puede={puedeEditar} />}
           </div>
         </TabsContent>
@@ -321,7 +227,6 @@ export default function FichaComponente({ params }: { params: Promise<{ id: stri
         <TabsContent value="historial"><HistorialPrecios id={id} /></TabsContent>
       </Tabs>
       <FormComponente abierto={editar} onAbierto={setEditar} componente={c} />
-      {precio !== undefined && <DialogoPrecio c={c} precio={precio} abierto onAbierto={(v) => !v && setPrecio(undefined)} />}
     </>
   );
 }

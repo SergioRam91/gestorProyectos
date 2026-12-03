@@ -11,19 +11,42 @@ export interface Snapshot {
   recursos: Omit<Prisma.ItemComponenteRecursoUncheckedCreateInput, 'idItemComponente'>[];
 }
 
+/** Línea sin alternativa: sin composición; su costo queda pendiente de confirmación. */
+export const SIN_COMPOSICION = {
+  modalidadSnapshot: null,
+  incotermSnapshot: null,
+  lugarConvenidoSnapshot: null,
+  precioOrigenSnapshot: null,
+  costosAdicionalesSnapshot: null,
+  ivaUnitarioSnapshot: null,
+  creditoUnitarioSnapshot: null,
+  costoEconomicoUnitarioSnapshot: null,
+  estadoCosto: null,
+  composicionSnapshot: Prisma.DbNull,
+} as const;
+
 /**
  * Construye la copia histórica (snapshot) de un componente del catálogo al incorporarlo a una
  * planilla: descripción, marca, modelo, distribuidor, unidad y costo vigente (original + USD).
  * Cambios futuros en el catálogo NO alteran esta copia.
+ * Con una alternativa de adquisición, la copia incluye modalidad, Incoterm, precio de origen,
+ * adicionales, IVA y crédito unitarios, costo económico y la composición completa (JSON inmutable).
  */
 @Injectable()
 export class SnapshotService {
   constructor(private readonly costos: CostosCatalogoService) {}
 
-  async construir(tx: Tx, idComponente: number, idDistribuidor: number | null | undefined, tipoCambio: string, usarReferencia = false): Promise<Snapshot> {
+  async construir(
+    tx: Tx,
+    idComponente: number,
+    idDistribuidor: number | null | undefined,
+    tipoCambio: string,
+    usarReferencia = false,
+    idAlternativa?: number | null,
+  ): Promise<Snapshot> {
     const c = await tx.componente.findUnique({
       where: { id: idComponente },
-      include: { marca: true, unidadMedida: true, distribuidor: true, precios: { include: { distribuidor: true } } },
+      include: { marca: true, unidadMedida: true, distribuidor: true, precios: { include: { distribuidor: true, paisOrigen: true, conceptos: { orderBy: { orden: 'asc' } } } } },
     });
     if (!c) throw new NoEncontrado('Componente', idComponente);
     if (c.estado !== 'ACTIVO') throw new ReglaNegocio(`El componente ${c.codigoComponente} está inactivo`);
@@ -46,7 +69,7 @@ export class SnapshotService {
     };
 
     if (c.modoCosto === 'POR_RECURSOS') {
-      if (idDistribuidor) throw new ReglaNegocio('Un servicio por recursos no se asocia a un distribuidor');
+      if (idDistribuidor || idAlternativa) throw new ReglaNegocio('Un servicio por recursos no se asocia a un distribuidor ni a una alternativa de adquisición');
       const hojas = await this.costos.hojas(tx, c.id);
       if (!hojas.length) throw new ReglaNegocio(`El servicio ${c.codigoComponente} no tiene recursos definidos`);
       const recursos = hojas.map((h) => {
@@ -69,6 +92,8 @@ export class SnapshotService {
           ...base,
           idDistribuidor: null,
           distribuidorSnapshot: null,
+          idAlternativa: null,
+          ...SIN_COMPOSICION,
           monedaOriginal: 'USD',
           costoUnitarioOriginal: unitario,
           costoUnitarioSnapshot: unitario,
@@ -79,40 +104,149 @@ export class SnapshotService {
       };
     }
 
-    // Precio por distribuidor: el elegido, o el del distribuidor preferido si tiene precio activo.
-    if (usarReferencia && idDistribuidor) throw new ReglaNegocio('Indique un distribuidor o el costo de referencia, no ambos');
-    // Un precio es utilizable si está activo, su distribuidor está activo (DEF-014) y la cotización
-    // no está vencida (DEF-017). El preferido no utilizable cae al costo de referencia del catálogo.
+    // Alternativa de adquisición: la elegida, la única utilizable del proveedor elegido, o la preferida.
+    if (usarReferencia && (idDistribuidor || idAlternativa)) throw new ReglaNegocio('Indique una alternativa de adquisición o el costo de referencia, no ambos');
+    // Una alternativa es utilizable si está activa, su proveedor está activo (DEF-014) y la cotización
+    // no está vencida (DEF-017). La preferida no utilizable cae al costo de referencia del catálogo.
     const hoy = new Date().toISOString().slice(0, 10);
-    const motivoNoUtilizable = (p: (typeof c.precios)[number]) =>
+    type Alt = (typeof c.precios)[number];
+    const motivoNoUtilizable = (p: Alt) =>
       p.estado !== 'ACTIVO'
-        ? 'el precio está inactivo'
+        ? 'la alternativa de adquisición está inactiva'
         : p.distribuidor.estado !== 'ACTIVO'
           ? `el distribuidor ${p.distribuidor.razonSocial} está inactivo`
           : p.vigenteHasta && p.vigenteHasta.toISOString().slice(0, 10) < hoy
             ? `la cotización venció el ${p.vigenteHasta.toISOString().slice(0, 10)}`
             : null;
-    const idDist = usarReferencia ? null : (idDistribuidor ?? c.idDistribuidor);
-    const candidato = idDist ? c.precios.find((p) => p.idDistribuidor === idDist) : undefined;
-    const motivo = candidato ? motivoNoUtilizable(candidato) : 'no tiene precio registrado';
-    const precio = candidato && !motivo ? candidato : undefined;
-    if (idDistribuidor && !precio) {
-      throw new ReglaNegocio(`No se puede usar el precio de ${c.codigoComponente} con ese distribuidor: ${motivo}`, 'SIN_PRECIO_DISTRIBUIDOR');
+    let alt: Alt | undefined;
+    if (idAlternativa) {
+      alt = c.precios.find((p) => p.id === idAlternativa);
+      if (!alt) throw new ReglaNegocio(`La alternativa ${idAlternativa} no pertenece al componente ${c.codigoComponente}`, 'ALTERNATIVA_INVALIDA');
+      const m = motivoNoUtilizable(alt);
+      if (m) throw new ReglaNegocio(`No se puede usar esa alternativa de ${c.codigoComponente}: ${m}`, 'SIN_PRECIO_DISTRIBUIDOR');
+    } else if (idDistribuidor) {
+      const delProveedor = c.precios.filter((p) => p.idDistribuidor === idDistribuidor);
+      const utilizables = delProveedor.filter((p) => !motivoNoUtilizable(p));
+      if (!utilizables.length) {
+        const motivo = delProveedor.length ? motivoNoUtilizable(delProveedor[0]) : 'no tiene precio registrado';
+        throw new ReglaNegocio(`No se puede usar el precio de ${c.codigoComponente} con ese distribuidor: ${motivo}`, 'SIN_PRECIO_DISTRIBUIDOR');
+      }
+      alt = utilizables.length === 1 ? utilizables[0] : utilizables.find((p) => p.preferida);
+      if (!alt) {
+        throw new ReglaNegocio(
+          `El proveedor tiene ${utilizables.length} alternativas de adquisición para ${c.codigoComponente}: elija cuál usar`,
+          'VARIAS_ALTERNATIVAS',
+          { alternativas: utilizables.map((p) => ({ id: p.id, nombre: p.nombre, modalidad: p.modalidad, costoTotalBruto: p.costoAdquisicion, moneda: p.moneda })) },
+        );
+      }
+    } else if (!usarReferencia) {
+      alt = c.precios.find((p) => p.preferida && !motivoNoUtilizable(p));
+      if (!alt && c.idDistribuidor) {
+        const delPreferido = c.precios.filter((p) => p.idDistribuidor === c.idDistribuidor && !motivoNoUtilizable(p));
+        if (delPreferido.length === 1) alt = delPreferido[0];
+      }
     }
-    const moneda = precio?.moneda ?? c.monedaReferencia;
-    const costo = (precio?.costoAdquisicion ?? c.costoUnitarioReferencia).toString();
-    // Si se usa el costo de referencia, la línea no queda asociada a ningún distribuidor
-    const distribuidor = precio ? precio.distribuidor : null;
+
+    if (!alt) {
+      // Costo de referencia del catálogo: sin composición → pendiente de confirmación
+      const moneda = c.monedaReferencia;
+      const costo = c.costoUnitarioReferencia.toString();
+      return {
+        linea: {
+          ...base,
+          idDistribuidor: null,
+          distribuidorSnapshot: null,
+          idAlternativa: null,
+          monedaOriginal: moneda,
+          costoUnitarioOriginal: costo,
+          costoUnitarioSnapshot: convertirAUsd(costo, moneda, tipoCambio),
+          monedaCatalogo: moneda,
+          costoUnitarioCatalogo: costo,
+          ...SIN_COMPOSICION,
+        },
+        recursos: [],
+      };
+    }
+
+    const costo = alt.costoAdquisicion.toString();
+    const precioConIva = alt.ivaCondicion === 'GRAVADO' && alt.ivaTasa.gt(0) && alt.precioBrutoOrigen.gt(0);
+    const creditoDefinido =
+      !(precioConIva && alt.ivaAcreditabilidad === 'NO_DEFINIDA') &&
+      !alt.conceptos.some((k) => k.computado && k.ivaCalculado.gt(0) && k.ivaAcreditabilidad === 'NO_DEFINIDA');
+    const ivaUnitario = alt.ivaContenido.add(alt.ivaAdicional);
     return {
       linea: {
         ...base,
-        idDistribuidor: distribuidor?.id ?? null,
-        distribuidorSnapshot: distribuidor?.razonSocial ?? null,
-        monedaOriginal: moneda,
+        idDistribuidor: alt.distribuidor.id,
+        distribuidorSnapshot: alt.distribuidor.razonSocial,
+        idAlternativa: alt.id,
+        monedaOriginal: alt.moneda,
         costoUnitarioOriginal: costo,
-        costoUnitarioSnapshot: convertirAUsd(costo, moneda, tipoCambio),
-        monedaCatalogo: moneda,
+        costoUnitarioSnapshot: convertirAUsd(costo, alt.moneda, tipoCambio),
+        monedaCatalogo: alt.moneda,
         costoUnitarioCatalogo: costo,
+        // Snapshot de la adquisición (importes unitarios en la moneda de la alternativa)
+        modalidadSnapshot: alt.modalidad,
+        incotermSnapshot: alt.codigoIncoterm,
+        lugarConvenidoSnapshot: alt.lugarConvenido,
+        precioOrigenSnapshot: alt.precioBrutoOrigen,
+        costosAdicionalesSnapshot: alt.totalAdicionales,
+        ivaUnitarioSnapshot: ivaUnitario,
+        creditoUnitarioSnapshot: alt.creditoReconocido,
+        costoEconomicoUnitarioSnapshot: alt.costoEconomico,
+        estadoCosto: alt.estadoCosto,
+        composicionSnapshot: {
+          idAlternativa: alt.id,
+          nombre: alt.nombre,
+          proveedor: alt.distribuidor.razonSocial,
+          modalidad: alt.modalidad,
+          incoterm: alt.codigoIncoterm,
+          lugarConvenido: alt.lugarConvenido,
+          paisOrigen: alt.paisOrigen?.nombre ?? null,
+          moneda: alt.moneda,
+          vigenteDesde: alt.vigenteDesde,
+          vigenteHasta: alt.vigenteHasta,
+          pendienteRevision: alt.pendienteRevision,
+          metodoCostos: alt.metodoCostos,
+          porcentajeEstimacion: alt.porcentajeEstimacion?.toString() ?? null,
+          precioBrutoOrigen: alt.precioBrutoOrigen.toString(),
+          totalAdicionales: alt.totalAdicionales.toString(),
+          ivaUnitario: ivaUnitario.toString(),
+          creditoUnitario: alt.creditoReconocido.toString(),
+          costoTotalBruto: costo,
+          costoEconomico: alt.costoEconomico.toString(),
+          importeEstimadoUnitario: alt.importeEstimado.toString(),
+          estadoCosto: alt.estadoCosto,
+          creditoDefinido,
+          conceptos: alt.conceptos.map((k) => ({
+            orden: k.orden,
+            descripcion: k.descripcion,
+            categoria: k.categoria,
+            tipoCalculo: k.tipoCalculo,
+            moneda: k.moneda,
+            tipoCambio: k.tipoCambio?.toString() ?? null,
+            fechaTipoCambio: k.fechaTipoCambio,
+            fuenteTipoCambio: k.fuenteTipoCambio,
+            base: k.base,
+            porcentaje: k.porcentaje?.toString() ?? null,
+            formula: k.formula,
+            ivaCondicion: k.ivaCondicion,
+            ivaTasa: k.ivaTasa.toString(),
+            ivaModo: k.ivaModo,
+            ivaAcreditabilidad: k.ivaAcreditabilidad,
+            proveedorResponsable: k.proveedorResponsable,
+            documentoRespaldo: k.documentoRespaldo,
+            estado: k.estado,
+            importe: k.importeCalculado.toString(),
+            iva: k.ivaCalculado.toString(),
+            credito: k.creditoCalculado.toString(),
+            total: k.totalCalculado.toString(),
+            computado: k.computado,
+          })),
+          detalleCalculo: alt.detalleCalculo,
+          tipoCambioPlanilla: tipoCambio,
+          fechaSnapshot: new Date().toISOString(),
+        } as Prisma.InputJsonValue,
       },
       recursos: [],
     };

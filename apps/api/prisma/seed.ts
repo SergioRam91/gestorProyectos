@@ -102,6 +102,21 @@ async function main() {
       });
     }
 
+    // Costo de adquisición: Incoterms de referencia y estimación general (referencias editables)
+    const INCOTERMS: [string, string][] = [
+      ['EXW', 'En fábrica'], ['FCA', 'Franco transportista'], ['FOB', 'Franco a bordo'], ['CPT', 'Transporte pagado hasta'],
+      ['CIP', 'Transporte y seguro pagados hasta'], ['CFR', 'Costo y flete'], ['CIF', 'Costo, seguro y flete'],
+      ['DAP', 'Entregado en lugar'], ['DPU', 'Entregado en lugar descargado'], ['DDP', 'Entregado con derechos pagados'],
+    ];
+    for (const [i, [codigo, nombre]] of INCOTERMS.entries()) {
+      await tx.incoterm.upsert({ where: { codigo }, update: {}, create: { codigo, nombre, orden: i + 1 } });
+    }
+    if (!(await tx.parametroEstimacionImportacion.findFirst())) {
+      await tx.parametroEstimacionImportacion.create({
+        data: { descripcion: 'Estimación general de costos de importación directa (referencia editable, no es una tasa legal)', modalidad: 'IMPORTACION_DIRECTA', porcentaje: '35' },
+      });
+    }
+
     // Bases de cálculo (solo modelo anterior de planillas)
     for (const b of BASES) {
       await tx.baseCalculo.upsert({

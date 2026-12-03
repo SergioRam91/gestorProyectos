@@ -148,13 +148,22 @@ export interface Analisis {
   administraciones: { tipoAdministracion: 'INTERNA' | 'EXTERNA'; activo: boolean; porcentaje: Dec; baseCalculo: string; baseUtilizada: Dec; importeCalculado: Dec }[];
   resultado: ResultadoFin | null;
   resultadoFiscal: { ivaDebito: Dec; ivaCredito: Dec; ivaNeto: Dec; retencionIva: Dec; ivaAPagar: Dec; saldoIvaAFavor: Dec; baseImponibleRenta: Dec; impuestoRenta: Dec; retencionDncp: Dec } | null;
-  planilla: { id: number; codigoPlanilla: string; nombre: string; version: number; estado: string; modeloCalculo: string; tipoCambio: Dec; costoEjecucion: Dec; ivaIncluido: Dec; creditoFiscal: Dec; costoEconomico: Dec; lineasSinCredito: number };
+  planilla: { id: number; codigoPlanilla: string; nombre: string; version: number; estado: string; modeloCalculo: string; tipoCambio: Dec; costoEjecucion: Dec; costoGrupoComponentes: Dec; costoGrupoServicios: Dec; costoGrupoOtros: Dec; ivaIncluido: Dec; creditoFiscal: Dec; costoEconomico: Dec; lineasSinCredito: number };
   proyecto: { id: number; codigoProyecto: string; nombre: string; empresa: { razonSocial: string } };
   creador: { nombre: string; apellido: string };
   aprobador: { nombre: string; apellido: string } | null;
   versiones?: { id: number; version: number; estado: string; fechaCreacion: string }[];
   planillasDisponibles?: { id: number; codigoPlanilla: string; version: number; nombre: string; estado: string; costoEjecucion: Dec }[];
   costosDesactualizados: boolean;
+  /** Costo consolidado según su calidad, en la moneda del análisis. */
+  calidadCosto?: { costoBruto: Dec; creditoFiscal: Dec; costoEconomico: Dec; confirmado: Dec; estimado: Dec; pendiente: Dec; porcentajeConfirmado: string; porcentajeEstimado: string; porcentajePendiente: string };
+  /** Vínculo del escenario con la versión de costos. */
+  vinculoPlanilla?: {
+    estado: 'VIGENTE' | 'DESACTUALIZADO';
+    motivos: string[];
+    planilla: { id: number; codigo: string; version: number; estado: string };
+    planillaVigente: { id: number; codigo: string; version: number; estado: string } | null;
+  };
 }
 
 export interface FilaComparacion {

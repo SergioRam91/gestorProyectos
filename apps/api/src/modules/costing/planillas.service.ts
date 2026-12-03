@@ -214,13 +214,21 @@ export class PlanillasService {
         if (l.costoModificado) continue;
         let snap;
         try {
-          snap = await this.snapshot.construir(tx, l.idComponente, l.idDistribuidor, p.tipoCambio.toString(), l.idDistribuidor === null);
+          snap = await this.snapshot.construir(
+            tx,
+            l.idComponente,
+            l.idAlternativa ? null : l.idDistribuidor,
+            p.tipoCambio.toString(),
+            l.idDistribuidor === null && l.idAlternativa === null,
+            l.idAlternativa,
+          );
         } catch (e) {
           omitidas.push({ idLinea: l.id, codigo: l.codigoSnapshot, motivo: e instanceof Error ? e.message : String(e) });
           continue;
         }
-        // Se conserva el desglose tributario de la línea
-        const { idComponente: _i, rubroCosto: _r, condicionIva: _c, tasaIva: _t, porcentajeCreditoFiscal: _pc, ...datos } = snap.linea;
+        // Sin composición se conserva el desglose tributario editado en la línea
+        const { idComponente: _i, rubroCosto: _r, condicionIva: _c, tasaIva: _t, porcentajeCreditoFiscal: _pc, ...resto } = snap.linea;
+        const datos = snap.linea.ivaUnitarioSnapshot === null ? resto : { ...resto, rubroCosto: _r, condicionIva: _c, tasaIva: _t, porcentajeCreditoFiscal: _pc };
         await tx.itemComponenteRecurso.deleteMany({ where: { idItemComponente: l.id } });
         await tx.itemComponente.update({
           where: { id: l.id },
@@ -345,8 +353,10 @@ export class PlanillasService {
       const { id: _i, idPlanilla: _p, componentes, ...datosItem } = item;
       const nuevo = await tx.costoItem.create({ data: { ...datosItem, idPlanilla: idDestino } });
       for (const c of componentes) {
-        const { id: _c, idItem: _it, recursos, ...datosLinea } = c;
-        const linea = await tx.itemComponente.create({ data: { ...datosLinea, idItem: nuevo.id } });
+        const { id: _c, idItem: _it, recursos, composicionSnapshot, ...datosLinea } = c;
+        const linea = await tx.itemComponente.create({
+          data: { ...datosLinea, composicionSnapshot: composicionSnapshot ?? Prisma.DbNull, idItem: nuevo.id },
+        });
         if (recursos.length) {
           await tx.itemComponenteRecurso.createMany({
             data: recursos.map(({ id: _r, idItemComponente: _x, ...r }) => ({ ...r, idItemComponente: linea.id })),

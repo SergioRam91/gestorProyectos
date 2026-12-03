@@ -5,6 +5,14 @@
  */
 import { z } from 'zod';
 import {
+  AcreditabilidadIva,
+  BaseConceptoAdquisicion,
+  CategoriaConceptoAdquisicion,
+  EstadoConceptoAdquisicion,
+  MetodoCostosAdicionales,
+  ModalidadAdquisicion,
+  ModoIva,
+  TipoCalculoConcepto,
   BaseRenta,
   BaseRetencionDncp,
   BaseRetencionIva,
@@ -237,12 +245,121 @@ export const precioDistribuidorSchema = z.object({
   idDistribuidor: id,
   codigoProveedor: txtOpt(60),
   costoAdquisicion: decimalStr({ min: 0, max: MAXIMOS.costoUnitario, escala: 6 }),
+  /** Alta simple: sin modalidad la alternativa queda pendiente de revisión. */
+  modalidad: z.enum(ModalidadAdquisicion).nullable().optional(),
   moneda,
   vigenteDesde: fechaOpt,
   vigenteHasta: fechaOpt,
   observaciones: txtOpt(1000),
   estado: z.enum(EstadoRegistro).default('ACTIVO'),
 });
+// ---------- Alternativas de adquisición (nivel 1: costo de adquisición) ----------
+const tratamientoIvaBase = z.object({
+  condicion: z.enum(CondicionIva),
+  tasa: decimalStr({ min: 0, max: 100, escala: 2 }),
+  modo: z.enum(ModoIva),
+  acreditabilidad: z.enum(AcreditabilidadIva),
+  porcentajeAcreditable: decimalOpt({ min: 0, max: 100, escala: 6 }).optional(),
+});
+const refinarIva = (v: z.infer<typeof tratamientoIvaBase>, ctx: z.RefinementCtx, path: (string | number)[] = []) => {
+  if (v.acreditabilidad === 'PARCIAL') {
+    const p = v.porcentajeAcreditable == null ? NaN : Number(v.porcentajeAcreditable);
+    if (!(p > 0 && p < 100)) {
+      ctx.addIssue({ code: 'custom', path: [...path, 'porcentajeAcreditable'], message: 'Con acreditabilidad parcial indique un % mayor que 0 y menor que 100' });
+    }
+  }
+};
+export const tratamientoIvaSchema = tratamientoIvaBase.superRefine((v, ctx) => refinarIva(v, ctx));
+
+export const conceptoAdquisicionSchema = z
+  .object({
+    descripcion: txt(250),
+    categoria: z.enum(CategoriaConceptoAdquisicion),
+    tipoCalculo: z.enum(TipoCalculoConcepto),
+    importe: decimalOpt({ min: 0, max: MAXIMOS.costoUnitario, escala: 6 }).optional(),
+    moneda,
+    tipoCambio: decimalOpt({ positivo: true, max: MAXIMOS.tipoCambio, escala: 4 }).optional(),
+    fechaTipoCambio: fechaOpt,
+    fuenteTipoCambio: txtOpt(100),
+    base: z.enum(BaseConceptoAdquisicion).nullable().optional(),
+    porcentaje: decimalOpt({ min: 0, max: 1000, escala: 6 }).optional(),
+    formula: txtOpt(500),
+    iva: tratamientoIvaBase,
+    proveedorResponsable: txtOpt(200),
+    documentoRespaldo: txtOpt(200),
+    observaciones: txtOpt(1000),
+    estado: z.enum(EstadoConceptoAdquisicion).default('ESTIMADO'),
+  })
+  .superRefine((v, ctx) => {
+    refinarIva(v.iva, ctx, ['iva']);
+    if ((v.tipoCalculo === 'IMPORTE_MANUAL' || v.tipoCalculo === 'INFORMATIVO') && v.importe == null) {
+      ctx.addIssue({ code: 'custom', path: ['importe'], message: 'Indique el importe' });
+    }
+    if (v.tipoCalculo === 'PORCENTAJE_BASE') {
+      if (!v.base) ctx.addIssue({ code: 'custom', path: ['base'], message: 'Indique la base del porcentaje' });
+      if (v.porcentaje == null) ctx.addIssue({ code: 'custom', path: ['porcentaje'], message: 'Indique el porcentaje' });
+    }
+    if (v.tipoCalculo === 'FORMULA' && !v.formula) ctx.addIssue({ code: 'custom', path: ['formula'], message: 'Indique la fórmula' });
+  });
+export type ConceptoAdquisicionDatos = z.infer<typeof conceptoAdquisicionSchema>;
+
+const alternativaBase = z.object({
+  idDistribuidor: id,
+  nombre: txtOpt(150),
+  codigoProveedor: txtOpt(60),
+  modalidad: z.enum(ModalidadAdquisicion),
+  codigoIncoterm: z.preprocess((v) => (v === '' ? null : v), z.string().trim().toUpperCase().max(10).nullable().optional()),
+  lugarConvenido: txtOpt(150),
+  idPaisOrigen: idOpt.optional(),
+  moneda,
+  precioBrutoOrigen: decimalStr({ min: 0, max: MAXIMOS.costoUnitario, escala: 6 }),
+  ivaPrecio: tratamientoIvaBase,
+  metodoCostos: z.enum(MetodoCostosAdicionales).default('DETALLADO'),
+  porcentajeEstimacion: decimalOpt({ min: 0, max: 500, escala: 6 }).optional(),
+  conceptos: z.array(conceptoAdquisicionSchema).max(100).default([]),
+  preferida: z.boolean().optional(),
+  vigenteDesde: fechaOpt,
+  vigenteHasta: fechaOpt,
+  observaciones: txtOpt(1000),
+  estado: z.enum(EstadoRegistro).default('ACTIVO'),
+});
+export const alternativaAdquisicionSchema = alternativaBase.superRefine((v, ctx) => {
+  refinarIva(v.ivaPrecio, ctx, ['ivaPrecio']);
+  if (v.metodoCostos === 'ESTIMACION_PORCENTUAL' && v.porcentajeEstimacion == null) {
+    ctx.addIssue({ code: 'custom', path: ['porcentajeEstimacion'], message: 'Indique el porcentaje de estimación' });
+  }
+  if (v.vigenteDesde && v.vigenteHasta && v.vigenteHasta < v.vigenteDesde) {
+    ctx.addIssue({ code: 'custom', path: ['vigenteHasta'], message: 'La validez no puede ser anterior a la fecha de cotización' });
+  }
+});
+export type AlternativaAdquisicionDatos = z.infer<typeof alternativaAdquisicionSchema>;
+/** Vista previa del cálculo (sin guardar). */
+export const simularAdquisicionSchema = alternativaBase
+  .pick({ moneda: true, precioBrutoOrigen: true, ivaPrecio: true, metodoCostos: true, porcentajeEstimacion: true, conceptos: true })
+  .extend({ pendienteRevision: z.boolean().optional() });
+export const sugerenciaEstimacionSchema = z.object({
+  modalidad: z.enum(ModalidadAdquisicion).optional(),
+  idPaisOrigen: z.coerce.number().int().positive().optional(),
+  idDistribuidor: z.coerce.number().int().positive().optional(),
+  idComponente: z.coerce.number().int().positive().optional(),
+});
+export const parametroEstimacionSchema = z.object({
+  descripcion: txt(200),
+  modalidad: z.enum(ModalidadAdquisicion).nullable().optional(),
+  idPaisOrigen: idOpt.optional(),
+  idDistribuidor: idOpt.optional(),
+  rubroCosto: z.enum(RubroCosto).nullable().optional(),
+  porcentaje: decimalStr({ min: 0, max: 500, escala: 6 }),
+  estado: z.enum(EstadoRegistro).default('ACTIVO'),
+});
+export const incotermSchema = z.object({
+  codigo: z.string().trim().toUpperCase().regex(/^[A-Z0-9]{2,10}$/, 'Código de 2 a 10 letras o números'),
+  nombre: txt(120),
+  descripcion: txtOpt(1000),
+  orden: z.coerce.number().int().min(0).max(999).default(0),
+  estado: z.enum(EstadoRegistro).default('ACTIVO'),
+});
+
 export const recursosServicioSchema = z.object({
   recursos: z
     .array(z.object({ idRecurso: id, cantidad: decimalStr({ positivo: true, max: MAXIMOS.cantidad, escala: 4 }) }))
@@ -283,6 +400,8 @@ export const reordenarSchema = z.object({ orden: z.array(id).min(1) });
 export const itemComponenteCrearSchema = z.object({
   idComponente: id,
   idDistribuidor: idOpt,
+  /** Alternativa de adquisición elegida (tiene prioridad sobre idDistribuidor). */
+  idAlternativa: idOpt.optional(),
   /** true = usar el costo de referencia del catálogo aunque el distribuidor preferido tenga precio. */
   usarCostoReferencia: z.boolean().default(false),
   cantidad: decimalStr({ positivo: true, max: MAXIMOS.cantidad, escala: 4 }).default('1'),
@@ -299,6 +418,8 @@ export const itemComponenteEditarSchema = z.object({
   /** Volver al costo del catálogo/distribuidor (rehace el snapshot de costo). */
   restaurarCosto: z.boolean().optional(),
   idDistribuidor: idOpt.optional(),
+  /** Cambiar la alternativa de adquisición (rehace el snapshot de costo). */
+  idAlternativa: idOpt.optional(),
   // Desglose tributario de la línea (solo en borrador)
   rubroCosto: z.enum(RubroCosto).optional(),
   condicionIva: z.enum(CondicionIva).optional(),

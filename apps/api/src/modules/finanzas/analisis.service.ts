@@ -43,6 +43,8 @@ const INCLUDE_ANALISIS = {
       creditoFiscal: true,
       ivaNoRecuperable: true,
       costoEconomico: true,
+      costoConfirmado: true,
+      costoEstimado: true,
       lineasSinCredito: true,
     },
   },
@@ -91,7 +93,7 @@ export class AnalisisService {
 
   // ------------------------------------------------------------------ consultas
   async listar(idUsuario: number, f: { idProyecto?: number; estado?: string }) {
-    return this.prisma.analisisFinanciero.findMany({
+    const lista = await this.prisma.analisisFinanciero.findMany({
       where: {
         proyecto: await this.proyectos.filtroVisibilidad(idUsuario),
         idProyecto: f.idProyecto,
@@ -100,11 +102,23 @@ export class AnalisisService {
       orderBy: [{ idProyecto: 'desc' }, { codigoAnalisis: 'asc' }, { version: 'desc' }],
       include: {
         proyecto: { select: { id: true, codigoProyecto: true, nombre: true } },
-        planilla: { select: { id: true, codigoPlanilla: true, version: true, estado: true } },
+        planilla: { select: { id: true, idProyecto: true, codigoPlanilla: true, version: true, estado: true } },
         resultado: { select: { flujoCaja: true, costoPolizas: true, costoEconomico: true } },
       },
       take: 500,
     });
+    // Última versión de cada serie de planillas (para marcar escenarios ligados a costos anteriores)
+    const series = await this.prisma.planillaCosto.groupBy({
+      by: ['idProyecto', 'codigoPlanilla'],
+      where: { idProyecto: { in: [...new Set(lista.map((a) => a.idProyecto))] }, estado: { not: 'ANULADA' } },
+      _max: { version: true },
+    });
+    const ultima = new Map(series.map((x) => [`${x.idProyecto}:${x.codigoPlanilla}`, x._max.version ?? 0]));
+    return lista.map((a) => ({
+      ...a,
+      costosVersionAnterior:
+        a.planilla.estado === 'REEMPLAZADA' || a.planilla.estado === 'ANULADA' || (ultima.get(`${a.planilla.idProyecto}:${a.planilla.codigoPlanilla}`) ?? 0) > a.planilla.version,
+    }));
   }
 
   async obtener(id: number) {
@@ -120,7 +134,88 @@ export class AnalisisService {
       select: { id: true, codigoPlanilla: true, version: true, nombre: true, estado: true, costoEjecucion: true },
       orderBy: [{ codigoPlanilla: 'asc' }, { version: 'desc' }],
     });
-    return { ...a, versiones, planillasDisponibles: planillas, costosDesactualizados: this.costosDesactualizados(a) };
+    const costosDesactualizados = this.costosDesactualizados(a);
+    return {
+      ...a,
+      versiones,
+      planillasDisponibles: planillas,
+      costosDesactualizados,
+      calidadCosto: this.calidadCosto(a),
+      vinculoPlanilla: this.vinculoPlanilla(a, planillas, costosDesactualizados),
+    };
+  }
+
+  /**
+   * Costo consolidado según su calidad (en la moneda del análisis): confirmado (alternativas con
+   * todos sus conceptos confirmados), estimado (estimación porcentual o conceptos estimados) y
+   * pendiente (líneas sin alternativa o migradas sin revisar). pendiente = ejecución − confirmado − estimado.
+   */
+  private calidadCosto(a: AnalisisCompleto) {
+    const tc = new Decimal(a.tipoCambio.toString());
+    const conv = (usd: Decimal.Value) => (a.moneda === 'USD' ? r4(usd) : r4(new Decimal(usd).mul(tc)));
+    const total = new Decimal(a.planilla.costoEjecucion.toString());
+    const conf = new Decimal(a.planilla.costoConfirmado.toString());
+    const est = new Decimal(a.planilla.costoEstimado.toString());
+    const pend = Decimal.max(0, total.sub(conf).sub(est));
+    const pct = (v: Decimal) => (total.isZero() ? '0.00' : v.div(total).mul(100).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2));
+    return {
+      costoBruto: conv(total),
+      creditoFiscal: conv(a.planilla.creditoFiscal.toString()),
+      costoEconomico: conv(a.planilla.costoEconomico.toString()),
+      confirmado: conv(conf),
+      estimado: conv(est),
+      pendiente: conv(pend),
+      porcentajeConfirmado: pct(conf),
+      porcentajeEstimado: pct(est),
+      porcentajePendiente: pct(pend),
+    };
+  }
+
+  /**
+   * Vínculo del escenario con la versión de costos: VIGENTE o DESACTUALIZADO (con motivos). Un
+   * escenario desactualizado conserva sus resultados; se proyecta uno nuevo con la versión vigente.
+   */
+  private vinculoPlanilla(
+    a: AnalisisCompleto,
+    planillas: { id: number; codigoPlanilla: string; version: number; estado: string }[],
+    costosDesactualizados: boolean,
+  ) {
+    const serie = planillas.filter((p) => p.codigoPlanilla === a.planilla.codigoPlanilla);
+    const vigente = serie.find((p) => p.estado === 'APROBADA') ?? serie[0] ?? null; // serie viene ordenada por versión desc
+    const motivos: string[] = [];
+    if (a.planilla.estado === 'REEMPLAZADA') motivos.push(`La planilla ${a.planilla.codigoPlanilla} v${a.planilla.version} fue reemplazada`);
+    if (a.planilla.estado === 'ANULADA') motivos.push(`La planilla ${a.planilla.codigoPlanilla} v${a.planilla.version} fue anulada`);
+    const posterior = serie.find((p) => p.version > a.planilla.version);
+    if (posterior) motivos.push(`Existe una versión posterior de los costos: ${posterior.codigoPlanilla} v${posterior.version} (${posterior.estado})`);
+    if (costosDesactualizados && a.estado === 'BORRADOR') motivos.push('Los costos de la planilla cambiaron desde el último cálculo');
+    return {
+      estado: motivos.length ? ('DESACTUALIZADO' as const) : ('VIGENTE' as const),
+      motivos,
+      planilla: { id: a.planilla.id, codigo: a.planilla.codigoPlanilla, version: a.planilla.version, estado: a.planilla.estado },
+      planillaVigente: vigente && vigente.id !== a.planilla.id ? { id: vigente.id, codigo: vigente.codigoPlanilla, version: vigente.version, estado: vigente.estado } : null,
+    };
+  }
+
+  /**
+   * Nueva proyección con la versión vigente de los costos: crea un escenario nuevo (serie nueva) con
+   * la misma configuración, pólizas y conceptos. El escenario original NO se modifica.
+   */
+  async proyectarConVersionVigente(id: number, idUsuario: number) {
+    const a = await this.obtener(id);
+    const v = a.vinculoPlanilla.planillaVigente;
+    if (!v) throw new ReglaNegocio('El escenario ya usa la versión vigente de los costos', 'SIN_VERSION_POSTERIOR');
+    const nuevo = await this.duplicar(id, { nombreEscenario: `${a.nombreEscenario} · ${v.codigo} v${v.version}`, idPlanilla: v.id }, idUsuario);
+    await this.prisma.tx((tx) =>
+      this.audit.registrar(tx, {
+        entidad: 'ANALISIS_FINANCIERO',
+        idRegistro: id,
+        idProyecto: a.idProyecto,
+        accion: 'PROYECTADO_CON_VERSION_VIGENTE',
+        antes: { planilla: `${a.planilla.codigoPlanilla} v${a.planilla.version}` },
+        despues: { idAnalisisNuevo: nuevo.id, planilla: `${v.codigo} v${v.version}` },
+      }),
+    );
+    return nuevo;
   }
 
   /** ¿La planilla de referencia cambió desde el último cálculo? (solo informativo en borrador) */

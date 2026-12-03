@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { calcularPlanilla } from '@erp/shared';
+import { calcularPlanilla, convertirAUsd } from '@erp/shared';
 import { Conflicto, NoEncontrado } from '../../common/errores';
 import { Tx } from '../../prisma/prisma.service';
 
@@ -57,8 +57,16 @@ export class CalculoService {
       }
     }
 
+    const tc = p.tipoCambio.toString();
+    // IVA, crédito y parte estimada de la composición: unitarios en la moneda de la alternativa → USD
+    const usd = (v: { toString(): string } | null | undefined, moneda: string) => (v === null || v === undefined ? null : convertirAUsd(v.toString(), moneda, tc));
+    const deComposicion = (j: unknown, k: string) => (j && typeof j === 'object' ? (j as Record<string, unknown>)[k] : undefined);
+    const estimadoUnitario = (j: unknown) => {
+      const v = deComposicion(j, 'importeEstimadoUnitario');
+      return typeof v === 'string' ? v : null;
+    };
     const r = calcularPlanilla({
-      tipoCambio: p.tipoCambio.toString(),
+      tipoCambio: tc,
       items: p.items.map((i) => ({
         estado: i.estado,
         componentes: i.componentes.map((c) => ({
@@ -70,6 +78,11 @@ export class CalculoService {
           condicionIva: c.condicionIva!,
           tasaIva: c.tasaIva!.toString(),
           porcentajeCredito: c.porcentajeCreditoFiscal?.toString() ?? null,
+          ivaUnitarioUsd: usd(c.ivaUnitarioSnapshot, c.monedaOriginal),
+          creditoUnitarioUsd: usd(c.creditoUnitarioSnapshot, c.monedaOriginal),
+          estadoCosto: c.estadoCosto,
+          creditoDefinido: deComposicion(c.composicionSnapshot, 'creditoDefinido') !== false,
+          estimadoUnitarioUsd: usd(estimadoUnitario(c.composicionSnapshot), c.monedaOriginal),
         })),
       })),
     });
@@ -132,6 +145,8 @@ export class CalculoService {
         creditoFiscal: t.creditoFiscal,
         ivaNoRecuperable: t.ivaNoRecuperable,
         costoEconomico: t.costoEconomico,
+        costoConfirmado: t.costoConfirmado,
+        costoEstimado: t.costoEstimado,
         lineasSinCredito: t.lineasSinCreditoConfigurado,
         costoTotal: t.costoTotal,
         costoTotalLocal: t.costoTotalLocal,

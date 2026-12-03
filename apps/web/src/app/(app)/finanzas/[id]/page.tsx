@@ -1,5 +1,5 @@
 'use client';
-import { etiqueta } from '@erp/shared';
+import { etiqueta, formatPorcentaje } from '@erp/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { BarChart3, Calculator, CheckCircle2, Copy, GitBranch, History, Lock, MoreHorizontal, PieChart, RefreshCcw, Scale, Settings2, ShieldCheck, SlidersHorizontal, XCircle } from 'lucide-react';
 import Link from 'next/link';
@@ -8,7 +8,7 @@ import { use, useState } from 'react';
 import { toast } from 'sonner';
 import { EstadoBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Skeleton } from '@/components/ui/card';
+import { Card, CardHeader, Skeleton } from '@/components/ui/card';
 import { Field, Textarea } from '@/components/ui/input';
 import { Aviso, Codigo, Confirmar, Monto, PageHeader } from '@/components/ui/misc';
 import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/overlay';
@@ -20,6 +20,44 @@ import { soloParametros, type Analisis } from '@/features/finanzas/tipos';
 import { get, mensajeError, patch, post } from '@/lib/api';
 import { usePerfil } from '@/lib/sesion';
 import { fecha } from '@/lib/utils';
+
+/** Base del análisis: costo consolidado del proyecto (nunca por componente) y su calidad. */
+function BaseCostos({ analisis: a }: { analisis: Analisis }) {
+  const c = a.calidadCosto;
+  if (!c) return null;
+  const tc = Number(a.tipoCambio);
+  const conv = (usd: string | number) => (a.moneda === 'USD' ? String(usd) : (Number(usd) * tc).toFixed(4));
+  const grupos: [string, string][] = [
+    ['Bienes', conv(a.planilla.costoGrupoComponentes)],
+    ['Servicios', conv(a.planilla.costoGrupoServicios)],
+    ['Otros costos directos', conv(a.planilla.costoGrupoOtros)],
+  ];
+  return (
+    <Card className="mb-4">
+      <CardHeader
+        title="Costos del proyecto"
+        description={<>Costo consolidado de la planilla <Link className="text-primary hover:underline" href={`/planillas/${a.planilla.id}`}>{a.planilla.codigoPlanilla} v{a.planilla.version}</Link> ({a.planilla.estado.toLowerCase()}). El análisis es solo del proyecto: no hay rentabilidad por componente.</>}
+      />
+      <div className="grid gap-4 p-4 md:grid-cols-3">
+        <dl className="space-y-1.5 text-[13px]">
+          {grupos.map(([k, v]) => (
+            <div key={k} className="flex justify-between gap-2"><dt className="text-muted-foreground">{k}</dt><dd><Monto valor={v} moneda={a.moneda} /></dd></div>
+          ))}
+        </dl>
+        <dl className="space-y-1.5 text-[13px]">
+          <div className="flex justify-between gap-2 font-medium"><dt>Costo bruto (con IVA)</dt><dd><Monto valor={c.costoBruto} moneda={a.moneda} /></dd></div>
+          <div className="flex justify-between gap-2 text-success"><dt>− Crédito fiscal reconocido</dt><dd><Monto valor={c.creditoFiscal} moneda={a.moneda} /></dd></div>
+          <div className="flex justify-between gap-2 border-t pt-1.5 font-semibold"><dt>Costo económico total</dt><dd><Monto valor={c.costoEconomico} moneda={a.moneda} /></dd></div>
+        </dl>
+        <dl className="space-y-1.5 text-[13px]">
+          {([['Confirmado', c.confirmado, c.porcentajeConfirmado, 'text-success'], ['Estimado', c.estimado, c.porcentajeEstimado, 'text-warning'], ['Pendiente de confirmación', c.pendiente, c.porcentajePendiente, 'text-destructive']] as const).map(([k, v, p, tono]) => (
+            <div key={k} className="flex justify-between gap-2"><dt className={tono}>{k}</dt><dd><Monto valor={v} moneda={a.moneda} /> <span className="num text-xs text-muted-foreground">{formatPorcentaje(p)}</span></dd></div>
+          ))}
+        </dl>
+      </div>
+    </Card>
+  );
+}
 
 export default function AnalisisFinanciero({ params }: { params: Promise<{ id: string }> }) {
   const { id: idStr } = use(params);
@@ -52,6 +90,7 @@ export default function AnalisisFinanciero({ params }: { params: Promise<{ id: s
   const anularM = accion('anular', 'Análisis anulado', () => ({ motivo }));
   const version = accion('nueva-version', 'Nueva versión creada');
   const duplicar = accion('duplicar', 'Escenario duplicado', () => ({}));
+  const proyectar = accion('proyectar-version-vigente', 'Nuevo escenario proyectado con la versión vigente de los costos');
   const configurar = useMutation({
     mutationFn: (v: Record<string, unknown>) => patch<Analisis>(`/analisis/${id}/configuracion`, { ...v, revision: a?.revision }),
     onSuccess: (r) => {
@@ -133,6 +172,17 @@ export default function AnalisisFinanciero({ params }: { params: Promise<{ id: s
           {editable && <button className="font-medium underline" onClick={() => recalcular.mutate()}>Recalcular ahora</button>}
         </Aviso>
       )}
+      {a.vinculoPlanilla?.estado === 'DESACTUALIZADO' && (
+        <Aviso tono="warning" icono={History} className="mb-4">
+          <p className="font-medium">Escenario vinculado a una versión anterior de los costos ({a.vinculoPlanilla.planilla.codigo} v{a.vinculoPlanilla.planilla.version}). Sus resultados se conservan como históricos.</p>
+          <ul className="mt-1 list-disc pl-5 text-xs">{a.vinculoPlanilla.motivos.map((m) => <li key={m}>{m}</li>)}</ul>
+          {a.vinculoPlanilla.planillaVigente && todos('finanzas.analisis.editar') && (
+            <Button size="sm" className="mt-2" loading={proyectar.isPending} onClick={() => proyectar.mutate()}>
+              Proyectar un escenario nuevo con {a.vinculoPlanilla.planillaVigente.codigo} v{a.vinculoPlanilla.planillaVigente.version}
+            </Button>
+          )}
+        </Aviso>
+      )}
       {a.planilla.estado !== 'APROBADA' && borrador && <Aviso tono="info" className="mb-4">Para aprobar el análisis, la planilla {a.planilla.codigoPlanilla} v{a.planilla.version} debe estar aprobada.</Aviso>}
 
       <Tabs defaultValue="resumen">
@@ -145,7 +195,10 @@ export default function AnalisisFinanciero({ params }: { params: Promise<{ id: s
           <TabsTrigger value="simulador"><SlidersHorizontal /> Simulador</TabsTrigger>
           <TabsTrigger value="comparacion"><Scale /> Comparación</TabsTrigger>
         </TabsList>
-        <TabsContent value="resumen">{r ? <ResumenFinanciero r={r} moneda={a.moneda} /> : <Aviso tono="warning">Sin resultado: ajuste la configuración o la formación del precio.</Aviso>}</TabsContent>
+        <TabsContent value="resumen">
+          <BaseCostos analisis={a} />
+          {r ? <ResumenFinanciero r={r} moneda={a.moneda} /> : <Aviso tono="warning">Sin resultado: ajuste la configuración o la formación del precio.</Aviso>}
+        </TabsContent>
         <TabsContent value="configuracion">
           {a.configuracion && (
             <FormConfiguracion configuracion={a.configuracion} soloLectura={!editable} onGuardar={(v) => configurar.mutate(v)} guardando={configurar.isPending} error={configurar.error} textoGuardar="Guardar y recalcular" />

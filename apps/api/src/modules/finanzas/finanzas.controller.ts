@@ -225,5 +225,11 @@ export class FinanzasController {
   duplicar(@Param('id', ParseIntPipe) id: number, @Body(zod(duplicarAnalisisSchema)) b: z.infer<typeof duplicarAnalisisSchema>, @UsuarioActual() u: UsuarioSesion) {
     return this.analisis.duplicar(id, b, u.id);
   }
-}
 
+  /** Nuevo escenario con la versión vigente de la planilla; el original queda como histórico. */
+  @Post('analisis/:id/proyectar-version-vigente')
+  @RequierePermiso('finanzas.analisis.editar', 'analisis')
+  proyectar(@Param('id', ParseIntPipe) id: number, @UsuarioActual() u: UsuarioSesion) {
+    return this.analisis.proyectarConVersionVigente(id, u.id);
+  }
+}

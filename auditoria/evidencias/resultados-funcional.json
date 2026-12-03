@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-12-03T11:38:02.019Z",
+  "fecha": "2026-12-03T14:56:18.922Z",
   "casos": [
     {
       "id": "A01",
@@ -11,7 +11,7 @@
       "estado": "APROBADO",
       "evidencia": "SQL empresa: Auditoría Uno SA | 80100001-1 | a1@x.test | ACTIVO",
       "defectos": [],
-      "ms": 46,
+      "ms": 74,
       "verificaciones": [
         {
           "ok": true,
@@ -33,7 +33,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 12,
+      "ms": 17,
       "verificaciones": [
         {
           "ok": true,
@@ -51,7 +51,7 @@
       "estado": "APROBADO",
       "evidencia": "auditoría: Auditoría Uno SA -> Auditoría Uno SAE",
       "defectos": [],
-      "ms": 81,
+      "ms": 114,
       "verificaciones": [
         {
           "ok": true,
@@ -77,7 +77,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 51,
+      "ms": 64,
       "verificaciones": [
         {
           "ok": true,
@@ -99,7 +99,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 54,
+      "ms": 84,
       "verificaciones": [
         {
           "ok": true,
@@ -121,7 +121,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 17,
+      "ms": 35,
       "verificaciones": [
         {
           "ok": true,
@@ -139,7 +139,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 108,
+      "ms": 134,
       "verificaciones": [
         {
           "ok": true,
@@ -165,7 +165,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 139,
+      "ms": 190,
       "verificaciones": []
     },
     {
@@ -178,7 +178,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 12,
+      "ms": 18,
       "verificaciones": [
         {
           "ok": true,
@@ -200,7 +200,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 153,
+      "ms": 189,
       "verificaciones": [
         {
           "ok": true,
@@ -222,7 +222,7 @@
       "estado": "APROBADO",
       "evidencia": "SQL: 1 | PRY-2026-0002 | 1",
       "defectos": [],
-      "ms": 45,
+      "ms": 67,
       "verificaciones": [
         {
           "ok": true,
@@ -244,7 +244,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 69,
+      "ms": 93,
       "verificaciones": [
         {
           "ok": true,
@@ -262,7 +262,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 92,
+      "ms": 130,
       "verificaciones": [
         {
           "ok": true,
@@ -288,7 +288,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 48,
+      "ms": 94,
       "verificaciones": [
         {
           "ok": true,
@@ -306,7 +306,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 82,
+      "ms": 85,
       "verificaciones": [
         {
           "ok": true,
@@ -324,7 +324,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 61,
+      "ms": 95,
       "verificaciones": [
         {
           "ok": true,
@@ -346,7 +346,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 55,
+      "ms": 92,
       "verificaciones": [
         {
           "ok": true,
@@ -368,7 +368,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 55,
+      "ms": 96,
       "verificaciones": [
         {
           "ok": true,
@@ -386,7 +386,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 48,
+      "ms": 87,
       "verificaciones": [
         {
           "ok": true,
@@ -404,7 +404,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 37,
+      "ms": 63,
       "verificaciones": [
         {
           "ok": true,
@@ -426,7 +426,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 45,
+      "ms": 76,
       "verificaciones": [
         {
           "ok": true,
@@ -448,7 +448,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 52,
+      "ms": 83,
       "verificaciones": [
         {
           "ok": true,
@@ -466,7 +466,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 15,
+      "ms": 18,
       "verificaciones": [
         {
           "ok": true,
@@ -484,7 +484,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 19,
+      "ms": 27,
       "verificaciones": [
         {
           "ok": true,
@@ -506,7 +506,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 46,
+      "ms": 66,
       "verificaciones": [
         {
           "ok": true,
@@ -524,7 +524,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 47,
+      "ms": 68,
       "verificaciones": [
         {
           "ok": true,
@@ -542,7 +542,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 60,
+      "ms": 75,
       "verificaciones": [
         {
           "ok": true,
@@ -560,7 +560,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 70,
+      "ms": 73,
       "verificaciones": [
         {
           "ok": true,
@@ -578,7 +578,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 62,
+      "ms": 78,
       "verificaciones": [
         {
           "ok": true,
@@ -596,7 +596,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 64,
+      "ms": 67,
       "verificaciones": [
         {
           "ok": true,
@@ -614,7 +614,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 49,
+      "ms": 83,
       "verificaciones": [
         {
           "ok": true,
@@ -632,7 +632,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 47,
+      "ms": 74,
       "verificaciones": [
         {
           "ok": true,
@@ -650,7 +650,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 88,
+      "ms": 124,
       "verificaciones": [
         {
           "ok": true,
@@ -672,7 +672,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 11,
+      "ms": 19,
       "verificaciones": [
         {
           "ok": true,
@@ -690,7 +690,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 68,
+      "ms": 80,
       "verificaciones": [
         {
           "ok": true,
@@ -712,7 +712,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 66,
+      "ms": 100,
       "verificaciones": [
         {
           "ok": true,
@@ -730,7 +730,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 33,
+      "ms": 55,
       "verificaciones": [
         {
           "ok": true,
@@ -748,7 +748,7 @@
       "estado": "APROBADO",
       "evidencia": "admin@auditoria.test ACTIVO $argon2id$ t ; pre@auditoria.test ACTIVO $argon2id$ t ; ase@auditoria.test ACTIVO $argon2id$ t ; coo@auditoria.test ACTIVO $argon2id$ t ; ger@auditoria.test ACTIVO $argon2id$ t ; adm2@auditoria.test ACTIVO $argon2id$ t ; sin@auditoria.test ACTIVO $argon2id$ t",
       "defectos": [],
-      "ms": 43,
+      "ms": 66,
       "verificaciones": [
         {
           "ok": true,
@@ -774,7 +774,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 41,
+      "ms": 69,
       "verificaciones": [
         {
           "ok": true,
@@ -792,7 +792,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 33,
+      "ms": 46,
       "verificaciones": [
         {
           "ok": true,
@@ -810,7 +810,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 359,
+      "ms": 437,
       "verificaciones": [
         {
           "ok": true,
@@ -828,7 +828,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 61,
+      "ms": 77,
       "verificaciones": [
         {
           "ok": true,
@@ -850,7 +850,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 18,
+      "ms": 22,
       "verificaciones": [
         {
           "ok": true,
@@ -868,7 +868,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 90,
+      "ms": 118,
       "verificaciones": [
         {
           "ok": true,
@@ -890,7 +890,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 156,
+      "ms": 206,
       "verificaciones": [
         {
           "ok": true,
@@ -908,7 +908,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 69,
+      "ms": 81,
       "verificaciones": [
         {
           "ok": true,
@@ -926,7 +926,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 240,
+      "ms": 278,
       "verificaciones": [
         {
           "ok": true,
@@ -948,7 +948,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 71,
+      "ms": 114,
       "verificaciones": [
         {
           "ok": true,
@@ -974,7 +974,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 34,
+      "ms": 52,
       "verificaciones": [
         {
           "ok": true,
@@ -992,7 +992,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 103,
+      "ms": 157,
       "verificaciones": [
         {
           "ok": true,
@@ -1014,7 +1014,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 50,
+      "ms": 73,
       "verificaciones": [
         {
           "ok": true,
@@ -1032,7 +1032,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 439,
+      "ms": 271,
       "verificaciones": [
         {
           "ok": true,
@@ -1054,7 +1054,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 60,
+      "ms": 82,
       "verificaciones": [
         {
           "ok": true,
@@ -1072,7 +1072,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 815,
+      "ms": 830,
       "verificaciones": [
         {
           "ok": true,
@@ -1090,7 +1090,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 78,
+      "ms": 87,
       "verificaciones": [
         {
           "ok": true,
@@ -1108,7 +1108,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 87,
+      "ms": 99,
       "verificaciones": [
         {
           "ok": true,
@@ -1124,9 +1124,9 @@
       "esperado": "Sesión vencida en BD o token vencido → 401",
       "obtenido": "sesión vencida: me 401, refresh 401",
       "estado": "APROBADO",
-      "evidencia": "sesión e7f45167-1f1f-486b-8737-edae5cf0cf1b con expira_en en el pasado",
+      "evidencia": "sesión 7827f054-454a-40be-af73-d5cfeed86fe3 con expira_en en el pasado",
       "defectos": [],
-      "ms": 87,
+      "ms": 131,
       "verificaciones": [
         {
           "ok": true,
@@ -1144,7 +1144,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 198,
+      "ms": 166,
       "verificaciones": [
         {
           "ok": true,
@@ -1162,7 +1162,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 614,
+      "ms": 655,
       "verificaciones": [
         {
           "ok": true,
@@ -1180,7 +1180,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1174,
+      "ms": 1364,
       "verificaciones": [
         {
           "ok": true,
@@ -1198,11 +1198,11 @@
       "requisito": "RF 6 secretos",
       "descripcion": "Secretos MFA no se almacenan en texto plano",
       "esperado": "Cifrado AES-GCM; códigos con hash",
-      "obtenido": "secreto v1:iGkrJHzhAy1p2ch…; 10 hashes",
+      "obtenido": "secreto v1:xY7rJ4VAd/Ppegx…; 10 hashes",
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 114,
+      "ms": 154,
       "verificaciones": [
         {
           "ok": true,
@@ -1228,7 +1228,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 75,
+      "ms": 82,
       "verificaciones": [
         {
           "ok": true,
@@ -1246,7 +1246,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 95,
+      "ms": 97,
       "verificaciones": [
         {
           "ok": true,
@@ -1264,7 +1264,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 98,
+      "ms": 118,
       "verificaciones": [
         {
           "ok": true,
@@ -1300,7 +1300,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 9,
+      "ms": 12,
       "verificaciones": [
         {
           "ok": true,
@@ -1318,7 +1318,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 19,
+      "ms": 25,
       "verificaciones": [
         {
           "ok": true,
@@ -1336,7 +1336,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 80,
+      "ms": 68,
       "verificaciones": [
         {
           "ok": true,
@@ -1354,7 +1354,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 24,
+      "ms": 34,
       "verificaciones": [
         {
           "ok": true,
@@ -1372,7 +1372,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 116,
+      "ms": 134,
       "verificaciones": [
         {
           "ok": true,
@@ -1390,7 +1390,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 60,
+      "ms": 82,
       "verificaciones": [
         {
           "ok": true,
@@ -1408,7 +1408,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 54,
+      "ms": 82,
       "verificaciones": [
         {
           "ok": true,
@@ -1426,7 +1426,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 52,
+      "ms": 83,
       "verificaciones": [
         {
           "ok": true,
@@ -1444,7 +1444,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 53,
+      "ms": 88,
       "verificaciones": [
         {
           "ok": true,
@@ -1462,7 +1462,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 63,
+      "ms": 111,
       "verificaciones": [
         {
           "ok": true,
@@ -1480,7 +1480,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 71,
+      "ms": 120,
       "verificaciones": [
         {
           "ok": true,
@@ -1498,7 +1498,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 56,
+      "ms": 71,
       "verificaciones": [
         {
           "ok": true,
@@ -1516,7 +1516,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 11,
+      "ms": 16,
       "verificaciones": [
         {
           "ok": true,
@@ -1534,7 +1534,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 43,
+      "ms": 54,
       "verificaciones": [
         {
           "ok": true,
@@ -1552,7 +1552,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 42,
+      "ms": 56,
       "verificaciones": [
         {
           "ok": true,
@@ -1570,7 +1570,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 134,
+      "ms": 172,
       "verificaciones": [
         {
           "ok": true,
@@ -1592,7 +1592,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 72,
+      "ms": 109,
       "verificaciones": [
         {
           "ok": true,
@@ -1610,7 +1610,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 217,
+      "ms": 335,
       "verificaciones": [
         {
           "ok": true,
@@ -1640,7 +1640,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 90,
+      "ms": 149,
       "verificaciones": [
         {
           "ok": true,
@@ -1658,7 +1658,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 54,
+      "ms": 85,
       "verificaciones": [
         {
           "ok": true,
@@ -1676,7 +1676,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 20,
+      "ms": 36,
       "verificaciones": [
         {
           "ok": true,
@@ -1694,7 +1694,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 4,
+      "ms": 10,
       "verificaciones": [
         {
           "ok": true,
@@ -1712,7 +1712,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 34,
+      "ms": 66,
       "verificaciones": [
         {
           "ok": true,
@@ -1730,7 +1730,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 32,
+      "ms": 41,
       "verificaciones": [
         {
           "ok": true,
@@ -1748,7 +1748,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 44,
+      "ms": 89,
       "verificaciones": [
         {
           "ok": true,
@@ -1766,7 +1766,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 86,
+      "ms": 143,
       "verificaciones": [
         {
           "ok": true,
@@ -1784,7 +1784,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 35,
+      "ms": 56,
       "verificaciones": [
         {
           "ok": true,
@@ -1802,7 +1802,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 34,
+      "ms": 49,
       "verificaciones": [
         {
           "ok": true,
@@ -1820,7 +1820,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 80,
+      "ms": 105,
       "verificaciones": [
         {
           "ok": true,
@@ -1838,7 +1838,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 31,
+      "ms": 63,
       "verificaciones": [
         {
           "ok": true,
@@ -1856,7 +1856,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 110,
+      "ms": 203,
       "verificaciones": [
         {
           "ok": true,
@@ -1874,7 +1874,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 26,
+      "ms": 47,
       "verificaciones": [
         {
           "ok": true,
@@ -1892,7 +1892,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 100,
+      "ms": 160,
       "verificaciones": [
         {
           "ok": true,
@@ -1910,7 +1910,7 @@
       "estado": "APROBADO",
       "evidencia": "{\"componentesCalc\":\"2460.0000\",\"componentesBD\":\"2460.0000\",\"totalCalc\":\"2460.0000\",\"totalBD\":\"2460.0000\",\"localCalc\":\"18081000\",\"localBD\":\"18081000\",\"lineasMal\":0,\"itemsMal\":0,\"ivaCalc\":\"223.6364\",\"ivaBD\":\"223.6364\",\"creditoCalc\":\"0.0000\",\"creditoBD\":\"0.0000\",\"ivaConsistente\":true,\"consistente\":true}",
       "defectos": [],
-      "ms": 139,
+      "ms": 202,
       "verificaciones": [
         {
           "ok": true,
@@ -1928,7 +1928,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 340,
+      "ms": 531,
       "verificaciones": [
         {
           "ok": true,
@@ -1946,7 +1946,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 118,
+      "ms": 183,
       "verificaciones": [
         {
           "ok": true,
@@ -1964,7 +1964,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 112,
+      "ms": 197,
       "verificaciones": [
         {
           "ok": true,
@@ -1986,7 +1986,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 103,
+      "ms": 156,
       "verificaciones": [
         {
           "ok": true,
@@ -2004,7 +2004,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 151,
+      "ms": 210,
       "verificaciones": [
         {
           "ok": true,
@@ -2026,7 +2026,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 68,
+      "ms": 120,
       "verificaciones": [
         {
           "ok": true,
@@ -2044,7 +2044,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 30,
+      "ms": 68,
       "verificaciones": [
         {
           "ok": true,
@@ -2062,7 +2062,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 192,
+      "ms": 356,
       "verificaciones": [
         {
           "ok": true,
@@ -2080,7 +2080,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1658,
+      "ms": 2445,
       "verificaciones": [
         {
           "ok": true,
@@ -2098,7 +2098,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 112,
+      "ms": 146,
       "verificaciones": [
         {
           "ok": true,
@@ -2116,7 +2116,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 40,
+      "ms": 54,
       "verificaciones": [
         {
           "ok": true,
@@ -2134,7 +2134,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 102,
+      "ms": 132,
       "verificaciones": [
         {
           "ok": true,
@@ -2152,7 +2152,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 61,
+      "ms": 81,
       "verificaciones": [
         {
           "ok": true,
@@ -2170,7 +2170,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 8,
+      "ms": 13,
       "verificaciones": [
         {
           "ok": true,
@@ -2188,7 +2188,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 79,
+      "ms": 126,
       "verificaciones": [
         {
           "ok": true,
@@ -2210,7 +2210,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 121,
+      "ms": 186,
       "verificaciones": [
         {
           "ok": true,
@@ -2232,7 +2232,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 81,
+      "ms": 131,
       "verificaciones": [
         {
           "ok": true,
@@ -2250,7 +2250,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 71,
+      "ms": 100,
       "verificaciones": [
         {
           "ok": true,
@@ -2268,7 +2268,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 134,
+      "ms": 197,
       "verificaciones": [
         {
           "ok": true,
@@ -2286,7 +2286,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 62,
+      "ms": 94,
       "verificaciones": [
         {
           "ok": true,
@@ -2304,7 +2304,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 148,
+      "ms": 195,
       "verificaciones": [
         {
           "ok": true,
@@ -2326,7 +2326,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 136,
+      "ms": 185,
       "verificaciones": [
         {
           "ok": true,
@@ -2348,7 +2348,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 140,
+      "ms": 181,
       "verificaciones": [
         {
           "ok": true,
@@ -2366,7 +2366,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 81,
+      "ms": 127,
       "verificaciones": [
         {
           "ok": true,
@@ -2384,7 +2384,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 67,
+      "ms": 91,
       "verificaciones": [
         {
           "ok": true,
@@ -2402,7 +2402,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 110,
+      "ms": 182,
       "verificaciones": [
         {
           "ok": true,
@@ -2420,7 +2420,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 235,
+      "ms": 295,
       "verificaciones": [
         {
           "ok": true,
@@ -2438,7 +2438,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 211,
+      "ms": 274,
       "verificaciones": [
         {
           "ok": true,
@@ -2456,7 +2456,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 150,
+      "ms": 206,
       "verificaciones": [
         {
           "ok": true,
@@ -2474,7 +2474,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 203,
+      "ms": 276,
       "verificaciones": [
         {
           "ok": true,
@@ -2492,7 +2492,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 355,
+      "ms": 465,
       "verificaciones": [
         {
           "ok": true,
@@ -2510,7 +2510,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 249,
+      "ms": 315,
       "verificaciones": [
         {
           "ok": true,
@@ -2528,7 +2528,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 202,
+      "ms": 232,
       "verificaciones": [
         {
           "ok": true,
@@ -2546,7 +2546,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 255,
+      "ms": 320,
       "verificaciones": [
         {
           "ok": true,
@@ -2564,7 +2564,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 455,
+      "ms": 570,
       "verificaciones": [
         {
           "ok": true,
@@ -2582,7 +2582,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 168,
+      "ms": 245,
       "verificaciones": [
         {
           "ok": true,
@@ -2600,7 +2600,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 174,
+      "ms": 218,
       "verificaciones": [
         {
           "ok": true,
@@ -2618,7 +2618,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 344,
+      "ms": 450,
       "verificaciones": [
         {
           "ok": true,
@@ -2636,7 +2636,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 83,
+      "ms": 139,
       "verificaciones": [
         {
           "ok": true,
@@ -2654,7 +2654,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 87,
+      "ms": 124,
       "verificaciones": [
         {
           "ok": true,
@@ -2672,7 +2672,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 49,
+      "ms": 88,
       "verificaciones": [
         {
           "ok": true,
@@ -2690,7 +2690,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 85,
+      "ms": 114,
       "verificaciones": [
         {
           "ok": true,
@@ -2708,7 +2708,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 48,
+      "ms": 65,
       "verificaciones": [
         {
           "ok": true,
@@ -2726,7 +2726,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 206,
+      "ms": 320,
       "verificaciones": [
         {
           "ok": true,
@@ -2744,7 +2744,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 50,
+      "ms": 51,
       "verificaciones": [
         {
           "ok": true,
@@ -2762,7 +2762,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 44,
+      "ms": 59,
       "verificaciones": [
         {
           "ok": true,
@@ -2780,7 +2780,7 @@
       "estado": "APROBADO",
       "evidencia": "auditoria/evidencias/K01-planilla.xlsx",
       "defectos": [],
-      "ms": 34,
+      "ms": 43,
       "verificaciones": [
         {
           "ok": true,
@@ -2794,15 +2794,15 @@
       "requisito": "RF 10 exportar",
       "descripcion": "Exportar planilla a PDF",
       "esperado": "PDF válido legible",
-      "obtenido": "4496 bytes",
+      "obtenido": "4493 bytes",
       "estado": "APROBADO",
       "evidencia": "auditoria/evidencias/K02-planilla.pdf",
       "defectos": [],
-      "ms": 62,
+      "ms": 127,
       "verificaciones": [
         {
           "ok": true,
-          "msg": "4496 bytes"
+          "msg": "4493 bytes"
         }
       ]
     },
@@ -2816,7 +2816,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 37,
+      "ms": 51,
       "verificaciones": [
         {
           "ok": true,
@@ -2852,7 +2852,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 0,
+      "ms": 1,
       "verificaciones": [
         {
           "ok": true,
@@ -2870,7 +2870,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 33,
+      "ms": 62,
       "verificaciones": [
         {
           "ok": true,
