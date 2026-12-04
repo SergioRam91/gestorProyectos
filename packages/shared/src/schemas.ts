@@ -36,6 +36,15 @@ import {
   PrioridadProyecto,
   TipoCalculoAdmin,
   TipoComponente,
+  VisualizacionMoneda,
+  MetodoImprevistos,
+  CategoriaRiesgo,
+  TipoImpactoRiesgo,
+  BaseRiesgo,
+  NivelRiesgo,
+  EstadoRiesgo,
+  EstadoValidacionPerfil,
+  RubroCosto as RubroCostoEnum,
 } from './enums';
 
 // ---------- Primitivas ----------
@@ -168,7 +177,7 @@ export const ventaSchema = z.object({
   observaciones: txtOpt(4000),
 });
 export const ventaEditarSchema = ventaSchema.partial();
-export const entidadLicitanteSchema = z.object({ nombre: txt(150), estado: z.enum(EstadoRegistro).default('ACTIVO') });
+export const entidadLicitanteSchema = z.object({ nombre: txt(150), estado: z.enum(EstadoRegistro).default('ACTIVO'), idPerfil: idOpt });
 
 // ---------- Proyectos ----------
 export const proyectoSchema = z.object({
@@ -183,6 +192,8 @@ export const proyectoSchema = z.object({
   prioridad: z.enum(PrioridadProyecto).default('MEDIA'),
   observaciones: txtOpt(4000),
   idResponsable: idOpt,
+  /** Perfil de la entidad convocante: propone la unidad de medida y presentación de los ítems. */
+  idPerfilEntidad: idOpt,
 });
 export const proyectoEditarSchema = proyectoSchema.partial();
 export const proyectoMiembroSchema = z.object({ idUsuario: id, idRol: id });
@@ -382,23 +393,39 @@ export const componenteFiltroSchema = paginacionSchema.extend({
 export const planillaCrearSchema = z.object({
   nombre: txt(250),
   tipoCambio: decimalStr({ positivo: true, max: MAXIMOS.tipoCambio, escala: 4 }).optional(), // vacío = TC de referencia vigente
+  fuenteTipoCambio: txtOpt(200).optional(),
   observaciones: txtOpt(4000),
 });
 export const planillaEditarSchema = z.object({
   nombre: txt(250).optional(),
   tipoCambio: decimalStr({ positivo: true, max: MAXIMOS.tipoCambio, escala: 4 }).optional(),
   fechaTipoCambio: fechaOpt.optional(),
+  fuenteTipoCambio: txtOpt(150).optional(),
+  visualizacionMoneda: z.enum(VisualizacionMoneda).optional(),
   observaciones: txtOpt(4000),
   revision: z.number().int().min(0).optional(),
 });
 export const anularSchema = z.object({ motivo: txt(1000) });
 export const duplicarSchema = z.object({ idProyectoDestino: id.optional(), nombre: txt(250).optional() });
 
-export const itemCrearSchema = z.object({ descripcion: txt(500), observaciones: txtOpt(2000) });
+const cantidadContractual = decimalStr({ positivo: true, max: 9_999_999_999, escala: 4 });
+export const itemCrearSchema = z.object({
+  descripcion: txt(500),
+  observaciones: txtOpt(2000),
+  /** vacío = propuesta del perfil de la entidad convocante del proyecto */
+  idUnidadContractual: idOpt.optional(),
+  idPresentacion: idOpt.optional(),
+  cantidadContractual: cantidadContractual.optional(),
+});
 export const itemEditarSchema = z.object({
   descripcion: txt(500).optional(),
   observaciones: txtOpt(2000),
   estado: z.enum(EstadoItem).optional(),
+  /** Edición manual de la unidad/presentación contractual (queda registrada para trazabilidad). */
+  idUnidadContractual: idOpt.optional(),
+  idPresentacion: idOpt.optional(),
+  cantidadContractual: cantidadContractual.optional(),
+  motivoCambioUnidad: txtOpt(500).optional(),
 });
 export const reordenarSchema = z.object({ orden: z.array(id).min(1) });
 
@@ -495,8 +522,19 @@ export const configuracionFinancieraSchema = z
     porcentajeUtilidadDeseada: decimalOpt({ min: 0, max: 100000, escala: 6 }),
     utilidadAbsolutaDeseada: importeFinOpt(),
     tasaIva: pct100(),
-    tratamientoCredito: z.enum(TratamientoCredito).default('SEGUN_COMPONENTES'),
+    tratamientoCredito: z.enum(TratamientoCredito).default('AUTOMATICO'),
     porcentajeCreditoUniforme: pct100Opt(),
+    /** Criterio PERSONALIZADO: % del IVA contenido proyectado como crédito para rubros puntuales. */
+    excepcionesCredito: z
+      .array(z.object({ rubro: z.enum(RubroCostoEnum), porcentaje: pct100() }))
+      .max(RubroCostoEnum.length)
+      .default([])
+      .refine((l) => new Set(l.map((e) => e.rubro)).size === l.length, 'Cada rubro puede tener una sola excepción'),
+    metodoImprevistos: z.enum(MetodoImprevistos).default('NINGUNO'),
+    porcentajeImprevistos: pct100().default('0'),
+    /** Reserva modificada manualmente (se conserva la calculada y se registra el ajuste). */
+    reservaAjustada: importeFinOpt(),
+    motivoAjusteReserva: txtOpt(500),
     retencionIvaAplica: z.boolean().default(false),
     porcentajeRetencionIva: pct100().default('0'),
     baseRetencionIva: z.enum(BaseRetencionIva).default('IVA_DEBITO'),
@@ -530,6 +568,12 @@ export const configuracionFinancieraSchema = z
     if (v.tratamientoCredito === 'PORCENTAJE_UNIFORME' && v.porcentajeCreditoUniforme === null) {
       ctx.addIssue({ code: 'custom', path: ['porcentajeCreditoUniforme'], message: 'Requerido' });
     }
+    if (v.reservaAjustada !== null && !v.motivoAjusteReserva) {
+      ctx.addIssue({ code: 'custom', path: ['motivoAjusteReserva'], message: 'Indique el motivo del ajuste de la reserva' });
+    }
+    if (v.reservaAjustada !== null && v.metodoImprevistos === 'NINGUNO') {
+      ctx.addIssue({ code: 'custom', path: ['reservaAjustada'], message: 'Seleccione el método de imprevistos antes de ajustar la reserva' });
+    }
     if (v.baseRetencionIva === 'MONTO_MANUAL' && v.montoBaseRetencionIva === null) ctx.addIssue({ code: 'custom', path: ['montoBaseRetencionIva'], message: 'Requerido' });
     if (v.baseRenta === 'MONTO_MANUAL' && v.montoBaseRenta === null) ctx.addIssue({ code: 'custom', path: ['montoBaseRenta'], message: 'Requerido' });
     if (v.baseRetencionDncp === 'MONTO_MANUAL' && v.montoBaseRetencionDncp === null) ctx.addIssue({ code: 'custom', path: ['montoBaseRetencionDncp'], message: 'Requerido' });
@@ -546,7 +590,7 @@ export const analisisCrearSchema = z
     presupuestoCliente: decimalOpt({ min: 0, max: MAXIMOS.importeFin, escala: 4, positivo: true }),
     presupuestoIncluyeIva: z.boolean().default(true),
     moneda: moneda.default('PYG'),
-    /** vacío = tipo de cambio de la planilla */
+    /** Obsoleto: el tipo de cambio se toma SIEMPRE de la versión de planilla (se ignora si se envía). */
     tipoCambio: decimalOpt({ positivo: true, max: MAXIMOS.tipoCambio, escala: 4 }),
     observaciones: txtOpt(4000),
   })
@@ -565,7 +609,6 @@ export const analisisEditarSchema = z.object({
   presupuestoCliente: decimalOpt({ min: 0, max: MAXIMOS.importeFin, escala: 4, positivo: true }).optional(),
   presupuestoIncluyeIva: z.boolean().optional(),
   moneda: moneda.optional(),
-  tipoCambio: decimalStr({ positivo: true, max: MAXIMOS.tipoCambio, escala: 4 }).optional(),
   observaciones: txtOpt(4000),
   revision: z.number().int().min(0).optional(),
 });
@@ -620,6 +663,66 @@ export const conceptoSchema = z
   .superRefine((v, ctx) => {
     if (v.modalidad !== 'IMPORTE_FIJO' && Number(v.valor) > 100) ctx.addIssue({ code: 'custom', path: ['valor'], message: 'Debe ser ≤ 100 %' });
   });
+
+/** Riesgo de la matriz de imprevistos. Exposición = probabilidad × impacto. */
+export const riesgoSchema = z
+  .object({
+    nombre: txt(200),
+    categoria: z.enum(CategoriaRiesgo),
+    descripcion: txtOpt(2000),
+    probabilidad: pct100(),
+    tipoImpacto: z.enum(TipoImpactoRiesgo),
+    importeImpacto: importeFinOpt(),
+    monedaImpacto: moneda.nullable().optional(),
+    porcentajeImpacto: pct100Opt(),
+    baseAfectada: z.enum(BaseRiesgo).default('COSTO_DIRECTO'),
+    codigoItem: txtOpt(20),
+    nivel: z.enum(NivelRiesgo).default('MEDIO'),
+    observaciones: txtOpt(2000),
+    estado: z.enum(EstadoRiesgo).default('ACTIVO'),
+  })
+  .superRefine((v, ctx) => {
+    if (v.tipoImpacto === 'IMPORTE_FIJO') {
+      if (v.importeImpacto === null) ctx.addIssue({ code: 'custom', path: ['importeImpacto'], message: 'Ingrese el impacto económico' });
+      if (!v.monedaImpacto) ctx.addIssue({ code: 'custom', path: ['monedaImpacto'], message: 'Indique la moneda' });
+    } else if (v.porcentajeImpacto === null) {
+      ctx.addIssue({ code: 'custom', path: ['porcentajeImpacto'], message: 'Ingrese el porcentaje de variación sobre la base' });
+    }
+    if (v.baseAfectada === 'ITEM' && !v.codigoItem) ctx.addIssue({ code: 'custom', path: ['codigoItem'], message: 'Seleccione el ítem afectado' });
+  });
+export type RiesgoInput = z.input<typeof riesgoSchema>;
+
+/** Parámetros generales del sistema. */
+export const parametroSistemaSchema = z.object({ valor: txt(500) });
+export const planillaVisualizacionSchema = z.object({ visualizacionMoneda: z.enum(VisualizacionMoneda) });
+export const PARAMETROS_SISTEMA = { 'planilla.visualizacion_moneda': VisualizacionMoneda } as const;
+
+// ---------- Unidades y presentación por entidad ----------
+export const presentacionSchema = z.object({ nombre: txt(60), abreviatura: txt(15), estado: z.enum(EstadoRegistro).default('ACTIVO') });
+export const perfilEntidadSchema = z
+  .object({
+    codigo: z.string().trim().toUpperCase().min(1).max(20).regex(/^[A-Z0-9_]+$/, 'Solo letras, números y _'),
+    nombre: txt(150),
+    descripcion: txtOpt(1000),
+    fuenteDocumental: txtOpt(500),
+    vigenciaDesde: fechaOpt,
+    vigenciaHasta: fechaOpt,
+    estadoValidacion: z.enum(EstadoValidacionPerfil).default('PENDIENTE_VALIDACION'),
+    reglasValidacion: txtOpt(2000),
+    estado: z.enum(EstadoRegistro).default('ACTIVO'),
+    combinaciones: z
+      .array(z.object({ idUnidad: id, idPresentacion: id, predeterminada: z.boolean().default(false) }))
+      .max(200)
+      .default([]),
+  })
+  .superRefine((v, ctx) => {
+    if (v.vigenciaDesde && v.vigenciaHasta && v.vigenciaHasta < v.vigenciaDesde) ctx.addIssue({ code: 'custom', path: ['vigenciaHasta'], message: 'La vigencia termina antes de empezar' });
+    if (v.combinaciones.filter((c) => c.predeterminada).length > 1) ctx.addIssue({ code: 'custom', path: ['combinaciones'], message: 'Solo una combinación puede ser la predeterminada' });
+    const claves = v.combinaciones.map((c) => `${c.idUnidad}-${c.idPresentacion}`);
+    if (new Set(claves).size !== claves.length) ctx.addIssue({ code: 'custom', path: ['combinaciones'], message: 'Hay combinaciones repetidas' });
+    if (v.estadoValidacion === 'VALIDADO' && !v.fuenteDocumental) ctx.addIssue({ code: 'custom', path: ['fuenteDocumental'], message: 'Para marcar el perfil como validado indique la fuente documental' });
+  });
+export type PerfilEntidadInput = z.input<typeof perfilEntidadSchema>;
 
 export const tipoPolizaSchema = z.object({
   codigo: z.string().trim().toUpperCase().min(1).max(40).regex(/^[A-Z0-9_]+$/, 'Solo letras, números y _'),

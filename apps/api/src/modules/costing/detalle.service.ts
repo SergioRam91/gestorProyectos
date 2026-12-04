@@ -77,9 +77,41 @@ export class DetalleService {
     return l;
   }
 
+  // ------------------------------------------------------ presentación contractual
+  /**
+   * Unidad y presentación contractual del ítem. Si no se indican, se propone la combinación predeterminada del
+   * perfil de la entidad convocante del proyecto (si el perfil tiene una). Se guarda un snapshot del nombre.
+   */
+  private async contractual(tx: Tx, idProyecto: number, d: { idUnidadContractual?: number | null; idPresentacion?: number | null }, proponer: boolean) {
+    let idUnidad = d.idUnidadContractual;
+    let idPres = d.idPresentacion;
+    if (proponer && idUnidad === undefined && idPres === undefined) {
+      const pr = await tx.proyecto.findUniqueOrThrow({ where: { id: idProyecto }, select: { idPerfilEntidad: true } });
+      if (pr.idPerfilEntidad) {
+        const c = await tx.perfilEntidadCombinacion.findFirst({ where: { idPerfil: pr.idPerfilEntidad, predeterminada: true } });
+        if (c) {
+          idUnidad = c.idUnidad;
+          idPres = c.idPresentacion;
+        }
+      }
+    }
+    const datos: Record<string, unknown> = {};
+    if (idUnidad !== undefined) {
+      const u = idUnidad ? await tx.unidadMedida.findUnique({ where: { id: idUnidad } }) : null;
+      if (idUnidad && !u) throw new ReglaNegocio('La unidad de medida no existe', 'UNIDAD_INVALIDA');
+      Object.assign(datos, { idUnidadContractual: idUnidad, unidadContractualSnapshot: u?.nombre ?? null });
+    }
+    if (idPres !== undefined) {
+      const pz = idPres ? await tx.presentacion.findUnique({ where: { id: idPres } }) : null;
+      if (idPres && (!pz || pz.estado !== 'ACTIVO')) throw new ReglaNegocio('La presentación no existe o está inactiva', 'PRESENTACION_INVALIDA');
+      Object.assign(datos, { idPresentacion: idPres, presentacionSnapshot: pz?.nombre ?? null });
+    }
+    return datos;
+  }
+
   // -------------------------------------------------------------------- ítems
-  crearItem(idPlanilla: number, d: { descripcion: string; observaciones: string | null }) {
-    return this.operar(idPlanilla, 'ITEM_CREADO', async (tx) => {
+  crearItem(idPlanilla: number, d: { descripcion: string; observaciones: string | null; idUnidadContractual?: number | null; idPresentacion?: number | null; cantidadContractual?: string }) {
+    return this.operar(idPlanilla, 'ITEM_CREADO', async (tx, pl) => {
       const agg = await tx.costoItem.aggregate({ where: { idPlanilla }, _max: { numeroItem: true } });
       // DEF-019: el contador de la planilla nunca retrocede, así un código eliminado no se reutiliza
       const codigos = await tx.costoItem.findMany({ where: { idPlanilla }, select: { codigoItem: true } });
@@ -93,18 +125,40 @@ export class DetalleService {
           codigoItem: codigo3(siguiente),
           descripcion: d.descripcion,
           observaciones: d.observaciones,
+          ...(await this.contractual(tx, pl.idProyecto, d, true)),
+          ...(d.cantidadContractual !== undefined ? { cantidadContractual: d.cantidadContractual } : {}),
         },
       });
       return { entidad: 'COSTO_ITEM', id: item.id, despues: item };
     });
   }
 
-  async editarItem(idItem: number, d: { descripcion?: string; observaciones?: string | null; estado?: 'ACTIVO' | 'EXCLUIDO' }) {
+  async editarItem(
+    idItem: number,
+    d: { descripcion?: string; observaciones?: string | null; estado?: 'ACTIVO' | 'EXCLUIDO'; idUnidadContractual?: number | null; idPresentacion?: number | null; cantidadContractual?: string; motivoCambioUnidad?: string | null },
+  ) {
     const idPlanilla = await this.planillaDeItem(idItem);
-    return this.operar(idPlanilla, d.estado ? 'ITEM_ESTADO' : 'ITEM_EDITADO', async (tx) => {
+    const { idUnidadContractual, idPresentacion, cantidadContractual, motivoCambioUnidad, ...basicos } = d;
+    const cambiaUnidad = idUnidadContractual !== undefined || idPresentacion !== undefined || cantidadContractual !== undefined;
+    return this.operar(idPlanilla, cambiaUnidad ? 'ITEM_UNIDAD_CONTRACTUAL' : d.estado ? 'ITEM_ESTADO' : 'ITEM_EDITADO', async (tx, pl) => {
       const antes = await tx.costoItem.findUniqueOrThrow({ where: { id: idItem } });
-      const despues = await tx.costoItem.update({ where: { id: idItem }, data: d });
-      return { entidad: 'COSTO_ITEM', id: idItem, antes, despues };
+      const contractual = cambiaUnidad ? await this.contractual(tx, pl.idProyecto, { idUnidadContractual, idPresentacion }, false) : {};
+      const despues = await tx.costoItem.update({
+        where: { id: idItem },
+        data: {
+          ...basicos,
+          ...contractual,
+          ...(cantidadContractual !== undefined ? { cantidadContractual } : {}),
+          // Edición manual: la unidad deja de ser la propuesta por el perfil (trazabilidad)
+          ...(cambiaUnidad ? { unidadEditadaManual: true } : {}),
+        },
+      });
+      return {
+        entidad: 'COSTO_ITEM',
+        id: idItem,
+        antes: cambiaUnidad ? { unidad: antes.unidadContractualSnapshot, presentacion: antes.presentacionSnapshot, cantidad: antes.cantidadContractual } : antes,
+        despues: cambiaUnidad ? { unidad: despues.unidadContractualSnapshot, presentacion: despues.presentacionSnapshot, cantidad: despues.cantidadContractual, motivo: motivoCambioUnidad ?? null } : despues,
+      };
     });
   }
 

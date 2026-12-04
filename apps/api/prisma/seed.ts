@@ -25,6 +25,10 @@ const UNIDADES: [string, string][] = [
   ['Servicio', 'serv'],
   ['Kilogramo', 'kg'],
   ['Litro', 'l'],
+  ['Lote', 'lote'],
+  ['Metro cuadrado', 'm2'],
+  ['Metro cúbico', 'm3'],
+  ['Jornada', 'jor'],
 ];
 
 const PAISES: [string, string][] = [

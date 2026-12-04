@@ -7,6 +7,7 @@ import {
   costoLinea,
   costoServicioPorRecursos,
   ErrorCalculo,
+  aGuaranies,
 } from './engine';
 
 describe('costoLinea', () => {
@@ -175,5 +176,65 @@ describe('calcularPlanilla (costo de ejecución con IVA incluido)', () => {
     const r = calcularPlanilla({ tipoCambio: '7000', items: [] });
     expect(r.totales.costoTotal).toBe('0.0000');
     expect(r.totales.costoTotalLocal).toBe('0');
+  });
+});
+
+describe('Consolidación en guaraníes (especificación §3 y §22)', () => {
+  const base = { tipo: 'BIEN' as const, rubro: 'HARDWARE' as const, registroOportunidad: false, condicionIva: 'GRAVADO' as const, tasaIva: '10', porcentajeCredito: null };
+  it('USD 645 × 2 a TC 6.500 = USD 1.290 / ₲8.385.000 (unitario ₲4.192.500)', () => {
+    const r = calcularPlanilla({
+      tipoCambio: '6500',
+      items: [{ estado: 'ACTIVO', componentes: [{ ...base, cantidad: '2', costoUnitarioUsd: '645', monedaOriginal: 'USD', costoUnitarioOriginal: '645' }] }],
+    });
+    const l = r.items[0].componentes[0];
+    expect(l.costoTotal).toBe('1290.0000');
+    expect(l.costoTotalLocal).toBe('8385000');
+    expect(aGuaranies('645', '6500')).toBe('4192500');
+    expect(r.items[0].costoTotalLocal).toBe('8385000');
+    expect(r.totales.costoTotalLocal).toBe('8385000');
+    expect(r.local.costoEjecucion).toBe('8385000.0000');
+    expect(r.local.moneda).toBe('PYG');
+  });
+  it('una línea en PYG no hace ida y vuelta por USD: 100 × ₲1.000.000 a TC 7.350 = ₲100.000.000 exactos', () => {
+    const usd = convertirAUsd('1000000', 'PYG', '7350');
+    const r = calcularPlanilla({
+      tipoCambio: '7350',
+      items: [{ estado: 'ACTIVO', componentes: [{ ...base, cantidad: '100', costoUnitarioUsd: usd, monedaOriginal: 'PYG', costoUnitarioOriginal: '1000000' }] }],
+    });
+    // La reconversión del total USD daría 100.000.000,17
+    expect(new Decimal(r.totales.costoTotal).mul(7350).toFixed(2)).toBe('100000000.17');
+    expect(r.totales.costoTotalLocal).toBe('100000000');
+    expect(r.local.ivaIncluido).toBe('9090909.0909'); // 100.000.000 − 100.000.000 / 1,1
+  });
+  it('monedas mixtas: cada línea se convierte individualmente y el total local es la suma exacta de las líneas', () => {
+    const r = calcularPlanilla({
+      tipoCambio: '7350',
+      items: [
+        {
+          estado: 'ACTIVO',
+          componentes: [
+            { ...base, cantidad: '3', costoUnitarioUsd: '100.333333', monedaOriginal: 'USD', costoUnitarioOriginal: '100.333333' },
+            { ...base, cantidad: '7', costoUnitarioUsd: convertirAUsd('123457', 'PYG', '7350'), monedaOriginal: 'PYG', costoUnitarioOriginal: '123457' },
+          ],
+        },
+        { estado: 'EXCLUIDO', componentes: [{ ...base, cantidad: '1', costoUnitarioUsd: '50', monedaOriginal: 'USD', costoUnitarioOriginal: '50' }] },
+      ],
+    });
+    const lineas = r.items[0].componentes.map((c) => c.costoTotalLocal);
+    expect(lineas).toEqual(['2212350', '864199']); // USD 3 × 100,333333 = 301,0000 × 7.350; PYG 7 × 123.457 = 864.199
+    expect(r.totales.costoTotalLocal).toBe(String(Number(lineas[0]) + Number(lineas[1])));
+    expect(r.items[1].costoTotalLocal).toBe('367500'); // excluido: se muestra, no se consolida
+  });
+  it('la calidad del costo en guaraníes suma el total local', () => {
+    const r = calcularPlanilla({
+      tipoCambio: '7000',
+      items: [{ estado: 'ACTIVO', componentes: [
+        { ...base, cantidad: '1', costoUnitarioUsd: '100', monedaOriginal: 'USD', costoUnitarioOriginal: '100', estadoCosto: 'CONFIRMADO' },
+        { ...base, cantidad: '2', costoUnitarioUsd: '10', monedaOriginal: 'USD', costoUnitarioOriginal: '10', estadoCosto: 'ESTIMADO' },
+        { ...base, cantidad: '1', costoUnitarioUsd: '5', monedaOriginal: 'USD', costoUnitarioOriginal: '5' },
+      ] }],
+    });
+    expect([r.local.costoConfirmado, r.local.costoEstimado, r.local.costoPendiente]).toEqual(['700000.0000', '140000.0000', '35000.0000']);
+    expect(r.totales.costoTotalLocal).toBe('875000');
   });
 });

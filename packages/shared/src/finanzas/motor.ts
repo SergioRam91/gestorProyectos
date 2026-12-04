@@ -27,6 +27,10 @@ import {
   type ModalidadPoliza,
   type ModoAnalisis,
   type RubroCosto,
+  type BaseRiesgo,
+  type EstadoRiesgo,
+  type MetodoImprevistos,
+  type TipoImpactoRiesgo,
   type TratamientoCredito,
   type TratamientoDncp,
 } from '../enums';
@@ -216,16 +220,26 @@ export interface CostosDelAnalisis {
   costoBruto: string;
   /** IVA incluido en esos costos. */
   ivaIncluido: string;
-  /** Crédito fiscal recuperable según la configuración de cada componente. */
+  /** Crédito fiscal recuperable según la configuración de cada componente (criterio SEGUN_COMPONENTES, datos anteriores). */
   creditoSegunComponentes: string;
   lineasSinCreditoConfigurado?: number;
+  /** IVA contenido por rubro (criterio PERSONALIZADO: el crédito se calcula por rubro y luego se consolida). */
+  ivaPorRubro?: { rubro: RubroCosto; iva: string }[];
+  /** Reserva de imprevistos (ver calcularImprevistos): se suma al costo directo para obtener el costo ajustado. */
+  reservaImprevistos?: string;
+  /** Método con que se obtuvo la reserva (solo descriptivo, para los pasos). */
+  metodoImprevistos?: MetodoImprevistos;
 }
 
 export interface ParametrosFinancieros {
   tasaIva: string;
   adminInterno: { activo: boolean; porcentaje: string };
   adminExterno: { activo: boolean; porcentaje: string };
-  credito: { tratamiento: TratamientoCredito; porcentajeUniforme?: string | null };
+  /**
+   * Criterio de acreditabilidad del IVA (proyección): AUTOMATICO = 100 % del IVA contenido; PORCENTAJE_UNIFORME
+   * (conservador) = % general; PERSONALIZADO = % general (100 % si no se indica) con excepciones por rubro.
+   */
+  credito: { tratamiento: TratamientoCredito; porcentajeUniforme?: string | null; excepciones?: { rubro: RubroCosto; porcentaje: string }[] };
   retencionIva: { aplica: boolean; porcentaje: string; base: BaseRetencionIva; montoBase?: string | null };
   renta: { aplica: boolean; tasa: string; base: BaseRenta; montoBase?: string | null; ajusteFiscal?: string | null; deducciones?: string | null };
   /** Retención del impuesto a la renta sufrida en el cobro: se imputa al impuesto proyectado (no es gasto). */
@@ -294,7 +308,12 @@ export interface ResultadoAnalisis {
   moneda: string;
   precio: { bruto: string; neto: string; ivaDebito: string; tasaIva: string };
   costos: {
+    /** Costo directo consolidado de la planilla (= costoProyecto). */
     costoProyecto: string;
+    reservaImprevistos: string;
+    metodoImprevistos: MetodoImprevistos;
+    /** Costo directo + reserva de imprevistos: base de la formación del precio. */
+    costoAjustado: string;
     ivaIncluido: string;
     creditoFiscal: string;
     ivaNoRecuperable: string;
@@ -348,7 +367,7 @@ export interface ResultadoAnalisis {
     importeACobrar: string;
     importeCobrado: string;
     retenciones: { iva: string; renta: string; dncp: string; otras: string; total: string };
-    egresos: { proveedores: string; administracion: string; polizas: string; conceptos: string; ivaAPagar: string; impuestoRenta: string };
+    egresos: { proveedores: string; imprevistos: string; administracion: string; polizas: string; conceptos: string; ivaAPagar: string; impuestoRenta: string };
     totalEgresos: string;
     /** Impuestos y pagos tributarios del período: IVA a pagar + renta a pagar + otros impuestos definitivos. */
     impuestosYPagos: string;
@@ -374,6 +393,8 @@ interface ParametrosValidados {
   credito: Dec;
   tratamientoCredito: TratamientoCredito;
   costoBruto: Dec;
+  reserva: Dec;
+  costoAjustado: Dec;
   iva: Dec;
   costoEconomico: Dec;
   ri: Dec;
@@ -382,17 +403,58 @@ interface ParametrosValidados {
   renta: Dec;
 }
 
+/**
+ * Crédito fiscal PROYECTADO según el criterio de acreditabilidad. Se calcula sobre el IVA contenido en las
+ * adquisiciones (nunca sobre el costo bruto, para no duplicar el impuesto).
+ */
+function creditoProyectado(e: EntradaAnalisis, iva: Dec): Dec {
+  const c = e.parametros.credito;
+  switch (c.tratamiento) {
+    case 'SEGUN_COMPONENTES':
+      return noNeg(e.costos.creditoSegunComponentes, 'crédito fiscal');
+    case 'AUTOMATICO':
+      return r4(iva);
+    case 'PORCENTAJE_UNIFORME':
+      return aplicarPct(iva, pct(c.porcentajeUniforme, 'porcentaje de crédito fiscal'));
+    case 'PERSONALIZADO': {
+      const general = c.porcentajeUniforme === null || c.porcentajeUniforme === undefined || c.porcentajeUniforme === '' ? CIEN : pct(c.porcentajeUniforme, 'porcentaje general de crédito fiscal');
+      const exc = new Map((c.excepciones ?? []).map((x) => [x.rubro, pct(x.porcentaje, `porcentaje de crédito (${x.rubro})`)]));
+      let asignado = new D(0);
+      let credito = new D(0);
+      for (const r of e.costos.ivaPorRubro ?? []) {
+        const v = noNeg(r.iva, `IVA contenido (${r.rubro})`);
+        asignado = asignado.add(v);
+        credito = credito.add(aplicarPct(v, exc.get(r.rubro) ?? general));
+      }
+      // Diferencias de redondeo entre el detalle por rubro y el total se proyectan con el % general
+      const resto = iva.sub(asignado);
+      if (!resto.isZero()) credito = credito.add(aplicarPct(D.max(resto, 0), general));
+      return D.min(r4(credito), iva);
+    }
+    default:
+      return new D(0);
+  }
+}
+
+const DESCRIPCION_CREDITO: Record<TratamientoCredito, (p: ParametrosFinancieros['credito']) => string> = {
+  AUTOMATICO: () => 'IVA contenido en las adquisiciones × 100 % (criterio automático; proyección sujeta a validación tributaria)',
+  PORCENTAJE_UNIFORME: (p) => `IVA contenido en las adquisiciones × ${p.porcentajeUniforme} % (criterio conservador)`,
+  PERSONALIZADO: (p) =>
+    `Σ IVA contenido de cada rubro × su % (general ${p.porcentajeUniforme || '100'} %${p.excepciones?.length ? `; excepciones: ${p.excepciones.map((x) => `${x.rubro} ${x.porcentaje} %`).join(', ')}` : ''})`,
+  SEGUN_COMPONENTES: () => 'Σ IVA × % acreditable registrado en cada adquisición (datos anteriores)',
+  SIN_CREDITO: () => 'Sin crédito fiscal',
+};
+
 function validar(e: EntradaAnalisis): ParametrosValidados {
   unidadMinima(e.moneda);
   const p = e.parametros;
   const costoBruto = noNeg(e.costos.costoBruto, 'costo del proyecto');
   const iva = noNeg(e.costos.ivaIncluido, 'IVA incluido en costos');
   if (iva.gt(costoBruto)) throw new ErrorFinanciero('El IVA incluido no puede superar el costo total', 'IVA_INCONSISTENTE');
-  let credito: Dec;
-  if (p.credito.tratamiento === 'SEGUN_COMPONENTES') credito = noNeg(e.costos.creditoSegunComponentes, 'crédito fiscal');
-  else if (p.credito.tratamiento === 'PORCENTAJE_UNIFORME') credito = aplicarPct(iva, pct(p.credito.porcentajeUniforme, 'porcentaje de crédito fiscal'));
-  else credito = new D(0);
+  const credito = creditoProyectado(e, iva);
   if (credito.gt(iva)) throw new ErrorFinanciero('El crédito fiscal no puede superar el IVA incluido en los costos', 'CREDITO_INCONSISTENTE');
+  const reserva = e.costos.reservaImprevistos ? noNeg(e.costos.reservaImprevistos, 'reserva de imprevistos') : new D(0);
+  const costoAjustado = costoBruto.add(reserva);
   return {
     tasa: pct(p.tasaIva, 'Tasa de IVA'),
     ai: pct(p.adminInterno.porcentaje, 'Administración interna'),
@@ -402,8 +464,11 @@ function validar(e: EntradaAnalisis): ParametrosValidados {
     credito,
     tratamientoCredito: p.credito.tratamiento,
     costoBruto,
+    reserva,
+    costoAjustado,
     iva,
-    costoEconomico: costoBruto.sub(credito),
+    // Costo económico = costo ajustado (directo + imprevistos) − crédito fiscal proyectado
+    costoEconomico: costoAjustado.sub(credito),
     ri: pct(p.retencionIva.porcentaje, 'Retención de IVA'),
     rd: pct(p.retencionDncp.porcentaje, 'Retención DNCP'),
     rr: p.retencionRenta?.aplica ? pct(p.retencionRenta.porcentaje, 'Retención de renta') : new D(0),
@@ -503,10 +568,16 @@ function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): Resulta
 
   // Costos
   const C = v.costoEconomico;
-  paso('COSTO', 'Costo total del proyecto (con IVA incluido)', 'Σ costos de ejecución de la planilla', v.costoBruto);
-  paso('IVA', 'IVA incluido en los costos', 'Σ (costo − costo / (1 + tasa))', v.iva);
-  paso('IVA', 'Crédito fiscal proyectado', v.tratamientoCredito === 'SEGUN_COMPONENTES' ? 'Σ IVA × % acreditable registrado en cada adquisición (datos anteriores)' : v.tratamientoCredito === 'PORCENTAJE_UNIFORME' ? `IVA contenido en las adquisiciones × ${p.credito.porcentajeUniforme} % proyectado como acreditable` : 'Sin crédito fiscal', v.credito);
-  paso('COSTO', 'Costo económico', 'Costo con IVA − crédito fiscal recuperable', C);
+  paso('COSTO', 'Costo directo del proyecto (con IVA incluido)', 'Σ costos de ejecución de la planilla (versión seleccionada)', v.costoBruto);
+  const metodo = e.costos.metodoImprevistos ?? (v.reserva.isZero() ? 'NINGUNO' : 'PORCENTAJE');
+  if (!v.reserva.isZero() || metodo !== 'NINGUNO') {
+    paso('COSTO', 'Reserva de imprevistos', metodo === 'MATRIZ_RIESGOS' ? 'Σ probabilidad × impacto de los riesgos activos' : 'Costo directo × % de imprevistos', v.reserva);
+    paso('COSTO', 'Costo ajustado', 'Costo directo + reserva de imprevistos', v.costoAjustado);
+  }
+  paso('IVA', 'IVA contenido en los costos', 'Σ (costo − costo / (1 + tasa)) de cada adquisición', v.iva);
+  paso('IVA', 'Crédito fiscal proyectado', DESCRIPCION_CREDITO[v.tratamientoCredito](p.credito), v.credito);
+  paso('IVA', 'IVA no acreditable estimado', 'IVA contenido − crédito fiscal proyectado', v.iva.sub(v.credito));
+  paso('COSTO', 'Costo económico', 'Costo ajustado − crédito fiscal proyectado', C);
   if (v.tratamientoCredito === 'SEGUN_COMPONENTES' && (e.costos.lineasSinCreditoConfigurado ?? 0) > 0) {
     adv.push(`${e.costos.lineasSinCreditoConfigurado} línea(s) de costo no tienen acreditabilidad registrada: su crédito proyectado es 0 (no se asume que el IVA contenido sea acreditable). Defina en la configuración del escenario el % del IVA contenido que se proyecta acreditar.`);
   }
@@ -566,7 +637,7 @@ function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): Resulta
 
   // Resultado económico
   const RAI = pvn.sub(C).sub(AI).sub(AE).sub(POL).sub(costosAd).sub(dncpGasto);
-  paso('UTILIDAD', 'Utilidad antes de impuestos', 'PV neto − costo económico − adm. interna − adm. externa − pólizas − costos definitivos', RAI);
+  paso('UTILIDAD', 'Utilidad antes de impuestos', 'PV neto − costo económico (incluye imprevistos) − adm. interna − adm. externa − pólizas − costos definitivos', RAI);
   let BIR = new D(0);
   let IR = new D(0);
   let DED = new D(0);
@@ -593,14 +664,14 @@ function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): Resulta
   const saldoRentaFavor = D.max(RR.sub(IR), 0);
   const totalRet = RI.add(RD).add(RR).add(retOtrasRec).add(retOtrasDef);
   const cobrado = pvb.sub(totalRet);
-  const egresos = { proveedores: v.costoBruto, administracion: AI.add(AE), polizas: POL, conceptos: costosAd.add(impuestosAd), ivaAPagar, impuestoRenta: rentaAPagar };
+  const egresos = { proveedores: v.costoBruto, imprevistos: v.reserva, administracion: AI.add(AE), polizas: POL, conceptos: costosAd.add(impuestosAd), ivaAPagar, impuestoRenta: rentaAPagar };
   const totalEgresos = Object.values(egresos).reduce((s, x) => s.add(x), new D(0));
   const flujoCaja = cobrado.sub(totalEgresos);
   const pendiente = saldoFavor.add(dncpRecuperable).add(saldoRentaFavor).add(retOtrasRec);
   paso('FLUJO', 'Importe efectivamente cobrado', 'PV bruto − retenciones (IVA, renta, DNCP y otras)', cobrado);
   paso('FLUJO', 'IVA a pagar', 'max(0, IVA débito − crédito fiscal proyectado − retención de IVA)', ivaAPagar);
   if (RR.gt(0)) paso('FLUJO', 'Impuesto a la renta a pagar', 'max(0, impuesto a la renta − retención de renta)', rentaAPagar);
-  paso('FLUJO', 'Efectivo disponible proyectado', 'Cobrado − (proveedores con IVA + administración + pólizas + otros + IVA a pagar + renta a pagar)', flujoCaja);
+  paso('FLUJO', 'Efectivo disponible proyectado', `Cobrado − (proveedores con IVA${v.reserva.isZero() ? '' : ' + imprevistos'} + administración + pólizas + otros + IVA a pagar + renta a pagar)`, flujoCaja);
   paso('FLUJO', 'Pendiente de recuperar', 'Saldo de IVA a favor + saldo de renta a favor + retenciones recuperables (DNCP y otras)', pendiente);
   const flujoMasPendiente = flujoCaja.add(pendiente);
 
@@ -611,7 +682,7 @@ function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): Resulta
   return {
     moneda: e.moneda,
     precio: { bruto: s4(pvb), neto: s4(pvn), ivaDebito: s4(ivaD), tasaIva: s4(v.tasa) },
-    costos: { costoProyecto: s4(v.costoBruto), ivaIncluido: s4(v.iva), creditoFiscal: s4(v.credito), ivaNoRecuperable: s4(v.iva.sub(v.credito)), costoEconomico: s4(C), tratamientoCredito: v.tratamientoCredito },
+    costos: { costoProyecto: s4(v.costoBruto), reservaImprevistos: s4(v.reserva), metodoImprevistos: metodo, costoAjustado: s4(v.costoAjustado), ivaIncluido: s4(v.iva), creditoFiscal: s4(v.credito), ivaNoRecuperable: s4(v.iva.sub(v.credito)), costoEconomico: s4(C), tratamientoCredito: v.tratamientoCredito },
     administracion: {
       interna: { activo: v.aiActivo, porcentaje: v.ai.toString(), base: BASE_ADMIN_INTERNO, baseUtilizada: s4(pvb), importe: s4(AI) },
       externa: { activo: v.aeActivo, porcentaje: v.ae.toString(), base: BASE_ADMIN_EXTERNO, baseUtilizada: s4(pvn), importe: s4(AE) },
@@ -659,6 +730,7 @@ function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): Resulta
       retenciones: { iva: s4(RI), renta: s4(RR), dncp: s4(RD), otras: s4(retOtrasRec.add(retOtrasDef)), total: s4(totalRet) },
       egresos: {
         proveedores: s4(egresos.proveedores),
+        imprevistos: s4(egresos.imprevistos),
         administracion: s4(egresos.administracion),
         polizas: s4(egresos.polizas),
         conceptos: s4(egresos.conceptos),
@@ -827,5 +899,109 @@ export function calcularAnalisis(e: EntradaAnalisis, m: EntradaModo): ResultadoC
       reduccionMaximaAdmisible: objetivo ? s4(D.max(pvb.sub(objetivo.precioBruto), 0)) : null,
       margenNegociacion: minimo ? s4(pvb.sub(minimo.precioBruto)) : null,
     },
+  };
+}
+
+// ------------------------------------------------------------------ imprevistos y matriz de riesgos
+export interface RiesgoEntrada {
+  nombre: string;
+  probabilidad: string;
+  tipoImpacto: TipoImpactoRiesgo;
+  importeImpacto?: string | null;
+  monedaImpacto?: string | null;
+  porcentajeImpacto?: string | null;
+  baseAfectada: BaseRiesgo;
+  codigoItem?: string | null;
+  estado?: EstadoRiesgo;
+}
+
+/** Bases afectables (en la moneda del análisis). Los ítems se identifican por su código. */
+export interface BasesRiesgo {
+  COSTO_DIRECTO: string;
+  BIENES: string;
+  SERVICIOS: string;
+  OTROS_COSTOS: string;
+  IMPORTADOS: string;
+  items: Record<string, string>;
+}
+
+export interface EntradaImprevistos {
+  metodo: MetodoImprevistos;
+  /** % sobre el costo directo (modalidad PORCENTAJE). */
+  porcentaje?: string | null;
+  moneda: string;
+  /** PYG por 1 USD, para convertir impactos fijos expresados en otra moneda. */
+  tipoCambio: string;
+  bases: BasesRiesgo;
+  riesgos: RiesgoEntrada[];
+  /** Reserva modificada manualmente (null = se usa la calculada). */
+  reservaAjustada?: string | null;
+}
+
+export interface ResultadoImprevistos {
+  metodo: MetodoImprevistos;
+  costoDirecto: string;
+  riesgos: { nombre: string; activo: boolean; base: string | null; impacto: string; exposicion: string; formula: string }[];
+  /** Σ exposiciones de los riesgos activos (reserva recomendada por la matriz). */
+  exposicionTotal: string;
+  /** Exposición total / costo directo × 100. */
+  porcentajeEquivalenteMatriz: string | null;
+  /** Reserva según el método activo, antes de un ajuste manual. */
+  reservaCalculada: string;
+  ajusteManual: string | null;
+  /** Reserva aplicada al costo (calculada o ajustada). */
+  reserva: string;
+  porcentajeAplicado: string | null;
+  costoAjustado: string;
+}
+
+/**
+ * Reserva de contingencia. La base es EXCLUSIVAMENTE el costo directo (o la parte afectada de él): nunca la
+ * administración, los impuestos ni el precio. El porcentaje manual y la matriz son alternativas: solo se aplica el
+ * método activo (no se suman).
+ */
+export function calcularImprevistos(e: EntradaImprevistos): ResultadoImprevistos {
+  const costoDirecto = noNeg(e.bases.COSTO_DIRECTO, 'costo directo');
+  const riesgos = e.riesgos.map((r) => {
+    const activo = (r.estado ?? 'ACTIVO') === 'ACTIVO';
+    const prob = pct(r.probabilidad, `Probabilidad (${r.nombre})`);
+    let impacto: Dec;
+    let base: Dec | null = null;
+    let formula: string;
+    if (r.tipoImpacto === 'IMPORTE_FIJO') {
+      const de = r.monedaImpacto || e.moneda;
+      impacto = r4(new D(convertirMoneda(noNeg(r.importeImpacto, `Impacto (${r.nombre})`).toString(), de, e.moneda, e.tipoCambio)));
+      formula = `${prob} % × impacto ${s4(impacto)}${de !== e.moneda ? ` (${r.importeImpacto} ${de} × TC ${e.tipoCambio})` : ''}`;
+    } else {
+      const clave = r.baseAfectada;
+      const valorBase = clave === 'ITEM' ? e.bases.items[r.codigoItem ?? ''] : e.bases[clave];
+      if (valorBase === undefined) throw new ErrorFinanciero(`El riesgo "${r.nombre}" afecta a un ítem que no existe en la planilla (${r.codigoItem})`, 'RIESGO_BASE_INVALIDA');
+      base = noNeg(valorBase, `Base (${r.nombre})`);
+      const v = pct(r.porcentajeImpacto, `Variación (${r.nombre})`);
+      impacto = aplicarPct(base, v);
+      formula = `${prob} % × (base ${s4(base)} × ${v} %)`;
+    }
+    const exposicion = aplicarPct(impacto, prob);
+    return { nombre: r.nombre, activo, base: base ? s4(base) : null, impacto: s4(impacto), exposicion: s4(exposicion), formula, _exp: activo ? exposicion : new D(0) };
+  });
+  const exposicionTotal = riesgos.reduce((s, r) => s.add(r._exp), new D(0));
+  let calculada: Dec;
+  if (e.metodo === 'PORCENTAJE') calculada = aplicarPct(costoDirecto, pct(e.porcentaje ?? '0', 'Porcentaje de imprevistos'));
+  else if (e.metodo === 'MATRIZ_RIESGOS') calculada = r4(exposicionTotal);
+  else calculada = new D(0);
+  const ajustada = e.metodo !== 'NINGUNO' && e.reservaAjustada !== null && e.reservaAjustada !== undefined && e.reservaAjustada !== '' ? noNeg(e.reservaAjustada, 'Reserva ajustada') : null;
+  const reserva = ajustada ?? calculada;
+  const ratio = (a: Dec) => (costoDirecto.isZero() ? null : s4(a.div(costoDirecto).mul(CIEN)));
+  return {
+    metodo: e.metodo,
+    costoDirecto: s4(costoDirecto),
+    riesgos: riesgos.map(({ _exp, ...r }) => r),
+    exposicionTotal: s4(exposicionTotal),
+    porcentajeEquivalenteMatriz: ratio(exposicionTotal),
+    reservaCalculada: s4(calculada),
+    ajusteManual: ajustada ? s4(ajustada.sub(calculada)) : null,
+    reserva: s4(reserva),
+    porcentajeAplicado: ratio(reserva),
+    costoAjustado: s4(costoDirecto.add(reserva)),
   };
 }

@@ -116,6 +116,9 @@ export class PermisosService {
       case 'analisisConcepto':
         idProyecto = (await p.analisisConcepto.findUnique({ where: { id }, select: { analisis: { select: { idProyecto: true } } } }))?.analisis.idProyecto;
         break;
+      case 'analisisRiesgo':
+        idProyecto = (await p.analisisRiesgo.findUnique({ where: { id }, select: { analisis: { select: { idProyecto: true } } } }))?.analisis.idProyecto;
+        break;
     }
     if (idProyecto === undefined) throw new NoEncontrado('Recurso', id);
     return idProyecto;

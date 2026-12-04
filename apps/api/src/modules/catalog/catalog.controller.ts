@@ -29,6 +29,8 @@ import {
   historialCostosFiltroSchema,
   marcaSchema,
   paisSchema,
+  perfilEntidadSchema,
+  presentacionSchema,
   precioDistribuidorSchema,
   recursosServicioSchema,
   tipoCambioSchema,
@@ -48,8 +50,9 @@ const ESQUEMAS: Record<TipoMaestro, z.ZodTypeAny> = {
   unidades: unidadSchema,
   distribuidores: distribuidorSchema,
   paises: paisSchema,
+  presentaciones: presentacionSchema,
 };
-const tipoMaestro = z.enum(['marcas', 'unidades', 'distribuidores', 'paises']);
+const tipoMaestro = z.enum(['marcas', 'unidades', 'distribuidores', 'paises', 'presentaciones']);
 const importarQuery = z.object({
   confirmar: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
   crearFaltantes: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
@@ -219,6 +222,26 @@ export class MaestrosController {
   @RequierePermiso('catalogo.maestros.administrar')
   editar(@Param('tipo', zod(tipoMaestro)) tipo: TipoMaestro, @Param('id', ParseIntPipe) id: number, @Body() body: unknown) {
     return this.svc.guardar(tipo, id, (ESQUEMAS[tipo] as z.AnyZodObject).partial().parse(body));
+  }
+
+  @Get('perfiles-entidad')
+  @RequierePermiso('catalogo.componente.ver')
+  perfiles() {
+    return this.svc.perfiles();
+  }
+
+  @Post('perfiles-entidad')
+  @RequierePermiso('catalogo.maestros.administrar')
+  @DocCuerpo(perfilEntidadSchema)
+  crearPerfil(@Body(zod(perfilEntidadSchema)) b: z.infer<typeof perfilEntidadSchema>) {
+    return this.svc.guardarPerfil(null, b);
+  }
+
+  @Put('perfiles-entidad/:id')
+  @RequierePermiso('catalogo.maestros.administrar')
+  @DocCuerpo(perfilEntidadSchema)
+  editarPerfil(@Param('id', ParseIntPipe) id: number, @Body(zod(perfilEntidadSchema)) b: z.infer<typeof perfilEntidadSchema>) {
+    return this.svc.guardarPerfil(id, b);
   }
 
   @Get('monedas')

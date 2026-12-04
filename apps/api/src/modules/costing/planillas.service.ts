@@ -1,12 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { convertirAUsd, costoLinea } from '@erp/shared';
+import { aGuaranies, convertirAUsd, costoLinea, PARAMETROS_SISTEMA, VisualizacionMoneda } from '@erp/shared';
 import { Conflicto, NoEncontrado, ReglaNegocio } from '../../common/errores';
 import { planillaActiva } from '../../common/planilla-activa';
 import { PrismaService, Tx } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { CostosCatalogoService } from '../catalog/costos-catalogo.service';
 import { PermisosService } from '../security/permisos.service';
+import { AnalisisService } from '../finanzas/analisis.service';
 import { CalculoService } from './calculo.service';
 import { SnapshotService } from './snapshot.service';
 
@@ -17,6 +18,8 @@ export const INCLUDE_PLANILLA = {
       codigoProyecto: true,
       nombre: true,
       estado: true,
+      idPerfilEntidad: true,
+      perfilEntidad: { select: { id: true, codigo: true, nombre: true, estadoValidacion: true, combinaciones: { select: { idUnidad: true, idPresentacion: true, predeterminada: true } } } },
       empresa: { select: { id: true, razonSocial: true } },
       venta: { select: { id: true, nombreProceso: true, montoReferencial: true, monedaMonto: true, tipoVenta: true, entidad: true } },
     },
@@ -45,7 +48,66 @@ export class PlanillasService {
     private readonly snapshot: SnapshotService,
     private readonly costos: CostosCatalogoService,
     private readonly permisos: PermisosService,
+    private readonly analisis: AnalisisService,
   ) {}
+
+  /** Modalidad de visualización de moneda con que se crean las planillas (parámetro del sistema). */
+  private async visualizacionPredeterminada(tx: Tx): Promise<VisualizacionMoneda> {
+    const p = await tx.parametroSistema.findUnique({ where: { clave: 'planilla.visualizacion_moneda' } });
+    return (VisualizacionMoneda as readonly string[]).includes(p?.valor ?? '') ? (p!.valor as VisualizacionMoneda) : 'AMBAS';
+  }
+
+  /**
+   * Advertencia (no bloqueo) cuando la unidad/presentación del ítem no figura entre las combinaciones cargadas en el
+   * perfil de la entidad. Un perfil sin combinaciones no genera advertencias: no se inventan reglas.
+   */
+  private advertenciaPerfil(p: Prisma.PlanillaCostoGetPayload<{ include: typeof INCLUDE_PLANILLA }>, i: { idUnidadContractual: number | null; idPresentacion: number | null }) {
+    const perfil = p.proyecto.perfilEntidad;
+    if (!perfil || !perfil.combinaciones.length || (i.idUnidadContractual === null && i.idPresentacion === null)) return null;
+    const ok = perfil.combinaciones.some((c) => c.idUnidad === i.idUnidadContractual && c.idPresentacion === i.idPresentacion);
+    return ok ? null : `La combinación unidad/presentación no figura en el perfil ${perfil.codigo}${perfil.estadoValidacion === 'PENDIENTE_VALIDACION' ? ' (perfil pendiente de validación)' : ''}`;
+  }
+
+  /**
+   * Equivalentes en guaraníes que muestra la planilla. Las versiones consolidadas por línea traen los subtotales
+   * persistidos; las anteriores (columnas nulas) se convierten en el servidor con el TC de la planilla, como antes.
+   */
+  private conGuaranies<T extends Prisma.PlanillaCostoGetPayload<{ include: typeof INCLUDE_PLANILLA }>>(p: T) {
+    const tc = p.tipoCambio.toString();
+    const porLinea = p.costoEjecucionLocal !== null;
+    const unitarioLocal = (c: T['items'][number]['componentes'][number]) =>
+      c.monedaOriginal === 'PYG' ? new Prisma.Decimal(c.costoUnitarioOriginal).toFixed(0) : aGuaranies(c.costoUnitarioSnapshot.toString(), tc);
+    const items = p.items.map((i) => {
+      const componentes = i.componentes.map((c) => ({
+        ...c,
+        costoUnitarioLocal: unitarioLocal(c),
+        costoTotalLocal: c.costoTotalLocal ?? new Prisma.Decimal(aGuaranies(c.costoTotal.toString(), tc)),
+      }));
+      return {
+        ...i,
+        componentes,
+        costoTotalLocal: i.costoTotalLocal ?? componentes.reduce((a, c) => a.add(c.costoTotalLocal), new Prisma.Decimal(0)),
+        advertenciaPerfil: this.advertenciaPerfil(p, i),
+      };
+    });
+    const conv = (v: Prisma.Decimal) => new Prisma.Decimal(aGuaranies(v.toString(), tc));
+    return {
+      ...p,
+      items,
+      consolidacionLocal: porLinea ? ('POR_LINEA' as const) : ('CONVERSION_DEL_TOTAL' as const),
+      totalesLocales: {
+        moneda: p.monedaConsolidacion,
+        costoEjecucion: p.costoEjecucionLocal ?? conv(p.costoEjecucion),
+        costoGrupoComponentes: p.costoGrupoComponentesLocal ?? conv(p.costoGrupoComponentes),
+        costoGrupoServicios: p.costoGrupoServiciosLocal ?? conv(p.costoGrupoServicios),
+        costoGrupoOtros: p.costoGrupoOtrosLocal ?? conv(p.costoGrupoOtros),
+        baseImponible: p.baseImponibleLocal ?? conv(p.baseImponible),
+        ivaIncluido: p.ivaIncluidoLocal ?? conv(p.ivaIncluido),
+        costoConfirmado: p.costoConfirmadoLocal ?? conv(p.costoConfirmado),
+        costoEstimado: p.costoEstimadoLocal ?? conv(p.costoEstimado),
+      },
+    };
+  }
 
   async cargarCompleta(tx: Tx | PrismaService, id: number) {
     const p = await tx.planillaCosto.findUnique({ where: { id }, include: INCLUDE_PLANILLA });
@@ -61,7 +123,7 @@ export class PlanillasService {
       .filter((c) => c.tipoSnapshot === 'BIEN')
       .reduce((a, c) => a.add(c.costoTotal), new Prisma.Decimal(0));
     return {
-      ...p,
+      ...this.conGuaranies(p),
       versiones,
       esUltimaVersion: versiones[0]?.id === p.id,
       costoBienes: costoBienes.toFixed(4),
@@ -107,8 +169,8 @@ export class PlanillasService {
     return `PC-${String(max + 1).padStart(3, '0')}`;
   }
 
-  private async tipoCambioInicial(tx: Tx, tc?: string) {
-    if (tc) return { valor: tc, fecha: new Date() };
+  private async tipoCambioInicial(tx: Tx, tc?: string): Promise<{ valor: string | Prisma.Decimal; fecha: Date; fuente?: string | null }> {
+    if (tc) return { valor: tc, fecha: new Date(), fuente: 'Ingresado manualmente' };
     const ref = await this.costos.tipoCambioReferencia(tx);
     if (!ref) {
       throw new ReglaNegocio(
@@ -119,7 +181,7 @@ export class PlanillasService {
     return ref;
   }
 
-  async crear(idProyecto: number, d: { nombre: string; tipoCambio?: string; observaciones: string | null }, idUsuario: number) {
+  async crear(idProyecto: number, d: { nombre: string; tipoCambio?: string; fuenteTipoCambio?: string | null; observaciones: string | null }, idUsuario: number) {
     const proyecto = await this.prisma.proyecto.findUnique({ where: { id: idProyecto } });
     if (!proyecto) throw new NoEncontrado('Proyecto', idProyecto);
     if (['CERRADO', 'CANCELADO', 'PERDIDO'].includes(proyecto.estado)) {
@@ -136,6 +198,8 @@ export class PlanillasService {
           nombre: d.nombre,
           tipoCambio: tc.valor,
           fechaTipoCambio: tc.fecha,
+          fuenteTipoCambio: d.fuenteTipoCambio ?? tc.fuente ?? null,
+          visualizacionMoneda: await this.visualizacionPredeterminada(tx),
           observaciones: d.observaciones,
           creadoPor: idUsuario,
         },
@@ -145,8 +209,50 @@ export class PlanillasService {
     });
   }
 
-  /** Edita cabecera. Si cambia el tipo de cambio, reconvierte a USD todas las líneas cotizadas en PYG. */
-  async editar(id: number, d: { nombre?: string; tipoCambio?: string; fechaTipoCambio?: string | null; observaciones?: string | null; revision?: number }) {
+  // ------------------------------------------------------------ parámetros del sistema
+  async parametrosSistema() {
+    const filas = await this.prisma.parametroSistema.findMany({ orderBy: { clave: 'asc' } });
+    return Object.keys(PARAMETROS_SISTEMA).map((clave) => {
+      const f = filas.find((x) => x.clave === clave);
+      return { clave, valor: f?.valor ?? null, opciones: PARAMETROS_SISTEMA[clave as keyof typeof PARAMETROS_SISTEMA], actualizadoEn: f?.fechaActualizacion ?? null };
+    });
+  }
+
+  /** Cambia un parámetro (p. ej. la visualización predeterminada de las planillas nuevas). No altera planillas existentes. */
+  async guardarParametro(clave: string, valor: string, idUsuario: number) {
+    const opciones = PARAMETROS_SISTEMA[clave as keyof typeof PARAMETROS_SISTEMA] as readonly string[] | undefined;
+    if (!opciones) throw new NoEncontrado('Parámetro', clave);
+    if (!opciones.includes(valor)) throw new ReglaNegocio(`Valor no permitido. Opciones: ${opciones.join(', ')}`, 'PARAMETRO_INVALIDO');
+    return this.prisma.tx(async (tx) => {
+      const antes = await tx.parametroSistema.findUnique({ where: { clave } });
+      const p = await tx.parametroSistema.upsert({ where: { clave }, create: { clave, valor, actualizadoPor: idUsuario }, update: { valor, actualizadoPor: idUsuario, fechaActualizacion: new Date() } });
+      await this.audit.registrar(tx, { entidad: 'PARAMETRO_SISTEMA', idRegistro: clave, accion: 'EDITAR', antes: antes ? { valor: antes.valor } : null, despues: { valor } });
+      return p;
+    });
+  }
+
+  /**
+   * Modalidad de visualización de moneda: preferencia de presentación (no altera importes), por eso puede
+   * cambiarse en cualquier estado, también en planillas aprobadas. Queda registrada en la auditoría.
+   */
+  async cambiarVisualizacion(id: number, visualizacion: VisualizacionMoneda) {
+    return this.prisma.tx(async (tx) => {
+      const antes = await tx.planillaCosto.findUnique({ where: { id }, select: { visualizacionMoneda: true, idProyecto: true } });
+      if (!antes) throw new NoEncontrado('Planilla', id);
+      if (antes.visualizacionMoneda !== visualizacion) {
+        await tx.planillaCosto.update({ where: { id }, data: { visualizacionMoneda: visualizacion } });
+        await this.audit.registrar(tx, { entidad: 'PLANILLA_COSTO', idRegistro: id, idProyecto: antes.idProyecto, accion: 'VISUALIZACION_MONEDA', antes: { visualizacionMoneda: antes.visualizacionMoneda }, despues: { visualizacionMoneda: visualizacion } });
+      }
+      return this.cargarCompleta(tx, id);
+    });
+  }
+
+  /**
+   * Edita cabecera. Si cambia el tipo de cambio, reconvierte a USD todas las líneas cotizadas en PYG, recalcula los
+   * equivalentes en guaraníes y sincroniza los análisis en borrador ligados a esta versión (los aprobados no cambian).
+   */
+  async editar(id: number, d: { nombre?: string; tipoCambio?: string; fechaTipoCambio?: string | null; fuenteTipoCambio?: string | null; visualizacionMoneda?: VisualizacionMoneda; observaciones?: string | null; revision?: number }) {
+    if (d.visualizacionMoneda && Object.keys(d).every((k) => k === 'visualizacionMoneda' || k === 'revision')) return this.cambiarVisualizacion(id, d.visualizacionMoneda);
     return this.prisma.tx(async (tx) => {
       await this.calculo.bloquear(tx, id);
       const antes = await tx.planillaCosto.findUniqueOrThrow({ where: { id } });
@@ -159,20 +265,24 @@ export class PlanillasService {
         data: {
           nombre: d.nombre,
           observaciones: d.observaciones,
+          visualizacionMoneda: d.visualizacionMoneda,
+          ...(d.fuenteTipoCambio !== undefined ? { fuenteTipoCambio: d.fuenteTipoCambio } : {}),
           ...(cambiaTc ? { tipoCambio: d.tipoCambio, fechaTipoCambio: d.fechaTipoCambio ? new Date(d.fechaTipoCambio) : new Date() } : {}),
+          ...(!cambiaTc && d.fechaTipoCambio ? { fechaTipoCambio: new Date(d.fechaTipoCambio) } : {}),
         },
       });
       if (cambiaTc) await this.reconvertir(tx, id, d.tipoCambio!);
       const r = await this.calculo.recalcular(tx, id);
+      const analisisSincronizados = cambiaTc ? await this.analisis.sincronizarConPlanilla(tx, id) : [];
       await this.audit.registrar(tx, {
         entidad: 'PLANILLA_COSTO',
         idRegistro: id,
         idProyecto: antes.idProyecto,
         accion: cambiaTc ? 'CAMBIO_TIPO_CAMBIO' : 'EDITAR',
-        antes: { nombre: antes.nombre, tipoCambio: antes.tipoCambio, observaciones: antes.observaciones, costoTotal: antes.costoTotal },
-        despues: { nombre: r.nombre, tipoCambio: r.tipoCambio, observaciones: r.observaciones, costoTotal: r.costoTotal },
+        antes: { nombre: antes.nombre, tipoCambio: antes.tipoCambio, fechaTipoCambio: antes.fechaTipoCambio, fuenteTipoCambio: antes.fuenteTipoCambio, observaciones: antes.observaciones, costoTotal: antes.costoTotal, costoTotalLocal: antes.costoTotalLocal },
+        despues: { nombre: r.nombre, tipoCambio: r.tipoCambio, fechaTipoCambio: r.fechaTipoCambio, fuenteTipoCambio: r.fuenteTipoCambio, observaciones: r.observaciones, costoTotal: r.costoTotal, costoTotalLocal: r.costoTotalLocal, analisisSincronizados },
       });
-      return this.cargarCompleta(tx, id);
+      return { ...(await this.cargarCompleta(tx, id)), analisisSincronizados };
     });
   }
 
@@ -391,6 +501,9 @@ export class PlanillasService {
           idVersionAnterior: o.id,
           tipoCambio: o.tipoCambio,
           fechaTipoCambio: o.fechaTipoCambio,
+          fuenteTipoCambio: o.fuenteTipoCambio,
+          monedaConsolidacion: o.monedaConsolidacion,
+          visualizacionMoneda: o.visualizacionMoneda,
           observaciones: o.observaciones,
           creadoPor: idUsuario,
         },
@@ -426,6 +539,9 @@ export class PlanillasService {
           nombre: d.nombre ?? `${o.nombre} (copia)`,
           tipoCambio: o.tipoCambio,
           fechaTipoCambio: o.fechaTipoCambio,
+          fuenteTipoCambio: o.fuenteTipoCambio,
+          monedaConsolidacion: o.monedaConsolidacion,
+          visualizacionMoneda: o.visualizacionMoneda,
           observaciones: o.observaciones,
           creadoPor: idUsuario,
         },

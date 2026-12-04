@@ -10,6 +10,7 @@ import {
   guardarEscenarioSchema,
   parametroFiscalSchema,
   polizaSchema,
+  riesgoSchema,
   simularSchema,
   tipoPolizaSchema,
   TipoEscenario,
@@ -198,6 +199,26 @@ export class FinanzasController {
   @RequierePermiso('finanzas.analisis.editar', 'analisisConcepto')
   eliminarConcepto(@Param('id', ParseIntPipe) id: number) {
     return this.analisis.eliminarConcepto(id);
+  }
+
+  @Post('analisis/:id/riesgos')
+  @RequierePermiso('finanzas.analisis.editar', 'analisis')
+  @DocCuerpo(riesgoSchema)
+  agregarRiesgo(@Param('id', ParseIntPipe) id: number, @Body(zod(riesgoSchema)) b: z.infer<typeof riesgoSchema>) {
+    return this.analisis.agregarRiesgo(id, b);
+  }
+
+  @Patch('analisis-riesgos/:id')
+  @RequierePermiso('finanzas.analisis.editar', 'analisisRiesgo')
+  @DocCuerpo(riesgoSchema)
+  editarRiesgo(@Param('id', ParseIntPipe) id: number, @Body(zod(riesgoSchema)) b: z.infer<typeof riesgoSchema>) {
+    return this.analisis.editarRiesgo(id, b);
+  }
+
+  @Delete('analisis-riesgos/:id')
+  @RequierePermiso('finanzas.analisis.editar', 'analisisRiesgo')
+  eliminarRiesgo(@Param('id', ParseIntPipe) id: number) {
+    return this.analisis.eliminarRiesgo(id);
   }
 
   @Post('analisis/:id/aprobar')
