@@ -14,7 +14,7 @@ const igual = (a, b) => D(a).eq(D(b));
 export function recalculoIndependiente(idPlanilla) {
   const lineas = sql(
     `SELECT ci.id_item, ci.estado, ic.cantidad, ic.costo_unitario_snapshot, ic.costo_total, ic.tipo_snapshot,
-            ic.condicion_iva, ic.tasa_iva, ic.porcentaje_credito_fiscal
+            ic.condicion_iva, ic.tasa_iva, ic.porcentaje_credito_fiscal, ic.costo_total_local
        FROM costo_item ci LEFT JOIN item_componente ic USING (id_item) WHERE ci.id_planilla = :'p1'`,
     idPlanilla,
   );
@@ -24,13 +24,19 @@ export function recalculoIndependiente(idPlanilla) {
   let credito = D(0);
   const items = new Map();
   let lineasMal = 0;
-  for (const [idItem, estado, q, u, tot, , condicion, tasa, pctCredito] of lineas) {
+  // Consolidación en guaraníes línea por línea (mejoras Parte 2): total Gs = suma de los subtotales Gs de línea
+  let local = D(0);
+  let hayLocal = false;
+  const lineasUsd = [];
+  for (const [idItem, estado, q, u, tot, , condicion, tasa, pctCredito, totLocal] of lineas) {
     if (!q) continue;
     const t = r4(D(q).mul(u));
     if (!t.eq(tot)) lineasMal++;
     items.set(idItem, (items.get(idItem) ?? D(0)).add(t));
     if (estado === 'ACTIVO') {
       comp = comp.add(t);
+      if (totLocal !== null && totLocal !== undefined && totLocal !== '') { hayLocal = true; local = local.add(totLocal); }
+      lineasUsd.push([t, totLocal]);
       if (tasa) {
         const base = condicion === 'GRAVADO' ? r4(t.div(D(1).add(D(tasa).div(100)))) : t;
         const ivaL = t.sub(base);
@@ -48,12 +54,18 @@ export function recalculoIndependiente(idPlanilla) {
   const admin = sql(`SELECT categoria, importe FROM costo_administrativo WHERE id_planilla=:'p1'`, idPlanilla);
   const suma = (cat) => admin.filter((a) => a[0] === cat).reduce((s, a) => s.add(a[1]), D(0));
   const total = comp.add(suma('GESTION')).add(suma('ADMIN_EXTERNO')).add(suma('ADMIN_INTERNO'));
+  // Cada línea en Gs debe equivaler a su subtotal USD × TC (±1 Gs por el redondeo de las líneas cotizadas en PYG)
+  const lineasLocalMal = hayLocal ? lineasUsd.filter(([t, l]) => l !== null && l !== undefined && l !== '' && t.mul(p[6]).sub(l).abs().gt(1)).length : 0;
+  const localCalc = hayLocal
+    ? local.add(suma('GESTION').add(suma('ADMIN_EXTERNO')).add(suma('ADMIN_INTERNO')).mul(p[6])).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toFixed(0)
+    : total.mul(p[6]).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toFixed(0);
   return {
     componentesCalc: comp.toFixed(4),
     componentesBD: p[0],
     totalCalc: total.toFixed(4),
     totalBD: p[4],
-    localCalc: total.mul(p[6]).toDecimalPlaces(0, Decimal.ROUND_HALF_UP).toFixed(0),
+    localCalc,
+    lineasLocalMal,
     localBD: p[5],
     lineasMal,
     itemsMal,
@@ -63,7 +75,7 @@ export function recalculoIndependiente(idPlanilla) {
     creditoBD: p[9],
     ivaConsistente: p[7] !== 'EJECUCION_V2' || (iva.eq(p[8]) && credito.eq(p[9]) && comp.sub(credito).eq(p[10])),
     consistente:
-      lineasMal === 0 && itemsMal === 0 && comp.eq(p[0]) && total.eq(p[4]) && suma('GESTION').eq(p[1]) && suma('ADMIN_EXTERNO').eq(p[2]) && suma('ADMIN_INTERNO').eq(p[3]) &&
+      lineasMal === 0 && lineasLocalMal === 0 && itemsMal === 0 && comp.eq(p[0]) && total.eq(p[4]) && suma('GESTION').eq(p[1]) && suma('ADMIN_EXTERNO').eq(p[2]) && suma('ADMIN_INTERNO').eq(p[3]) &&
       (p[7] !== 'EJECUCION_V2' || (iva.eq(p[8]) && credito.eq(p[9]) && comp.sub(credito).eq(p[10]))),
   };
 }
