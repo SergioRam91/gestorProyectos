@@ -177,6 +177,9 @@ describe('§8 — el costo ajustado es la base de la formación del precio', () 
     // Efectivo: 144,375M − (100M proveedores + 5M imprevistos + 13,125M IVA) = 26,25M
     expect(r.flujo.egresos.imprevistos).toBe('5000000.0000');
     expect(r.flujo.flujoCaja).toBe('26250000.0000');
+    // Resumen ejecutivo: costo total = directo + reserva (+ administración, pólizas y otros, aquí 0)
+    expect(r.resumen).toMatchObject({ costoTotal: '105000000.0000', egresosOperativos: '105000000.0000' });
+    expect(r.resumen.desglose).toMatchObject({ costoDirecto: '100000000.0000', reserva: '5000000.0000', administracion: '0.0000' });
     expect(r.flujo.conciliacion.diferencia).toBe('0.0000');
   });
   it('sin reserva el precio es menor (PVN 125M): la reserva no queda fuera de la utilidad deseada', () => {

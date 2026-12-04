@@ -690,15 +690,18 @@ async function moduloI(ctx) {
     v(antes[9] === despues[9] && n(despues[10]).lt(antes[10]) && n(despues[10]).add(despues[11]).eq(despues[9]), `UN ${antes[9]}→${despues[9]}; flujo ${antes[10]}→${despues[10]}; pendiente ${despues[11]}`);
     return { obtenido: `retención IVA ${f[0]}, DNCP ${f[1]}; utilidad ${despues[9]}; flujo ${despues[10]} + pendiente ${despues[11]}` };
   });
-  await caso('I11', M, 'IVA 8.1', 'Acreditabilidad del IVA de los costos: no configurada = 0; 100 % separa el crédito', 'Crédito 0 → 227,2727; costo económico 2.272,7273', async (v) => {
+  await caso('I11', M, 'IVA 8.1 (criterio de crédito, mejoras Parte 3)', 'Criterio automático predeterminado = 100 % del IVA contenido; criterio heredado «según componentes»: no configurada = 0 y 100 % separa el crédito', 'Automático 227,2727; según componentes 0 → 227,2727; costo económico 2.272,7273', async (v) => {
+    const auto = res(an)[13];
+    await A.patch(`/analisis/${an}/configuracion`, { tratamientoCredito: 'SEGUN_COMPONENTES' });
     const c0 = res(an)[13];
     await A.patch(`/item-componentes/${lineaBien}`, { porcentajeCreditoFiscal: '100' });
     await A.patch(`/item-componentes/${base.body.items[0].componentes[1].id}`, { porcentajeCreditoFiscal: '100' });
     await A.post(`/analisis/${an}/recalcular`);
     const r = res(an);
+    await A.patch(`/analisis/${an}/configuracion`, { tratamientoCredito: 'AUTOMATICO' });
     const ind = recalculoIndependiente(pl);
-    v(c0 === '0.0000' && r[13] === '227.2727' && r[2] === '2272.7273' && ind.ivaConsistente, `crédito ${c0}→${r[13]}; CE ${r[2]}; ${JSON.stringify(ind)}`);
-    return { obtenido: `crédito ${c0} → ${r[13]}; costo económico ${r[2]}` };
+    v(auto === '227.2727' && c0 === '0.0000' && r[13] === '227.2727' && r[2] === '2272.7273' && ind.ivaConsistente, `automático ${auto}; según componentes ${c0}→${r[13]}; CE ${r[2]}; ${JSON.stringify(ind)}`);
+    return { obtenido: `automático ${auto}; según componentes ${c0} → ${r[13]}; costo económico ${r[2]}` };
   });
   await caso('I12', M, 'Escenarios imposibles 10.3', 'AE 60 % y utilidad 45 % del PV neto', 'Se guarda sin resultado y con explicación', async (v) => {
     await A.patch(`/analisis/${an}`, { modoCalculo: 'UTILIDAD_DESEADA' });

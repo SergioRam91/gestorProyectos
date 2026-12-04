@@ -1,5 +1,6 @@
 'use client';
-import { BaseRenta, BaseRetencionDncp, BaseRetencionIva, CriterioUtilidad, etiqueta, TratamientoCredito, TratamientoDncp } from '@erp/shared';
+import { BaseRenta, BaseRetencionDncp, BaseRetencionIva, CriterioUtilidad, etiqueta, ETIQUETAS_RIESGO, MetodoImprevistos, RubroCosto, TratamientoDncp } from '@erp/shared';
+import { Plus, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
@@ -62,6 +63,9 @@ export function FormConfiguracion({
     </Field>
   );
   const absoluta = v.criterioUtilidad === 'UTILIDAD_ABSOLUTA';
+  const excepciones = (Array.isArray(v.excepcionesCredito) ? v.excepcionesCredito : []) as { rubro: string; porcentaje: string }[];
+  // Los criterios anteriores solo se ofrecen si ya están en uso (se conservan sin cambios)
+  const criteriosCredito = ['AUTOMATICO', 'PORCENTAJE_UNIFORME', 'PERSONALIZADO', ...(['SIN_CREDITO', 'SEGUN_COMPONENTES'].includes(String(v.tratamientoCredito)) ? [String(v.tratamientoCredito)] : [])];
   const grid = cn('grid gap-4', compacto ? 'sm:grid-cols-2' : 'sm:grid-cols-2 xl:grid-cols-4');
   return (
     <div className="space-y-4">
@@ -96,11 +100,64 @@ export function FormConfiguracion({
         </div>
       </Card>
       <Card>
-        <CardHeader title="IVA y crédito fiscal proyectado" description="El crédito fiscal no se carga en la adquisición: se proyecta aquí a partir del IVA contenido en las adquisiciones de la planilla. No se asume que todo el IVA sea acreditable." />
+        <CardHeader title="IVA y crédito fiscal proyectado" description="El crédito fiscal no se carga en la adquisición: se proyecta aquí a partir del IVA contenido en las adquisiciones de la planilla. Es una proyección, no una liquidación tributaria." />
         <div className={cn(grid, 'p-4')}>
           {pctInput('tasaIva', 'Tasa de IVA de la venta', 'PV bruto = PV neto × (1 + tasa)')}
-          {select('tratamientoCredito', 'Determinación del crédito fiscal', TratamientoCredito)}
-          {v.tratamientoCredito === 'PORCENTAJE_UNIFORME' && pctInput('porcentajeCreditoUniforme', '% del IVA contenido proyectado como crédito', 'IVA contenido en las adquisiciones')}
+          {select('tratamientoCredito', 'Criterio de acreditabilidad', criteriosCredito)}
+          {(v.tratamientoCredito === 'PORCENTAJE_UNIFORME' || v.tratamientoCredito === 'PERSONALIZADO') &&
+            pctInput('porcentajeCreditoUniforme', v.tratamientoCredito === 'PERSONALIZADO' ? '% general (rubros sin excepción)' : '% del IVA contenido proyectado como crédito', 'IVA contenido en las adquisiciones')}
+        </div>
+        <p className="-mt-2 px-4 pb-3 text-xs text-muted-foreground">
+          {v.tratamientoCredito === 'AUTOMATICO' && 'Se proyecta como crédito el 100 % del IVA contenido en los costos de la planilla.'}
+          {v.tratamientoCredito === 'PORCENTAJE_UNIFORME' && 'Criterio conservador: solo el porcentaje indicado del IVA contenido; el resto se informa como IVA no acreditable estimado.'}
+          {v.tratamientoCredito === 'PERSONALIZADO' && 'Cada rubro usa su excepción; los demás, el % general (100 % si se deja vacío).'}
+        </p>
+        {v.tratamientoCredito === 'PERSONALIZADO' && (
+          <div className="border-t px-4 py-3">
+            <p className="mb-2 text-[13px] font-medium">Excepciones por rubro</p>
+            {errores.excepcionesCredito && <p className="mb-2 text-xs text-destructive">{errores.excepcionesCredito}</p>}
+            <div className="space-y-2">
+              {excepciones.map((x, i) => (
+                <div key={i} className="flex items-center gap-2">
+                  <Select className="max-w-xs" value={x.rubro} disabled={soloLectura} aria-label="Rubro" onChange={(e) => set('excepcionesCredito', excepciones.map((y, j) => (j === i ? { ...y, rubro: e.target.value } : y)))}>
+                    {RubroCosto.map((r) => <option key={r} value={r}>{etiqueta(r)}</option>)}
+                  </Select>
+                  <Input className="num w-24 text-right" inputMode="decimal" value={x.porcentaje} disabled={soloLectura} aria-label={`% acreditable de ${etiqueta(x.rubro)}`} onChange={(e) => set('excepcionesCredito', excepciones.map((y, j) => (j === i ? { ...y, porcentaje: e.target.value } : y)))} />
+                  <span className="text-xs text-muted-foreground">% del IVA contenido</span>
+                  {!soloLectura && <Button variant="ghost" size="icon-sm" aria-label="Quitar excepción" onClick={() => set('excepcionesCredito', excepciones.filter((_, j) => j !== i))}><Trash2 /></Button>}
+                </div>
+              ))}
+              {!soloLectura && (
+                <Button size="sm" onClick={() => set('excepcionesCredito', [...excepciones, { rubro: RubroCosto.find((r) => !excepciones.some((x) => x.rubro === r)) ?? 'OTROS', porcentaje: '0' }])}>
+                  <Plus /> Agregar excepción
+                </Button>
+              )}
+            </div>
+          </div>
+        )}
+      </Card>
+      <Card>
+        <CardHeader title="Imprevistos y contingencias" description="Reserva calculada solo sobre el costo directo de la planilla. Costo ajustado = costo directo + reserva; es la base del precio. Los métodos no se suman." />
+        <div className={cn(grid, 'p-4')}>
+          <Field label="Método" error={errores.metodoImprevistos}>
+            <Select value={txt('metodoImprevistos') || 'NINGUNO'} disabled={soloLectura} onChange={(e) => set('metodoImprevistos', e.target.value)}>
+              {MetodoImprevistos.map((o) => <option key={o} value={o}>{ETIQUETAS_RIESGO[o]}</option>)}
+            </Select>
+          </Field>
+          {v.metodoImprevistos === 'PORCENTAJE' && pctInput('porcentajeImprevistos', 'Porcentaje de imprevistos', 'costo directo del proyecto')}
+          {v.metodoImprevistos === 'MATRIZ_RIESGOS' && <p className="self-end text-xs text-muted-foreground">Reserva = Σ probabilidad × impacto de los riesgos activos. Cargue los riesgos en la pestaña «Riesgos» del análisis.</p>}
+          {v.metodoImprevistos !== 'NINGUNO' && (
+            <>
+              <Field label="Reserva ajustada manualmente" hint="Vacío = se usa la reserva calculada" error={errores.reservaAjustada}>
+                <Input className="num text-right" inputMode="decimal" value={txt('reservaAjustada')} disabled={soloLectura} onChange={(e) => set('reservaAjustada', e.target.value || null)} />
+              </Field>
+              {v.reservaAjustada ? (
+                <Field label="Motivo del ajuste" error={errores.motivoAjusteReserva}>
+                  <Input value={txt('motivoAjusteReserva')} disabled={soloLectura} onChange={(e) => set('motivoAjusteReserva', e.target.value || null)} />
+                </Field>
+              ) : null}
+            </>
+          )}
         </div>
       </Card>
       <Card>

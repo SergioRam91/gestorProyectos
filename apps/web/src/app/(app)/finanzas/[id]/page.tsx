@@ -1,7 +1,7 @@
 'use client';
 import { etiqueta, formatPorcentaje } from '@erp/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { BarChart3, Calculator, CheckCircle2, Copy, GitBranch, History, Lock, MoreHorizontal, PieChart, RefreshCcw, Scale, Settings2, ShieldCheck, SlidersHorizontal, XCircle } from 'lucide-react';
+import { AlertTriangle, BarChart3, Calculator, CheckCircle2, Copy, GitBranch, History, Lock, MoreHorizontal, PieChart, RefreshCcw, Scale, Settings2, ShieldCheck, SlidersHorizontal, XCircle } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { use, useState } from 'react';
@@ -15,6 +15,7 @@ import { Menu, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuTrigger, Tab
 import { FormConfiguracion } from '@/features/finanzas/form-configuracion';
 import { GestionPolizas } from '@/features/finanzas/polizas';
 import { ConceptosAnalisis } from '@/features/finanzas/conceptos';
+import { MatrizRiesgos } from '@/features/finanzas/riesgos';
 import { DashboardProyectado } from '@/features/finanzas/dashboard';
 import { AnalisisRentabilidad } from '@/features/finanzas/rentabilidad';
 import { Comparacion, FormacionPrecio, Simulador } from '@/features/finanzas/simulador';
@@ -85,7 +86,7 @@ export default function AnalisisFinanciero({ params }: { params: Promise<{ id: s
             <Codigo className="text-foreground">{a.codigoAnalisis} v{a.version}</Codigo>
             <span>{etiqueta(a.tipoEscenario)} · {etiqueta(a.modoCalculo)}</span>
             <span>Planilla <Link className="hover:text-primary" href={`/planillas/${a.planilla.id}`}>{a.planilla.codigoPlanilla} v{a.planilla.version}</Link> ({etiqueta(a.planilla.estado).toLowerCase()})</span>
-            <span>{a.moneda} · TC {a.tipoCambio}</span>
+            <span title="El tipo de cambio es el de la versión de planilla vinculada">{a.moneda} · TC de la planilla {a.tipoCambio}</span>
             {a.calculadoEn && <span>Calculado {fecha(a.calculadoEn, true)}</span>}
           </>
         }
@@ -153,6 +154,7 @@ export default function AnalisisFinanciero({ params }: { params: Promise<{ id: s
         <TabsList className="mb-4 flex-wrap">
           <TabsTrigger value="resumen"><PieChart /> Resumen</TabsTrigger>
           <TabsTrigger value="configuracion"><Settings2 /> Configuración</TabsTrigger>
+          <TabsTrigger value="riesgos"><AlertTriangle /> Imprevistos <span className="num text-xs text-muted-foreground">{a.riesgos?.length ?? 0}</span></TabsTrigger>
           <TabsTrigger value="polizas"><ShieldCheck /> Pólizas <span className="num text-xs text-muted-foreground">{a.polizas.length}</span></TabsTrigger>
           <TabsTrigger value="precio"><Calculator /> Formación del precio</TabsTrigger>
           <TabsTrigger value="rentabilidad"><BarChart3 /> Rentabilidad</TabsTrigger>
@@ -170,6 +172,7 @@ export default function AnalisisFinanciero({ params }: { params: Promise<{ id: s
             <ConceptosAnalisis analisis={a} editable={editable} />
           </div>
         </TabsContent>
+        <TabsContent value="riesgos"><MatrizRiesgos analisis={a} editable={editable} /></TabsContent>
         <TabsContent value="polizas"><GestionPolizas analisis={a} editable={editable} /></TabsContent>
         <TabsContent value="precio">{a.configuracion && <FormacionPrecio analisis={a} editable={editable} />}</TabsContent>
         <TabsContent value="rentabilidad">{r ? <AnalisisRentabilidad r={r} moneda={a.moneda} /> : <Aviso tono="warning">Sin resultado.</Aviso>}</TabsContent>

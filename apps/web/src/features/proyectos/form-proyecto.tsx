@@ -10,7 +10,7 @@ import type { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select, Textarea } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogFooter } from '@/components/ui/overlay';
-import { useEmpresasOpc, useUsuariosOpc } from '@/features/opciones';
+import { useEmpresasOpc, usePerfilesEntidad, useUsuariosOpc } from '@/features/opciones';
 import { FormVenta } from '@/features/ventas/form-venta';
 import { get, patch, post } from '@/lib/api';
 import { usePermiso } from '@/lib/sesion';
@@ -59,6 +59,7 @@ export function FormProyecto({
   }, [ventas, seleccionada]);
   const [nuevaVenta, setNuevaVenta] = useState(false);
   const puedeVenta = usePermiso('core.venta.crear');
+  const { data: perfiles } = usePerfilesEntidad();
   const f = useForm<Datos>({
     resolver: zodResolver(proyectoSchema),
     values: {
@@ -73,6 +74,7 @@ export function FormProyecto({
       prioridad: (proyecto?.prioridad as Datos['prioridad']) ?? 'MEDIA',
       observaciones: proyecto?.observaciones ?? '',
       idResponsable: proyecto?.idResponsable ?? null,
+      idPerfilEntidad: proyecto?.idPerfilEntidad ?? null,
     },
   });
   const m = useMutation({
@@ -145,7 +147,11 @@ export function FormProyecto({
                   ...num,
                   onChange: (e) => {
                     const id = Number(e.target.value);
-                    setSeleccionada(opcionesVenta.find((v) => v.id === id) ?? null);
+                    const v = opcionesVenta.find((x) => x.id === id) ?? null;
+                    setSeleccionada(v);
+                    // Propone el perfil de la entidad convocante de la venta (si tiene uno y el proyecto aún no)
+                    const idPerfil = (v?.entidad as { idPerfil?: number | null } | null | undefined)?.idPerfil;
+                    if (idPerfil && !f.getValues('idPerfilEntidad')) f.setValue('idPerfilEntidad', idPerfil, { shouldDirty: true });
                   },
                 })}
               >
@@ -163,6 +169,14 @@ export function FormProyecto({
                 </Button>
               )}
             </div>
+          </Field>
+          <Field label="Perfil de la entidad convocante" hint="Propone la unidad y la presentación contractual de los ítems. Los perfiles son configurables y pueden estar pendientes de validación.">
+            <Select {...f.register('idPerfilEntidad', num)}>
+              <option value="">Sin perfil</option>
+              {perfiles?.filter((x) => x.estado === 'ACTIVO').map((x) => (
+                <option key={x.id} value={x.id}>{x.codigo} — {x.nombre}{x.estadoValidacion === 'PENDIENTE_VALIDACION' ? ' (pendiente de validación)' : ''}</option>
+              ))}
+            </Select>
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label="Inicio">

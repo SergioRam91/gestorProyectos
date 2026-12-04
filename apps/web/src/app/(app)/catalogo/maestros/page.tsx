@@ -1,5 +1,5 @@
 'use client';
-import { distribuidorSchema, marcaSchema, paisSchema, tipoCambioSchema, unidadSchema } from '@erp/shared';
+import { distribuidorSchema, marcaSchema, paisSchema, presentacionSchema, tipoCambioSchema, unidadSchema } from '@erp/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Pencil, Plus } from 'lucide-react';
 import { useState } from 'react';
@@ -12,6 +12,7 @@ import { Field, Input, Select } from '@/components/ui/input';
 import { Codigo, Monto, PageHeader } from '@/components/ui/misc';
 import { Dialog, DialogContent, DialogFooter, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/overlay';
 import { ApiError, get, patch, post } from '@/lib/api';
+import { ParametrosSistema, PerfilesEntidad } from '@/features/catalogo/perfiles';
 import { usePermiso } from '@/lib/sesion';
 import { fecha, hoyLocal } from '@/lib/utils';
 
@@ -25,6 +26,7 @@ const DEF: Record<string, { titulo: string; schema: ZodTypeAny; campos: Campo[];
     titulo1: (r) => String(r.razonSocial),
   },
   unidades: { titulo: 'Unidades de medida', schema: unidadSchema, campos: [{ k: 'nombre', l: 'Nombre' }, { k: 'abreviatura', l: 'Abreviatura' }], titulo1: (r) => String(r.nombre) },
+  presentaciones: { titulo: 'Presentaciones', schema: presentacionSchema, campos: [{ k: 'nombre', l: 'Nombre' }, { k: 'abreviatura', l: 'Abreviatura' }, { k: 'estado', l: 'Estado', tipo: 'estado' }], titulo1: (r) => String(r.nombre) },
   paises: { titulo: 'Países de procedencia', schema: paisSchema, campos: [{ k: 'nombre', l: 'Nombre' }, { k: 'codigo', l: 'Código ISO' }], titulo1: (r) => String(r.nombre) },
 };
 
@@ -153,11 +155,16 @@ export default function Maestros() {
           <TabsTrigger value="marcas">Marcas</TabsTrigger>
           <TabsTrigger value="distribuidores">Distribuidores</TabsTrigger>
           <TabsTrigger value="unidades">Unidades</TabsTrigger>
+          <TabsTrigger value="presentaciones">Presentaciones</TabsTrigger>
           <TabsTrigger value="paises">Países</TabsTrigger>
           <TabsTrigger value="tc">Tipos de cambio</TabsTrigger>
+          <TabsTrigger value="perfiles">Perfiles de entidad</TabsTrigger>
+          <TabsTrigger value="parametros">Parámetros</TabsTrigger>
         </TabsList>
         {Object.keys(DEF).map((k) => <TabsContent key={k} value={k}><Tabla tipo={k} /></TabsContent>)}
         <TabsContent value="tc"><TiposCambio /></TabsContent>
+        <TabsContent value="perfiles"><PerfilesEntidad /></TabsContent>
+        <TabsContent value="parametros"><ParametrosSistema /></TabsContent>
       </Tabs>
     </>
   );

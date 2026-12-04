@@ -188,7 +188,11 @@ export class AnalisisService {
     const est = new Decimal((local ? a.planilla.costoEstimadoLocal ?? 0 : a.planilla.costoEstimado).toString());
     const pend = Decimal.max(0, total.sub(conf).sub(est));
     const pct = (v: Decimal) => (total.isZero() ? '0.00' : v.div(total).mul(100).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2));
+    const grupo = (usd: Prisma.Decimal, loc: Prisma.Decimal | null) => (local ? r4((loc ?? 0).toString()) : conv(usd.toString()));
     return {
+      bienes: grupo(a.planilla.costoGrupoComponentes, a.planilla.costoGrupoComponentesLocal),
+      servicios: grupo(a.planilla.costoGrupoServicios, a.planilla.costoGrupoServiciosLocal),
+      otros: grupo(a.planilla.costoGrupoOtros, a.planilla.costoGrupoOtrosLocal),
       costoBruto: conv(total),
       creditoFiscal: local ? r4((a.planilla.creditoFiscalLocal ?? 0).toString()) : conv(a.planilla.creditoFiscal.toString()),
       costoEconomico: local ? r4(total.sub((a.planilla.creditoFiscalLocal ?? 0).toString())) : conv(a.planilla.costoEconomico.toString()),
@@ -404,11 +408,11 @@ export class AnalisisService {
       if (err instanceof ErrorFinanciero) throw new ReglaNegocio(err.message, err.codigo);
       throw err;
     }
-    await this.persistir(tx, a, e, r);
+    await this.persistir(tx, a, e, r, imp);
     return { resultado: r };
   }
 
-  private async persistir(tx: Tx, a: AnalisisCompleto, e: EntradaAnalisis, r: ResultadoCompleto) {
+  private async persistir(tx: Tx, a: AnalisisCompleto, e: EntradaAnalisis, r: ResultadoCompleto, imp: ResultadoImprevistos) {
     const res = r.resultados;
     const datosResultado = {
       precioVentaBruto: r.precio.bruto,
@@ -437,7 +441,7 @@ export class AnalisisService {
       metodoResolucion: r.resolucion?.metodo ?? null,
       iteraciones: r.resolucion?.iteraciones ?? null,
       // Parámetros usados + traza completa: el cálculo es reproducible
-      detalle: JSON.parse(JSON.stringify({ entrada: e, resultado: r })) as Prisma.InputJsonValue,
+      detalle: JSON.parse(JSON.stringify({ entrada: e, resultado: r, imprevistos: imp })) as Prisma.InputJsonValue,
       calculadoEn: new Date(),
     };
     await tx.resultadoFinanciero.upsert({ where: { idAnalisis: a.id }, create: { idAnalisis: a.id, ...datosResultado }, update: datosResultado });

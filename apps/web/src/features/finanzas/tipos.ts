@@ -1,4 +1,4 @@
-import type { ResultadoCompleto } from '@erp/shared';
+import type { ResultadoCompleto, ResultadoImprevistos } from '@erp/shared';
 
 type Dec = string;
 
@@ -18,6 +18,12 @@ export interface ConfiguracionFin {
   tasaIva: Dec;
   tratamientoCredito: string;
   porcentajeCreditoUniforme: Dec | null;
+  /** Criterio PERSONALIZADO: % del IVA contenido acreditable por rubro (el resto usa el % general). */
+  excepcionesCredito: { rubro: string; porcentaje: Dec }[];
+  metodoImprevistos: 'NINGUNO' | 'PORCENTAJE' | 'MATRIZ_RIESGOS';
+  porcentajeImprevistos: Dec;
+  reservaAjustada: Dec | null;
+  motivoAjusteReserva: string | null;
   retencionIvaAplica: boolean;
   porcentajeRetencionIva: Dec;
   baseRetencionIva: string;
@@ -89,10 +95,33 @@ export interface ConceptoAnalisis {
   importeCalculado: Dec;
 }
 
+export interface RiesgoAnalisis {
+  id: number;
+  nombre: string;
+  categoria: string;
+  descripcion: string | null;
+  probabilidad: Dec;
+  tipoImpacto: 'IMPORTE_FIJO' | 'PORCENTAJE_BASE';
+  importeImpacto: Dec | null;
+  monedaImpacto: string | null;
+  porcentajeImpacto: Dec | null;
+  baseAfectada: string;
+  codigoItem: string | null;
+  nivel: string;
+  observaciones: string | null;
+  estado: 'ACTIVO' | 'MITIGADO' | 'CERRADO';
+  orden: number;
+  baseCalculada: Dec | null;
+  impactoCalculado: Dec | null;
+  exposicion: Dec;
+}
+
 export interface ResultadoFin {
   precioVentaBruto: Dec;
   precioVentaNeto: Dec;
   costoProyecto: Dec;
+  reservaImprevistos: Dec;
+  costoAjustado: Dec | null;
   ivaIncluidoCostos: Dec;
   creditoFiscal: Dec;
   costoEconomico: Dec;
@@ -113,7 +142,7 @@ export interface ResultadoFin {
   precioObjetivo: Dec | null;
   metodoResolucion: string | null;
   iteraciones: number | null;
-  detalle: { resultado: ResultadoCompleto };
+  detalle: { resultado: ResultadoCompleto; imprevistos?: ResultadoImprevistos };
   calculadoEn: string;
 }
 
@@ -150,10 +179,11 @@ export interface Analisis {
   configuracion: ConfiguracionFin | null;
   polizas: PolizaAnalisis[];
   conceptos: ConceptoAnalisis[];
+  riesgos: RiesgoAnalisis[];
   administraciones: { tipoAdministracion: 'INTERNA' | 'EXTERNA'; activo: boolean; porcentaje: Dec; baseCalculo: string; baseUtilizada: Dec; importeCalculado: Dec }[];
   resultado: ResultadoFin | null;
   resultadoFiscal: { ivaDebito: Dec; ivaCredito: Dec; ivaNeto: Dec; retencionIva: Dec; ivaAPagar: Dec; saldoIvaAFavor: Dec; baseImponibleRenta: Dec; impuestoRenta: Dec; retencionDncp: Dec } | null;
-  planilla: { id: number; codigoPlanilla: string; nombre: string; version: number; estado: string; modeloCalculo: string; tipoCambio: Dec; costoEjecucion: Dec; costoGrupoComponentes: Dec; costoGrupoServicios: Dec; costoGrupoOtros: Dec; ivaIncluido: Dec; creditoFiscal: Dec; costoEconomico: Dec; lineasSinCredito: number };
+  planilla: { id: number; codigoPlanilla: string; nombre: string; version: number; estado: string; modeloCalculo: string; tipoCambio: Dec; fechaTipoCambio?: string; fuenteTipoCambio?: string | null; costoEjecucion: Dec; costoGrupoComponentes: Dec; costoGrupoServicios: Dec; costoGrupoOtros: Dec; ivaIncluido: Dec; creditoFiscal: Dec; costoEconomico: Dec; lineasSinCredito: number };
   proyecto: { id: number; codigoProyecto: string; nombre: string; empresa: { razonSocial: string } };
   creador: { nombre: string; apellido: string };
   aprobador: { nombre: string; apellido: string } | null;
@@ -161,7 +191,7 @@ export interface Analisis {
   planillasDisponibles?: { id: number; codigoPlanilla: string; version: number; nombre: string; estado: string; costoEjecucion: Dec }[];
   costosDesactualizados: boolean;
   /** Costo consolidado según su calidad, en la moneda del análisis. */
-  calidadCosto?: { costoBruto: Dec; creditoFiscal: Dec; costoEconomico: Dec; confirmado: Dec; estimado: Dec; pendiente: Dec; porcentajeConfirmado: string; porcentajeEstimado: string; porcentajePendiente: string };
+  calidadCosto?: { bienes: Dec; servicios: Dec; otros: Dec; costoBruto: Dec; creditoFiscal: Dec; costoEconomico: Dec; confirmado: Dec; estimado: Dec; pendiente: Dec; porcentajeConfirmado: string; porcentajeEstimado: string; porcentajePendiente: string };
   /** Vínculo del escenario con la versión de costos. */
   vinculoPlanilla?: {
     estado: 'VIGENTE' | 'DESACTUALIZADO';
@@ -202,12 +232,13 @@ export interface FilaComparacion {
 export const CAMPOS_CONFIG = [
   'porcentajeAdminInterno', 'adminInternoActivo', 'porcentajeAdminExterno', 'adminExternoActivo',
   'criterioUtilidad', 'porcentajeUtilidadDeseada', 'utilidadAbsolutaDeseada', 'tasaIva', 'tratamientoCredito',
-  'porcentajeCreditoUniforme', 'retencionIvaAplica', 'porcentajeRetencionIva', 'baseRetencionIva', 'montoBaseRetencionIva',
+  'porcentajeCreditoUniforme', 'excepcionesCredito', 'metodoImprevistos', 'porcentajeImprevistos', 'reservaAjustada', 'motivoAjusteReserva', 'retencionIvaAplica', 'porcentajeRetencionIva', 'baseRetencionIva', 'montoBaseRetencionIva',
   'condicionRetencionIva', 'rentaAplica', 'tasaRenta', 'baseRenta', 'montoBaseRenta', 'ajusteFiscalRenta',
   'retencionDncpAplica', 'porcentajeRetencionDncp', 'baseRetencionDncp', 'montoBaseRetencionDncp', 'tratamientoDncp',
   'retencionRentaAplica', 'porcentajeRetencionRenta', 'baseRetencionRenta', 'montoBaseRetencionRenta', 'deduccionesRenta', 'observaciones',
 ] as const;
 
 export function soloParametros(c: Partial<ConfiguracionFin>) {
-  return Object.fromEntries(CAMPOS_CONFIG.map((k) => [k, c[k as keyof ConfiguracionFin] ?? null])) as Record<(typeof CAMPOS_CONFIG)[number], unknown>;
+  const vacio = (k: string) => (k === 'excepcionesCredito' ? [] : k === 'metodoImprevistos' ? 'NINGUNO' : k === 'porcentajeImprevistos' ? '0' : null);
+  return Object.fromEntries(CAMPOS_CONFIG.map((k) => [k, c[k as keyof ConfiguracionFin] ?? vacio(k)])) as Record<(typeof CAMPOS_CONFIG)[number], unknown>;
 }

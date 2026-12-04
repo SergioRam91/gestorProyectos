@@ -18,6 +18,7 @@ interface PlanillaOpc {
   version: number;
   nombre: string;
   estado: string;
+  tipoCambio: string;
   costoTotal: string;
 }
 
@@ -34,7 +35,7 @@ export function NuevoAnalisis({ abierto, onAbierto, idProyecto: inicial }: { abi
     enabled: abierto && !!idProyecto,
   }).data;
   const planillas = (costeo?.series ?? []).flatMap((s) => s.versiones).filter((p) => p.estado !== 'ANULADA');
-  const [f, setF] = useState({ idPlanilla: '', nombreEscenario: 'Escenario esperado', tipoEscenario: 'ESPERADO', modoCalculo: 'UTILIDAD_DESEADA', presupuestoCliente: '', presupuestoIncluyeIva: true, moneda: 'PYG', tipoCambio: '' });
+  const [f, setF] = useState({ idPlanilla: '', nombreEscenario: 'Escenario esperado', tipoEscenario: 'ESPERADO', modoCalculo: 'UTILIDAD_DESEADA', presupuestoCliente: '', presupuestoIncluyeIva: true, moneda: 'PYG' });
   useEffect(() => {
     if (planillas.length && !planillas.some((p) => String(p.id) === f.idPlanilla)) setF((x) => ({ ...x, idPlanilla: String((planillas.find((p) => p.estado === 'APROBADA') ?? planillas[0]).id) }));
   }, [planillas, f.idPlanilla]);
@@ -44,7 +45,6 @@ export function NuevoAnalisis({ abierto, onAbierto, idProyecto: inicial }: { abi
         ...f,
         idPlanilla: Number(f.idPlanilla),
         presupuestoCliente: f.modoCalculo === 'PRESUPUESTO_CLIENTE' ? f.presupuestoCliente : null,
-        tipoCambio: f.tipoCambio || null,
       }),
     onSuccess: (a) => {
       toast.success(`Análisis ${a.codigoAnalisis} creado`);
@@ -101,7 +101,7 @@ export function NuevoAnalisis({ abierto, onAbierto, idProyecto: inicial }: { abi
                 <option value="USD">Dólares (USD)</option>
               </Select>
             </Field>
-            <Field label="Tipo de cambio" hint="Vacío = el de la planilla"><Input className="num text-right" value={f.tipoCambio} onChange={(e) => set('tipoCambio', e.target.value)} /></Field>
+            <Field label="Tipo de cambio" hint="Se usa el de la versión de planilla elegida, para que el costo coincida con el consolidado."><Input className="num text-right" value={planillas.find((p) => String(p.id) === f.idPlanilla)?.tipoCambio ?? '—'} readOnly disabled /></Field>
           </div>
           {m.error && !Object.keys(errores).length && <p className="text-xs text-destructive" role="alert">{mensajeError(m.error)}</p>}
         </div>

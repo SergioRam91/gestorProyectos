@@ -379,6 +379,16 @@ export interface ResultadoAnalisis {
     conciliacion: { utilidadNeta: string; flujoMasPendiente: string; diferencia: string };
   };
   objetivo: { criterio: CriterioUtilidad; porcentaje: string | null; utilidadObjetivo: string; cumple: boolean; diferencia: string };
+  /**
+   * Resumen ejecutivo (calculado aquí, no en la interfaz). Costo total del proyecto = costo directo + reserva de
+   * imprevistos + administración + pólizas + otros costos definitivos (importes con IVA contenido en las compras).
+   */
+  resumen: {
+    costoTotal: string;
+    desglose: { costoDirecto: string; reserva: string; administracion: string; polizas: string; otrosCostos: string };
+    /** Egresos sin impuestos: proveedores, imprevistos, administración, pólizas y otros conceptos. */
+    egresosOperativos: string;
+  };
   pasos: PasoCalculo[];
   advertencias: string[];
 }
@@ -679,6 +689,10 @@ function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): Resulta
   if (UN.lt(objetivo)) adv.push(`La utilidad neta proyectada (${s4(UN)}) es inferior a la deseada (${s4(objetivo)}); diferencia ${s4(objetivo.sub(UN))}.`);
   if (UN.lt(0)) adv.push('El escenario produce pérdida.');
 
+  const otrosCostos = costosAd.add(dncpGasto);
+  const costoTotal = v.costoAjustado.add(AI).add(AE).add(POL).add(otrosCostos);
+  const egresosOperativos = egresos.proveedores.add(egresos.imprevistos).add(egresos.administracion).add(egresos.polizas).add(costosAd);
+
   return {
     moneda: e.moneda,
     precio: { bruto: s4(pvb), neto: s4(pvn), ivaDebito: s4(ivaD), tasaIva: s4(v.tasa) },
@@ -751,6 +765,11 @@ function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): Resulta
       utilidadObjetivo: s4(objetivo),
       cumple: UN.gte(objetivo),
       diferencia: s4(UN.sub(objetivo)),
+    },
+    resumen: {
+      costoTotal: s4(costoTotal),
+      desglose: { costoDirecto: s4(v.costoBruto), reserva: s4(v.reserva), administracion: s4(AI.add(AE)), polizas: s4(POL), otrosCostos: s4(otrosCostos) },
+      egresosOperativos: s4(egresosOperativos),
     },
     pasos,
     advertencias: adv,
