@@ -134,12 +134,24 @@ El IVA se desglosa una sola vez. La reserva entra una sola vez al costo ajustado
 | E2E aceptación | 23/23 pasos, 40 capturas |
 | E2E adquisición | 7/7 pasos, 12 capturas |
 | E2E mejoras (nuevo, `e2e/mejoras.mjs`) | 8/8 pasos, 11 capturas, en `e2e/capturas-mejoras/` |
-| Suite de auditoría | ver §7.1 |
+| Suite de auditoría | 240/241 aprobados, 1 no ejecutado (X07, Windows) |
 | Typecheck API y web | sin errores |
 
 ### 7.1 Suite de auditoría
 
-RESULTADO_AUDITORIA
+| Bloque | Resultado |
+|---|---|
+| Funcional | 151/151 |
+| Técnica | 39/39 |
+| Rendimiento | 8/8 |
+| Adversarial | 18/18 |
+| UI | 18/18 |
+| Extra | 6/7 (X07 no ejecutado: requiere Windows) |
+
+La primera corrida dio 2 rechazos. No eran defectos: eran verificaciones escritas para reglas que esta especificación cambió a propósito.
+
+- **I11** esperaba crédito 0 cuando la acreditabilidad no está configurada. El nuevo predeterminado es el criterio automático (100 %). El caso ahora verifica las dos cosas: el automático da 227,2727, y el criterio heredado «según componentes» da 0 → 227,2727.
+- **BD13** recalculaba el total en Gs como total USD × TC, lo que da 14.499.999. Lo correcto ahora es la suma de las líneas en Gs: 14.500.000, que corrige la deriva A2. El verificador independiente pasó a sumar las líneas y además comprueba que cada línea en Gs equivalga a su subtotal USD × TC, con ±1 Gs de tolerancia.
 
 ### 7.2 Capturas (`e2e/capturas-mejoras/`)
 

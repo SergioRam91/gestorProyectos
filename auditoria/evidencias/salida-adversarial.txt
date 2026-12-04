@@ -12,7 +12,7 @@ CONTEXT:  PL/pgSQL function fn_detalle_analisis_editable() line 12 at RAISE
 ERROR:  El análisis financiero está en estado APROBADO y su detalle no puede modificarse
 CONTEXT:  PL/pgSQL function fn_detalle_analisis_editable() line 12 at RAISE
 ERROR:  La planilla PC-003 v1 está en estado APROBADA y no puede modificarse; genere una nueva versión
-CONTEXT:  PL/pgSQL function fn_planilla_validar() line 36 at RAISE
+CONTEXT:  PL/pgSQL function fn_planilla_validar() line 49 at RAISE
 ERROR:  Los registros de analisis_financiero no se eliminan físicamente; use desactivación o anulación
 CONTEXT:  PL/pgSQL function fn_sin_borrado_fisico() line 3 at RAISE
 ✓ AD08 Cambiar porcentajes, pólizas y costos de un análisis y su planilla aprobados (AP

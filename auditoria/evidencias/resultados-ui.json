@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-12-03T20:23:44.536Z",
+  "fecha": "2026-12-04T20:11:55.508Z",
   "casos": [
     {
       "id": "E2E-1",
@@ -11,7 +11,7 @@
       "estado": "APROBADO",
       "evidencia": "auditoria/evidencias/ui/E2E-1-equipo.png",
       "defectos": [],
-      "ms": 3701,
+      "ms": 4035,
       "verificaciones": [
         {
           "ok": true,
@@ -33,7 +33,7 @@
       "estado": "APROBADO",
       "evidencia": "auditoria/evidencias/ui/E2E-2-ficha-licitacion.png",
       "defectos": [],
-      "ms": 2380,
+      "ms": 2528,
       "verificaciones": [
         {
           "ok": true,
@@ -51,11 +51,11 @@
       "requisito": "RF 16 flujo 3",
       "descripcion": "Flujo 3: costeo completo por la UI (catálogo, planilla, bienes, servicio con recursos, RO, total, Excel y PDF) y análisis financiero con póliza",
       "esperado": "Total de la UI = API = BD; exportaciones válidas",
-      "obtenido": "planilla UI 3341.88 / API 3341.8776 / BD 3341.8776; RO PARCIAL; descargas PK\u0003\u0004, %PDF; análisis 5: PVB 68699952, AI 1030499.28, AE 12490900.3636, póliza 82439.9424, utilidad 21859075.685",
+      "obtenido": "planilla UI 3341.88 / API 3341.8776 / BD 3341.8776; RO PARCIAL; descargas PK\u0003\u0004, %PDF; análisis 5: PVB 62454500, AI 936817.5, AE 11355363.6364, póliza 74945.4, utilidad 19871886.6082",
       "estado": "APROBADO",
       "evidencia": "auditoria/evidencias/ui/E2E-3-planilla.png, ui/E2E-3-analisis.png",
       "defectos": [],
-      "ms": 5881,
+      "ms": 6724,
       "verificaciones": [
         {
           "ok": true,
@@ -71,11 +71,11 @@
         },
         {
           "ok": true,
-          "msg": "AI 1030499.28 / AE 12490900.3636 / póliza 82439.9424 sobre PVB 68699952, PVN 62454501.8182"
+          "msg": "AI 936817.5 / AE 11355363.6364 / póliza 74945.4 sobre PVB 62454500, PVN 56776818.1818"
         },
         {
           "ok": true,
-          "msg": "utilidad 21859075.685 (UI 21859076) ≥ 35 % de 62454501.8182"
+          "msg": "utilidad 19871886.6082 (UI 19871887) ≥ 35 % de 56776818.1818"
         }
       ]
     },
@@ -89,7 +89,7 @@
       "estado": "APROBADO",
       "evidencia": "auditoria/evidencias/ui/E2E-4-preventa.png",
       "defectos": [],
-      "ms": 3011,
+      "ms": 3281,
       "verificaciones": [
         {
           "ok": true,
@@ -111,7 +111,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1338,
+      "ms": 1504,
       "verificaciones": [
         {
           "ok": true,
@@ -125,11 +125,11 @@
       "requisito": "Etapa 4: comparación de 4 fuentes (reingeniería)",
       "descripcion": "Caso controlado ₲ (presupuesto 110.000.000): frontend = backend = PostgreSQL = cálculo independiente",
       "esperado": "Planilla 14.500.000; utilidad neta 57.311.550 en las cuatro fuentes; TC 7.350 con la misma utilidad (± 2 ₲)",
-      "obtenido": "TC 1 → UI 57311550 | API 57311550 | BD 57311550.0000 | independiente 57311550. TC 7350 → UI 57311551 | BD 57311550.7650",
+      "obtenido": "TC 1 → UI 57311550 | API 57311550 | BD 57311550.0000 | independiente 57311550. TC 7350 → UI 57311550 | BD 57311550.0000",
       "estado": "APROBADO",
       "evidencia": "ui/UI-CALC-tc1.png, ui/UI-CALC-tc7350.png",
       "defectos": [],
-      "ms": 885,
+      "ms": 908,
       "verificaciones": [
         {
           "ok": true,
@@ -141,7 +141,7 @@
         },
         {
           "ok": true,
-          "msg": "TC 7350: UI 57311551 / BD 57311550.7650"
+          "msg": "TC 7350: UI 57311550 / BD 57311550.0000"
         }
       ]
     },
@@ -155,7 +155,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1483,
+      "ms": 1142,
       "verificaciones": [
         {
           "ok": true,
@@ -173,7 +173,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1208,
+      "ms": 1231,
       "verificaciones": [
         {
           "ok": true,
@@ -191,7 +191,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 414,
+      "ms": 467,
       "verificaciones": [
         {
           "ok": true,
@@ -209,7 +209,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1666,
+      "ms": 1745,
       "verificaciones": [
         {
           "ok": true,
@@ -227,7 +227,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1768,
+      "ms": 1792,
       "verificaciones": [
         {
           "ok": true,
@@ -245,7 +245,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 766,
+      "ms": 911,
       "verificaciones": [
         {
           "ok": true,
@@ -263,7 +263,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1396,
+      "ms": 1414,
       "verificaciones": [
         {
           "ok": true,
@@ -281,7 +281,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 3067,
+      "ms": 3101,
       "verificaciones": [
         {
           "ok": true,
@@ -299,7 +299,7 @@
       "estado": "APROBADO",
       "evidencia": "ui/UI-VACIO-sin-roles.png (usuario sin roles: la API responde 403; la UI muestra notificación de permiso)",
       "defectos": [],
-      "ms": 2100,
+      "ms": 2193,
       "verificaciones": [
         {
           "ok": true,
@@ -317,7 +317,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1081,
+      "ms": 1087,
       "verificaciones": [
         {
           "ok": true,
@@ -335,7 +335,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 607,
+      "ms": 832,
       "verificaciones": [
         {
           "ok": true,
