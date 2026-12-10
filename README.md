@@ -125,10 +125,11 @@ Servicios: `db` (PostgreSQL), `migrar` (migraciones + seed, se ejecuta una vez),
 
 | Suite | Comando | Qué verifica |
 |---|---|---|
-| Motores de cálculo (66) | `pnpm --filter @erp/shared test` | Pruebas matemáticas obligatorias 1–10 con valores calculados a mano, solver inverso, escenario imposible, IVA, retenciones, redondeo |
-| Integración API + PostgreSQL (114) | `pnpm --filter @erp/api test` | Integridad de BD, flujo completo, análisis financiero (prueba 11 de versionado, persistencia de bases y resultados) y regresión de cada hallazgo de la auditoría QA |
+| Motores de cálculo (108) | `pnpm --filter @erp/shared test` | Pruebas matemáticas obligatorias 1–10 con valores calculados a mano, solver inverso, escenario imposible, IVA, retenciones, redondeo |
+| Integración API + PostgreSQL (137) | `pnpm --filter @erp/api test` | Integridad de BD, flujo completo, análisis financiero (prueba 11 de versionado, persistencia de bases y resultados) y regresión de cada hallazgo de la auditoría QA |
 | Aceptación por la interfaz (23 pasos) | `./e2e/ejecutar.sh` | Los criterios de aceptación en un navegador real, incluido el análisis financiero, con capturas |
 | Adquisición y análisis por proyecto (E2E) | `E2E_SCRIPT=adquisicion ./e2e/ejecutar.sh` | Formulario de 8 secciones, elección de alternativa en la planilla, calidad del costo, escenario desactualizado y proyección con la versión vigente |
+| Mejoras del costeo (E2E) | `E2E_SCRIPT=mejoras ./e2e/ejecutar.sh` | Visualización de moneda, consolidación en Gs, arrastrar y soltar, presentación contractual por perfil, crédito personalizado, matriz de riesgos y resumen ejecutivo |
 | Regresión de la auditoría (237 casos) | `auditoria/pruebas/ejecutar-todo.sh` | Repite los escenarios que detectaron cada defecto (base aislada `erp_auditoria`) |
 
 Las pruebas de integración usan la base `erp_test` (`apps/api/.env.test`); la prueba E2E recrea su propia base `erp_e2e`. Ninguna toca la base de desarrollo.
@@ -154,10 +155,14 @@ Una empresa tiene N proyectos. Un proyecto puede no tener venta (etapa de análi
 - Resultado calculado por el servidor: precio bruto, base imponible, IVA contenido o adicional, costos de importación y nacionalización y **costo total de adquisición**, con estado confirmado, estimado o pendiente de revisión.
 - Los precios anteriores a esta versión se migraron como alternativas **pendientes de revisión**: no se inventan modalidad, Incoterm ni costos adicionales.
 - Fórmulas: [`docs/adquisicion/FORMULAS_COSTO_ADQUISICION.md`](docs/adquisicion/FORMULAS_COSTO_ADQUISICION.md) y [`docs/adquisicion/INFORME_ANALISIS_PROYECTADO.md`](docs/adquisicion/INFORME_ANALISIS_PROYECTADO.md). Modelo y migración: [`docs/adquisicion/MODELO_DATOS_Y_MIGRACION.md`](docs/adquisicion/MODELO_DATOS_Y_MIGRACION.md).
+- Mejoras del costeo (moneda, crédito, imprevistos, presentación contractual, resumen ejecutivo): [`docs/adquisicion/AUDITORIA_MEJORAS_COSTEO.md`](docs/adquisicion/AUDITORIA_MEJORAS_COSTEO.md) e [`docs/adquisicion/INFORME_MEJORAS_COSTEO.md`](docs/adquisicion/INFORME_MEJORAS_COSTEO.md).
 
 ### Planillas de costos (costo de ejecución)
 - La planilla registra **solo el costo de ejecución**. La administración, las pólizas, los impuestos y la utilidad pertenecen al **análisis financiero**.
-- Moneda de cálculo **USD**. Cada costo conserva su moneda original; los costos en PYG se convierten con el **tipo de cambio guardado en la planilla**. El total en guaraníes es informativo.
+- Moneda de cálculo **USD** y **consolidación en guaraníes línea por línea**: cada costo conserva su moneda original. Las líneas en PYG mantienen su importe exacto; las líneas en USD se convierten con el **tipo de cambio de la versión de planilla** (con su fuente y fecha) y se redondean a 0 decimales. El total en Gs es la suma de las líneas y es el **costo directo que toma el análisis financiero**.
+- Visualización por planilla: *moneda de adquisición*, *guaraníes* o *ambas*. El predeterminado se configura en *Maestros › Parámetros*.
+- Cada ítem tiene **unidad, presentación y cantidad contractual**. Se propone la combinación predeterminada del **perfil de entidad** del proyecto (DNCP, ITAIPU, PTI/FPTI, BID, PNUD, UNOPS: configurables y pendientes de validación; no traen reglas oficiales). Los cambios manuales se auditan, y una combinación fuera del perfil muestra una advertencia.
+- Los ítems se reordenan **arrastrando y soltando** (o con Subir/Bajar); el orden se persiste.
 - Al agregar un componente se **elige la alternativa** de adquisición (por defecto, la preferida). La línea guarda una copia congelada de su composición. El IVA contenido de la línea sale de esa composición, no se vuelve a desglosar. Columnas: costo unitario total de adquisición y subtotal (sin crédito ni costo económico, que pertenecen al análisis).
 - Las líneas sin alternativa (costo de referencia, servicios por recursos, costos modificados a mano) siguen la regla anterior: **costos con IVA incluido** a la tasa de la línea. Se informan como *pendientes de confirmación*.
 - **Calidad del costo** de la planilla: confirmado, estimado y pendiente.
@@ -167,8 +172,18 @@ Una empresa tiene N proyectos. Un proyecto puede no tener venta (etapa de análi
 
 ### Análisis financiero y rentabilidad
 - Es **solo a nivel de proyecto** y todo resultado se presenta como **proyección**. No hay rentabilidad por componente.
-- Dashboard con dos indicadores principales separados, en guaraníes: **utilidad neta proyectada** (rentabilidad) y **efectivo disponible proyectado** (liquidez). Secciones: A Costos, B Formación del precio, C Análisis tributario, D Rentabilidad económica, E Disponibilidad financiera.
-- **Crédito fiscal proyectado**: % del IVA contenido en las adquisiciones, configurable por escenario. Nunca se asume 100 %; los análisis anteriores pueden seguir usando la acreditabilidad registrada (`SEGUN_COMPONENTES`).
+- **Resumen ejecutivo**:
+  - cuatro indicadores: precio de venta bruto, costo total (con desglose), utilidad neta proyectada y efectivo disponible proyectado;
+  - una fila compacta: precio neto, IVA a pagar, renta, utilidad deseada y reserva;
+  - seis secciones desplegables con fórmulas: costos e imprevistos, formación del precio, IVA y crédito, retenciones e impuestos, rentabilidad y disponibilidad.
+- El TC y el costo directo vienen siempre de la versión de planilla. Al cambiar el TC de un borrador de planilla, los análisis en borrador se sincronizan.
+- **Crédito fiscal proyectado** según el criterio del escenario:
+  - *Automático*: 100 % del IVA contenido (predeterminado).
+  - *Conservador*: % general.
+  - *Personalizado*: % general con excepciones por rubro.
+  - El IVA no acreditable se muestra aparte.
+  - Los análisis anteriores conservan su criterio (incluido `SEGUN_COMPONENTES`).
+- **Imprevistos**: % manual sobre el costo directo, o **matriz de riesgos** (exposición = probabilidad × impacto; solo suman los riesgos activos). Los métodos no se suman entre sí. El ajuste manual de la reserva exige un motivo. **Costo ajustado = costo directo + reserva**, y es la base del precio.
 - Retenciones configurables: IVA (imputada al IVA a pagar), **renta** (imputada al impuesto proyectado), DNCP (recuperable o gasto) y **otras retenciones** (recuperables o definitivas). También otros gastos e impuestos definitivos y deducciones de la renta.
 - Cada escenario queda **ligado a una versión de planilla**. Si la planilla se reemplaza o sus costos cambian, el escenario se marca *vinculado a una versión anterior*, conserva sus resultados y permite **proyectar un escenario nuevo** con la versión vigente. Tipos de escenario: base, optimista, pesimista, presupuesto del cliente y **utilidad objetivo**.
 - Se crea sobre una planilla (preferentemente aprobada) y **copia** su costo: es inmutable una vez aprobado; los cambios generan una versión nueva (Borrador → Aprobado → Reemplazado, o Anulado).

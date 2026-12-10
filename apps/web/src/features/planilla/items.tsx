@@ -7,7 +7,10 @@ import {
   ChevronRight,
   CircleSlash,
   Eye,
+  GripVertical,
   MoreHorizontal,
+  Ruler,
+  TriangleAlert,
   PencilLine,
   Plus,
   RotateCcw,
@@ -24,10 +27,11 @@ import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger, Popover, Popov
 import { useQuery } from '@tanstack/react-query';
 import { EstadoCostoBadge } from '@/features/catalogo/alternativas';
 import { del, get, patch, post } from '@/lib/api';
-import type { Alternativa, ItemPlanilla, LineaPlanilla, Planilla } from '@/lib/tipos';
+import type { Alternativa, ItemPlanilla, LineaPlanilla, Planilla, Presentacion } from '@/lib/tipos';
 import { cn } from '@/lib/utils';
 import { AgregarComponente } from './agregar-componente';
 import { useMutacionPlanilla } from './comun';
+import { Importe, SelectorMoneda, tituloSubtotal, tituloUnitario } from './moneda';
 
 /**
  * Datos tributarios de la línea. El costo YA incluye IVA: aquí solo se indica cuánto IVA contiene.
@@ -189,13 +193,20 @@ function CostoOverride({ planilla, linea, puede }: { planilla: Planilla; linea: 
   const [moneda, setMoneda] = useState(linea.monedaOriginal);
   const m = useMutacionPlanilla(planilla.id, (b: object, h) => patch<Planilla>(`/item-componentes/${linea.id}`, b, h), 'Costo actualizado');
   const tieneRecursos = linea.recursos.length > 0;
+  const modo = planilla.visualizacionMoneda;
+  // Principal: moneda cotizada (o Gs); secundario: el equivalente en la otra moneda
+  const principal = modo === 'GUARANIES' ? formatMonto(linea.costoUnitarioLocal, 'PYG') : formatMonto(linea.costoUnitarioOriginal, linea.monedaOriginal);
+  const secundario =
+    modo === 'AMBAS'
+      ? linea.monedaOriginal === 'PYG' ? formatMonto(linea.costoUnitarioSnapshot) : formatMonto(linea.costoUnitarioLocal, 'PYG')
+      : modo === 'MONEDA_ADQUISICION' && linea.monedaOriginal !== 'USD' ? formatMonto(linea.costoUnitarioSnapshot) : null;
   const contenido = (
     <span className="inline-flex flex-col items-end">
       <span className="inline-flex items-center gap-1">
         {linea.costoModificado && <PencilLine className="size-3 text-warning" aria-label="Costo modificado" />}
-        <span className="num">{formatMonto(linea.costoUnitarioSnapshot)}</span>
+        <span className="num">{principal}</span>
       </span>
-      {linea.monedaOriginal !== 'USD' && <span className="num text-[11px] text-muted-foreground">{formatMonto(linea.costoUnitarioOriginal, linea.monedaOriginal)}</span>}
+      {secundario && <span className="num text-[11px] text-muted-foreground">{secundario}</span>}
     </span>
   );
   if (!puede || tieneRecursos) {
@@ -284,7 +295,7 @@ function FilaComponente({ planilla, linea, editable, puedeCosto }: { planilla: P
           <CostoOverride planilla={planilla} linea={linea} puede={editable && puedeCosto} />
         </td>
         <td className="px-2 text-right">
-          <Monto valor={preliminar} className={cn('text-[13px]', esPreliminar && 'italic text-muted-foreground')} />
+          <Importe usd={preliminar} gs={linea.costoTotalLocal} modo={planilla.visualizacionMoneda} className={cn('text-[13px]', esPreliminar && 'italic text-muted-foreground')} />
         </td>
         <td className="px-2 text-center">
           <Tip contenido={linea.registroOportunidad ? `Registro de oportunidad${linea.numeroRegistro ? `: ${linea.numeroRegistro}` : ''}` : 'Sin registro de oportunidad'}>
@@ -347,7 +358,106 @@ function FilaComponente({ planilla, linea, editable, puedeCosto }: { planilla: P
   );
 }
 
-function FilaItem({ planilla, item, idx, total, editable, puedeCosto }: { planilla: Planilla; item: ItemPlanilla; idx: number; total: number; editable: boolean; puedeCosto: boolean }) {
+/**
+ * Presentación contractual del ítem: unidad, presentación y cantidad que se ofertan a la entidad. Es independiente
+ * de las unidades de compra de los componentes (no altera sus cantidades ni costos). Se propone desde el perfil de la
+ * entidad del proyecto; la edición manual queda auditada con su motivo.
+ */
+function PresentacionContractual({ planilla, item, editable }: { planilla: Planilla; item: ItemPlanilla; editable: boolean }) {
+  const [abierto, setAbierto] = useState(false);
+  const [d, setD] = useState({ idUnidad: '', idPresentacion: '', cantidad: '1', motivo: '' });
+  const { data: unidades } = useQuery({ queryKey: ['maestros', 'unidades'], queryFn: () => get<{ id: number; nombre: string; abreviatura: string }[]>('/maestros/unidades'), enabled: abierto });
+  const { data: presentaciones } = useQuery({ queryKey: ['maestros', 'presentaciones'], queryFn: () => get<Presentacion[]>('/maestros/presentaciones'), enabled: abierto });
+  useEffect(() => {
+    if (abierto) setD({ idUnidad: item.idUnidadContractual ? String(item.idUnidadContractual) : '', idPresentacion: item.idPresentacion ? String(item.idPresentacion) : '', cantidad: item.cantidadContractual, motivo: '' });
+  }, [abierto, item]);
+  const m = useMutacionPlanilla(
+    planilla.id,
+    (_: void, h) => patch<Planilla>(`/items/${item.id}`, { idUnidadContractual: d.idUnidad ? Number(d.idUnidad) : null, idPresentacion: d.idPresentacion ? Number(d.idPresentacion) : null, cantidadContractual: d.cantidad, motivoCambioUnidad: d.motivo || null }, h),
+    'Presentación contractual actualizada',
+  );
+  const perfil = planilla.proyecto.perfilEntidad;
+  const recomendada = (u: number, pz: number) => perfil?.combinaciones.some((c) => c.idUnidad === u && c.idPresentacion === pz);
+  const texto = item.unidadContractualSnapshot || item.presentacionSnapshot
+    ? `${formatCantidad(item.cantidadContractual)} ${item.unidadContractualSnapshot ?? '—'}${item.presentacionSnapshot ? ` · ${item.presentacionSnapshot}` : ''}`
+    : 'Sin unidad contractual';
+  const chip = (
+    <span className={cn('inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px] text-muted-foreground', item.advertenciaPerfil && 'border-warning/50 text-warning')}>
+      <Ruler className="size-3" /> {texto}
+      {item.unidadEditadaManual && <PencilLine className="size-3" aria-label="Editada manualmente" />}
+      {item.advertenciaPerfil && <TriangleAlert className="size-3" aria-label="No coincide con el perfil de la entidad" />}
+    </span>
+  );
+  const conTip = item.advertenciaPerfil ? <Tip contenido={item.advertenciaPerfil}>{chip}</Tip> : chip;
+  if (!editable) return conTip;
+  return (
+    <Popover open={abierto} onOpenChange={setAbierto}>
+      <PopoverTrigger asChild>
+        <button type="button" aria-label={`Presentación contractual del ítem ${item.codigoItem}`}>{conTip}</button>
+      </PopoverTrigger>
+      <PopoverContent className="w-80 space-y-3 p-4">
+        <p className="text-[13px] font-medium">Presentación contractual del ítem</p>
+        <p className="text-xs text-muted-foreground">
+          Es la unidad que se oferta a la entidad. No cambia las cantidades ni los costos de los componentes.
+          {perfil ? <> Perfil: <b>{perfil.codigo}</b>{perfil.estadoValidacion === 'PENDIENTE_VALIDACION' && ' (pendiente de validación)'}.</> : ' El proyecto no tiene perfil de entidad.'}
+        </p>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="Unidad">
+            <Select value={d.idUnidad} onChange={(e) => setD({ ...d, idUnidad: e.target.value })}>
+              <option value="">—</option>
+              {unidades?.map((u) => <option key={u.id} value={u.id}>{u.nombre}</option>)}
+            </Select>
+          </Field>
+          <Field label="Presentación">
+            <Select value={d.idPresentacion} onChange={(e) => setD({ ...d, idPresentacion: e.target.value })}>
+              <option value="">—</option>
+              {presentaciones?.filter((x) => x.estado === 'ACTIVO').map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
+            </Select>
+          </Field>
+        </div>
+        <Field label="Cantidad contractual">
+          <Input className="num text-right" value={d.cantidad} inputMode="decimal" onChange={(e) => setD({ ...d, cantidad: e.target.value })} />
+        </Field>
+        {perfil && perfil.combinaciones.length > 0 && d.idUnidad && d.idPresentacion && !recomendada(Number(d.idUnidad), Number(d.idPresentacion)) && (
+          <p className="flex gap-1.5 text-xs text-warning"><TriangleAlert className="size-3.5 shrink-0" /> Esta combinación no figura en el perfil {perfil.codigo}. Se permite, pero quedará señalada.</p>
+        )}
+        <Field label="Motivo del cambio" hint="Queda registrado en la auditoría">
+          <Input value={d.motivo} onChange={(e) => setD({ ...d, motivo: e.target.value })} placeholder="Ej. el pliego solicita la unidad «Lote»" />
+        </Field>
+        <Button variant="primary" className="w-full" loading={m.isPending} onClick={() => m.mutate(undefined, { onSuccess: () => setAbierto(false) })}>Guardar</Button>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+interface Arrastre {
+  origen: number | null;
+  destino: { id: number; antes: boolean } | null;
+}
+
+function FilaItem({
+  planilla,
+  item,
+  idx,
+  total,
+  editable,
+  puedeCosto,
+  arrastre,
+  onArrastre,
+  onSoltar,
+  moviendo,
+}: {
+  planilla: Planilla;
+  item: ItemPlanilla;
+  idx: number;
+  total: number;
+  editable: boolean;
+  puedeCosto: boolean;
+  arrastre: Arrastre;
+  onArrastre: (a: Arrastre) => void;
+  onSoltar: () => void;
+  moviendo: boolean;
+}) {
   const [agregar, setAgregar] = useState(false);
   const [eliminar, setEliminar] = useState(false);
   const editar = useMutacionPlanilla(planilla.id, (b: object, h) => patch<Planilla>(`/items/${item.id}`, b, h));
@@ -359,25 +469,64 @@ function FilaItem({ planilla, item, idx, total, editable, puedeCosto }: { planil
     return post<Planilla>(`/planillas/${planilla.id}/items/reordenar`, { orden: ids }, h);
   });
   const excluido = item.estado === 'EXCLUIDO';
+  const arrastrando = arrastre.origen === item.id;
+  const destino = arrastre.destino?.id === item.id && arrastre.origen !== item.id ? arrastre.destino : null;
   return (
-    <tbody className={cn(excluido && 'opacity-60')}>
-      <tr className="border-y bg-subtle">
-        <td className="w-10 py-2 pl-3">
-          <span className="num grid size-6 place-items-center rounded-md border bg-card text-[11px] font-semibold">{item.numeroItem}</span>
+    <tbody
+      className={cn(excluido && 'opacity-60', arrastrando && 'opacity-40', moviendo && 'pointer-events-none')}
+      data-item={item.codigoItem}
+      onDragOver={(e) => {
+        if (!editable || arrastre.origen === null) return;
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        const r = e.currentTarget.getBoundingClientRect();
+        const antes = e.clientY < r.top + r.height / 2;
+        if (arrastre.destino?.id !== item.id || arrastre.destino.antes !== antes) onArrastre({ ...arrastre, destino: { id: item.id, antes } });
+      }}
+      onDrop={(e) => {
+        if (!editable || arrastre.origen === null) return;
+        e.preventDefault();
+        onSoltar();
+      }}
+    >
+      <tr className={cn('border-y bg-subtle', destino?.antes && 'shadow-[inset_0_2px_0_0_var(--color-primary)]')}>
+        <td className="w-10 py-2 pl-1.5">
+          <div className="flex items-center gap-0.5">
+            {editable && (
+              <span
+                draggable
+                role="button"
+                tabIndex={-1}
+                aria-label={`Arrastrar el ítem ${item.codigoItem} para reordenarlo`}
+                title="Arrastrar para reordenar"
+                className="cursor-grab rounded p-0.5 text-muted-foreground hover:bg-muted active:cursor-grabbing"
+                onDragStart={(e) => {
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', String(item.id));
+                  onArrastre({ origen: item.id, destino: null });
+                }}
+                onDragEnd={() => onArrastre({ origen: null, destino: null })}
+              >
+                <GripVertical className="size-3.5" />
+              </span>
+            )}
+            <span className="num grid size-6 place-items-center rounded-md border bg-card text-[11px] font-semibold">{item.numeroItem}</span>
+          </div>
         </td>
         <td className="py-2 pr-2" colSpan={4}>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="num shrink-0 text-[11px] text-muted-foreground">Ítem {item.codigoItem}</span>
             {editable ? (
-              <CampoEnLinea valor={item.descripcion} onGuardar={(v) => editar.mutate({ descripcion: v })} className="font-semibold" ariaLabel={`Descripción del ítem ${item.codigoItem}`} />
+              <CampoEnLinea valor={item.descripcion} onGuardar={(v) => editar.mutate({ descripcion: v })} className="min-w-[240px] flex-1 font-semibold" ariaLabel={`Descripción del ítem ${item.codigoItem}`} />
             ) : (
               <span className="font-semibold">{item.descripcion}</span>
             )}
+            <PresentacionContractual planilla={planilla} item={item} editable={editable} />
             {excluido && <Badge tone="outline"><CircleSlash /> Excluido</Badge>}
           </div>
         </td>
         <td className="px-2 text-right">
-          <Monto valor={item.costoTotal} className="text-[13px] font-semibold" />
+          <Importe usd={item.costoTotal} gs={item.costoTotalLocal} modo={planilla.visualizacionMoneda} className="text-[13px]" fuerte />
         </td>
         <td className="px-2 text-center">
           {item.registroOportunidad !== 'NINGUNO' && (
@@ -422,6 +571,7 @@ function FilaItem({ planilla, item, idx, total, editable, puedeCosto }: { planil
       {!editable && !item.componentes.length && (
         <tr><td /><td colSpan={7} className="py-2 text-xs text-muted-foreground">Sin componentes</td></tr>
       )}
+      {destino && !destino.antes && <tr aria-hidden><td colSpan={8} className="h-0.5 bg-primary p-0" /></tr>}
       {agregar && <AgregarComponente planilla={planilla} item={item} onCerrar={() => setAgregar(false)} />}
       <Confirmar
         abierto={eliminar}
@@ -437,28 +587,81 @@ function FilaItem({ planilla, item, idx, total, editable, puedeCosto }: { planil
   );
 }
 
+/** Nuevo orden de ítems al soltar `origen` antes o después de `destino` (se mueve el ítem completo con sus componentes). */
+export function reordenar(ids: number[], origen: number, destino: number, antes: boolean): number[] {
+  if (origen === destino) return ids;
+  const resto = ids.filter((i) => i !== origen);
+  const k = resto.indexOf(destino);
+  resto.splice(antes ? k : k + 1, 0, origen);
+  return resto;
+}
+
 export function EditorItems({ planilla, editable, puedeCosto }: { planilla: Planilla; editable: boolean; puedeCosto: boolean }) {
   const [desc, setDesc] = useState('');
+  const [arrastre, setArrastre] = useState<Arrastre>({ origen: null, destino: null });
   const crear = useMutacionPlanilla(planilla.id, (_: void, h) => post<Planilla>(`/planillas/${planilla.id}/items`, { descripcion: desc }, h));
+  // El orden se persiste en el servidor (transacción única); si falla, se recarga el orden vigente
+  const ordenar = useMutacionPlanilla(planilla.id, (orden: number[], h) => post<Planilla>(`/planillas/${planilla.id}/items/reordenar`, { orden }, h), 'Orden de ítems guardado');
+  const modo = planilla.visualizacionMoneda;
+  const soltar = () => {
+    const { origen, destino } = arrastre;
+    setArrastre({ origen: null, destino: null });
+    if (origen === null || !destino) return;
+    const actual = planilla.items.map((i) => i.id);
+    const nuevo = reordenar(actual, origen, destino.id, destino.antes);
+    if (nuevo.join() !== actual.join()) ordenar.mutate(nuevo);
+  };
   return (
     <div className="overflow-hidden rounded-xl border bg-card shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2">
+        <SelectorMoneda planilla={planilla} />
+        <p className="text-[11px] text-muted-foreground">
+          {editable ? 'Arrastre un ítem por el asa para reordenarlo. ' : ''}
+          {modo !== 'MONEDA_ADQUISICION' && (planilla.consolidacionLocal === 'POR_LINEA' ? 'Gs consolidados línea por línea' : 'Gs convertidos desde el total USD (planilla anterior)')}
+          {modo !== 'MONEDA_ADQUISICION' && <> · TC <span className="num">{formatMonto(planilla.tipoCambio, 'PYG')}</span></>}
+        </p>
+      </div>
       <div className="overflow-x-auto scrollbar-thin">
         <table className="w-full min-w-[1000px] border-collapse">
           <thead>
             <tr className="text-[11px] uppercase tracking-wide text-muted-foreground">
-              <th className="h-9 w-10" />
+              <th className="h-9 w-14" />
               <th className="text-left font-medium">Ítem / componente</th>
               <th className="px-2 text-left font-medium">Alternativa de adquisición</th>
               <th className="w-28 px-2 text-right font-medium">Cantidad</th>
-              <th className="w-32 px-2 text-right font-medium"><Tip contenido="Costo unitario total de adquisición (precio + IVA + importación y nacionalización)"><span>Costo unitario USD</span></Tip></th>
-              <th className="w-32 px-2 text-right font-medium">Subtotal</th>
+              <th className="w-36 px-2 text-right font-medium"><Tip contenido="Costo unitario total de adquisición (precio + IVA + importación y nacionalización)"><span>{tituloUnitario(modo)}</span></Tip></th>
+              <th className="w-36 px-2 text-right font-medium">{tituloSubtotal(modo)}</th>
               <th className="w-16 px-2 text-center font-medium"><Tip contenido="Registro de oportunidad"><span>RO</span></Tip></th>
               <th className="w-10" />
             </tr>
           </thead>
           {planilla.items.map((it, i) => (
-            <FilaItem key={it.id} planilla={planilla} item={it} idx={i} total={planilla.items.length} editable={editable} puedeCosto={puedeCosto} />
+            <FilaItem
+              key={it.id}
+              planilla={planilla}
+              item={it}
+              idx={i}
+              total={planilla.items.length}
+              editable={editable}
+              puedeCosto={puedeCosto}
+              arrastre={arrastre}
+              onArrastre={setArrastre}
+              onSoltar={soltar}
+              moviendo={ordenar.isPending}
+            />
           ))}
+          {planilla.items.length > 0 && (
+            <tfoot>
+              <tr className="border-t-2 text-[13px]">
+                <td />
+                <td colSpan={4} className="py-2.5 font-semibold">Total de la planilla (ítems activos, IVA incluido)</td>
+                <td className="px-2 text-right">
+                  <Importe usd={planilla.costoEjecucion} gs={planilla.totalesLocales.costoEjecucion} modo={modo} fuerte />
+                </td>
+                <td colSpan={2} />
+              </tr>
+            </tfoot>
+          )}
         </table>
       </div>
       {!planilla.items.length && (
@@ -481,4 +684,3 @@ export function EditorItems({ planilla, editable, puedeCosto }: { planilla: Plan
     </div>
   );
 }
-

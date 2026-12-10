@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Put, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { z } from 'zod';
@@ -9,7 +9,9 @@ import {
   itemComponenteEditarSchema,
   itemCrearSchema,
   itemEditarSchema,
+  parametroSistemaSchema,
   planillaCrearSchema,
+  planillaVisualizacionSchema,
   planillaEditarSchema,
   recursoSnapshotEditarSchema,
   reordenarSchema,
@@ -63,6 +65,26 @@ export class CostingController {
   @DocCuerpo(planillaEditarSchema)
   editar(@Param('id', ParseIntPipe) id: number, @Body(zod(planillaEditarSchema)) b: z.infer<typeof planillaEditarSchema>) {
     return this.planillas.editar(id, b);
+  }
+
+  @Put('planillas/:id/visualizacion-moneda')
+  @RequierePermiso('costeo.planilla.ver', 'planilla')
+  @DocCuerpo(planillaVisualizacionSchema)
+  visualizacion(@Param('id', ParseIntPipe) id: number, @Body(zod(planillaVisualizacionSchema)) b: z.infer<typeof planillaVisualizacionSchema>) {
+    return this.planillas.cambiarVisualizacion(id, b.visualizacionMoneda);
+  }
+
+  // ------------------------------------------------------ parámetros del sistema
+  @Get('parametros-sistema')
+  parametros() {
+    return this.planillas.parametrosSistema();
+  }
+
+  @Put('parametros-sistema/:clave')
+  @RequierePermiso('catalogo.maestros.administrar')
+  @DocCuerpo(parametroSistemaSchema)
+  guardarParametro(@Param('clave') clave: string, @Body(zod(parametroSistemaSchema)) b: z.infer<typeof parametroSistemaSchema>, @UsuarioActual() u: UsuarioSesion) {
+    return this.planillas.guardarParametro(clave, b.valor, u.id);
   }
 
   @Post('planillas/:id/actualizar-costos')

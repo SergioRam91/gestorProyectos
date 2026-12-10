@@ -214,9 +214,69 @@ enum CondicionIva {
 }
 
 enum TratamientoCredito {
+  AUTOMATICO
+  PERSONALIZADO
   SEGUN_COMPONENTES
   PORCENTAJE_UNIFORME
   SIN_CREDITO
+}
+
+enum VisualizacionMoneda {
+  MONEDA_ADQUISICION
+  GUARANIES
+  AMBAS
+}
+
+enum MetodoImprevistos {
+  NINGUNO
+  PORCENTAJE
+  MATRIZ_RIESGOS
+}
+
+enum CategoriaRiesgo {
+  VARIACION_CAMBIARIA
+  LOGISTICA_TRANSPORTE
+  IMPORTACION_NACIONALIZACION
+  INGENIERIA
+  INSTALACION
+  MANO_OBRA
+  PLAZOS_EJECUCION
+  CAMBIOS_ALCANCE
+  MATERIALES_ADICIONALES
+  CONDICIONES_SITIO
+  OTROS
+}
+
+enum TipoImpactoRiesgo {
+  IMPORTE_FIJO
+  PORCENTAJE_BASE
+}
+
+enum BaseRiesgo {
+  COSTO_DIRECTO
+  BIENES
+  SERVICIOS
+  OTROS_COSTOS
+  IMPORTADOS
+  ITEM
+}
+
+enum NivelRiesgo {
+  BAJO
+  MEDIO
+  ALTO
+  CRITICO
+}
+
+enum EstadoRiesgo {
+  ACTIVO
+  MITIGADO
+  CERRADO
+}
+
+enum EstadoValidacionPerfil {
+  PENDIENTE_VALIDACION
+  VALIDADO
 }
 
 enum ModoAnalisis {
@@ -343,11 +403,13 @@ model TipoVenta {
 }
 
 model EntidadLicitante {
-  id     Int            @id @default(autoincrement()) @map("id_entidad")
-  nombre String         @unique @db.VarChar(150)
-  estado EstadoRegistro @default(ACTIVO)
+  id       Int            @id @default(autoincrement()) @map("id_entidad")
+  nombre   String         @unique @db.VarChar(150)
+  estado   EstadoRegistro @default(ACTIVO)
+  idPerfil Int?           @map("id_perfil") // perfil de unidades/presentación propuesto para sus proyectos
 
   ventas Venta[]
+  perfil PerfilEntidad? @relation(fields: [idPerfil], references: [id])
 
   @@map("entidad_licitante")
 }
@@ -391,6 +453,7 @@ model Proyecto {
   prioridad          PrioridadProyecto @default(MEDIA)
   observaciones      String?
   idResponsable      Int?              @map("id_responsable") // filtro "usuario responsable" del dashboard
+  idPerfilEntidad    Int?              @map("id_perfil_entidad") // entidad convocante: propone unidad/presentación de los ítems
   creadoPor          Int               @map("creado_por")
   fechaCreacion      DateTime          @default(now()) @map("fecha_creacion") @db.Timestamptz(3)
   fechaActualizacion DateTime          @updatedAt @map("fecha_actualizacion") @db.Timestamptz(3)
@@ -398,6 +461,7 @@ model Proyecto {
   empresa            Empresa                   @relation(fields: [idEmpresa], references: [id])
   venta              Venta?                    @relation(fields: [idVenta], references: [id])
   responsable        Usuario?                  @relation("ProyectoResponsable", fields: [idResponsable], references: [id])
+  perfilEntidad      PerfilEntidad?            @relation(fields: [idPerfilEntidad], references: [id])
   creador            Usuario                   @relation("ProyectoCreador", fields: [creadoPor], references: [id])
   miembros           ProyectoUsuario[]
   planillas          PlanillaCosto[]
@@ -409,6 +473,7 @@ model Proyecto {
   @@index([estado])
   @@index([idResponsable])
   @@index([creadoPor])
+  @@index([idPerfilEntidad], map: "idx_proyecto_perfil")
   @@map("proyecto")
 }
 
@@ -452,6 +517,7 @@ model Usuario {
   analisisAprobados    AnalisisFinanciero[]      @relation("AnalisisAprobador")
   analisisAnulados     AnalisisFinanciero[]      @relation("AnalisisAnulador")
   configuracionesFin   ConfiguracionFinanciera[]
+  parametrosSistema    ParametroSistema[]
 
   @@map("usuario")
 }
@@ -595,11 +661,13 @@ model Moneda {
   simbolo   String @db.VarChar(5)
   decimales Int    @default(2) // PYG = 0
 
-  ventas               Venta[]
-  componentes          Componente[]
-  preciosDistribuidor  AlternativaAdquisicion[]
-  historialPrecios     HistorialPrecio[]
-  conceptosAdquisicion ConceptoCostoAdquisicion[]
+  ventas                Venta[]
+  componentes           Componente[]
+  preciosDistribuidor   AlternativaAdquisicion[]
+  historialPrecios      HistorialPrecio[]
+  conceptosAdquisicion  ConceptoCostoAdquisicion[]
+  planillasConsolidadas PlanillaCosto[]
+  riesgos               AnalisisRiesgo[]
 
   @@map("moneda")
 }
@@ -635,7 +703,9 @@ model UnidadMedida {
   nombre      String @unique @db.VarChar(60) // Unidad, Hora, Metro, Global, Día, Mes, Licencia...
   abreviatura String @unique @db.VarChar(15)
 
-  componentes Componente[]
+  componentes        Componente[]
+  itemsContractuales CostoItem[]
+  combinaciones      PerfilEntidadCombinacion[]
 
   @@map("unidad_medida")
 }
@@ -950,6 +1020,21 @@ model PlanillaCosto {
   costoConfirmado            Decimal               @default(0) @map("costo_confirmado") @db.Decimal(18, 4)
   costoEstimado              Decimal               @default(0) @map("costo_estimado") @db.Decimal(18, 4)
   ultimoCodigoItem           Int                   @default(0) @map("ultimo_codigo_item") // DEF-019: los códigos no se reutilizan
+  // --- Consolidación en guaraníes (Σ de subtotales de línea convertidos individualmente; nulos en versiones anteriores) ---
+  monedaConsolidacion        String                @default("PYG") @map("moneda_consolidacion") @db.Char(3)
+  fuenteTipoCambio           String?               @map("fuente_tipo_cambio") @db.VarChar(150)
+  visualizacionMoneda        VisualizacionMoneda   @default(AMBAS) @map("visualizacion_moneda")
+  costoEjecucionLocal        Decimal?              @map("costo_ejecucion_local") @db.Decimal(20, 4)
+  costoGrupoComponentesLocal Decimal?              @map("costo_grupo_componentes_local") @db.Decimal(20, 4)
+  costoGrupoServiciosLocal   Decimal?              @map("costo_grupo_servicios_local") @db.Decimal(20, 4)
+  costoGrupoOtrosLocal       Decimal?              @map("costo_grupo_otros_local") @db.Decimal(20, 4)
+  baseImponibleLocal         Decimal?              @map("base_imponible_local") @db.Decimal(20, 4)
+  ivaIncluidoLocal           Decimal?              @map("iva_incluido_local") @db.Decimal(20, 4)
+  creditoFiscalLocal         Decimal?              @map("credito_fiscal_local") @db.Decimal(20, 4)
+  ivaNoRecuperableLocal      Decimal?              @map("iva_no_recuperable_local") @db.Decimal(20, 4)
+  costoEconomicoLocal        Decimal?              @map("costo_economico_local") @db.Decimal(20, 4)
+  costoConfirmadoLocal       Decimal?              @map("costo_confirmado_local") @db.Decimal(20, 4)
+  costoEstimadoLocal         Decimal?              @map("costo_estimado_local") @db.Decimal(20, 4)
   observaciones              String?
   revision                   Int                   @default(0) // bloqueo optimista para edición concurrente
   creadoPor                  Int                   @map("creado_por")
@@ -963,6 +1048,7 @@ model PlanillaCosto {
   motivoAnulacion            String?               @map("motivo_anulacion")
 
   proyecto         Proyecto              @relation(fields: [idProyecto], references: [id])
+  monedaLocal      Moneda                @relation(fields: [monedaConsolidacion], references: [codigo], map: "fk_planilla_moneda_consolidacion")
   versionAnterior  PlanillaCosto?        @relation("Versiones", fields: [idVersionAnterior], references: [id])
   versionSiguiente PlanillaCosto?        @relation("Versiones")
   creador          Usuario               @relation("PlanillaCreador", fields: [creadoPor], references: [id])
@@ -984,18 +1070,28 @@ model PlanillaCosto {
 }
 
 model CostoItem {
-  id                  Int                     @id @default(autoincrement()) @map("id_item")
-  idPlanilla          Int                     @map("id_planilla")
-  numeroItem          Int                     @map("numero_item") // orden visible 1..n (reordenable)
-  codigoItem          String                  @map("codigo_item") @db.VarChar(20) // "001", estable aunque se reordene
-  descripcion         String                  @db.VarChar(500)
-  observaciones       String?
-  registroOportunidad RegistroOportunidadItem @default(NINGUNO) @map("registro_oportunidad") // consolidado
-  estado              EstadoItem              @default(ACTIVO)
-  costoTotal          Decimal                 @default(0) @map("costo_total") @db.Decimal(18, 4)
+  id                        Int                     @id @default(autoincrement()) @map("id_item")
+  idPlanilla                Int                     @map("id_planilla")
+  numeroItem                Int                     @map("numero_item") // orden visible 1..n (reordenable)
+  codigoItem                String                  @map("codigo_item") @db.VarChar(20) // "001", estable aunque se reordene
+  descripcion               String                  @db.VarChar(500)
+  observaciones             String?
+  registroOportunidad       RegistroOportunidadItem @default(NINGUNO) @map("registro_oportunidad") // consolidado
+  estado                    EstadoItem              @default(ACTIVO)
+  costoTotal                Decimal                 @default(0) @map("costo_total") @db.Decimal(18, 4)
+  costoTotalLocal           Decimal?                @map("costo_total_local") @db.Decimal(20, 4) // Σ subtotales en guaraníes
+  // --- Presentación contractual del ítem (independiente de la unidad de adquisición de sus componentes) ---
+  idUnidadContractual       Int?                    @map("id_unidad_contractual")
+  idPresentacion            Int?                    @map("id_presentacion")
+  unidadContractualSnapshot String?                 @map("unidad_contractual_snapshot") @db.VarChar(60)
+  presentacionSnapshot      String?                 @map("presentacion_snapshot") @db.VarChar(60)
+  cantidadContractual       Decimal                 @default(1) @map("cantidad_contractual") @db.Decimal(14, 4)
+  unidadEditadaManual       Boolean                 @default(false) @map("unidad_editada_manual")
 
-  planilla    PlanillaCosto    @relation(fields: [idPlanilla], references: [id])
-  componentes ItemComponente[]
+  planilla          PlanillaCosto    @relation(fields: [idPlanilla], references: [id])
+  unidadContractual UnidadMedida?    @relation(fields: [idUnidadContractual], references: [id])
+  presentacion      Presentacion?    @relation(fields: [idPresentacion], references: [id])
+  componentes       ItemComponente[]
 
   @@unique([idPlanilla, codigoItem])
   @@unique([idPlanilla, numeroItem]) // el reordenamiento usa numeración temporal en la misma transacción
@@ -1031,6 +1127,8 @@ model ItemComponente {
   registroOportunidad            Boolean               @default(false) @map("registro_oportunidad")
   numeroRegistro                 String?               @map("numero_registro") @db.VarChar(80)
   costoTotal                     Decimal               @default(0) @map("costo_total") @db.Decimal(18, 4) // cantidad × unitario USD (IVA incluido)
+  costoTotalLocal                Decimal?              @map("costo_total_local") @db.Decimal(20, 4) // subtotal en guaraníes (0 decimales)
+  ivaIncluidoLocal               Decimal?              @map("iva_incluido_local") @db.Decimal(20, 4)
   // --- Desglose tributario (snapshot editable en borrador; nulo en líneas de planillas LEGACY_V1 cerradas) ---
   rubroCosto                     RubroCosto?           @map("rubro_costo")
   condicionIva                   CondicionIva?         @map("condicion_iva")
@@ -1157,7 +1255,7 @@ model ConfiguracionFinanciera {
   porcentajeUtilidadDeseada Decimal?           @map("porcentaje_utilidad_deseada") @db.Decimal(9, 6)
   utilidadAbsolutaDeseada   Decimal?           @map("utilidad_absoluta_deseada") @db.Decimal(20, 4)
   tasaIva                   Decimal            @map("tasa_iva") @db.Decimal(9, 6)
-  tratamientoCredito        TratamientoCredito @default(SEGUN_COMPONENTES) @map("tratamiento_credito")
+  tratamientoCredito        TratamientoCredito @default(AUTOMATICO) @map("tratamiento_credito")
   porcentajeCreditoUniforme Decimal?           @map("porcentaje_credito_uniforme") @db.Decimal(9, 6)
   retencionIvaAplica        Boolean            @default(false) @map("retencion_iva_aplica")
   porcentajeRetencionIva    Decimal            @default(0) @map("porcentaje_retencion_iva") @db.Decimal(9, 6)
@@ -1179,6 +1277,12 @@ model ConfiguracionFinanciera {
   baseRetencionRenta        BaseRetencionDncp  @default(PRECIO_VENTA_NETO) @map("base_retencion_renta")
   montoBaseRetencionRenta   Decimal?           @map("monto_base_retencion_renta") @db.Decimal(20, 4)
   deduccionesRenta          Decimal            @default(0) @map("deducciones_renta") @db.Decimal(20, 4)
+  /// Criterio PERSONALIZADO: [{ rubro, porcentaje }] (% del IVA contenido proyectado como crédito por rubro)
+  excepcionesCredito        Json               @default("[]") @map("excepciones_credito")
+  metodoImprevistos         MetodoImprevistos  @default(NINGUNO) @map("metodo_imprevistos")
+  porcentajeImprevistos     Decimal            @default(0) @map("porcentaje_imprevistos") @db.Decimal(9, 6)
+  reservaAjustada           Decimal?           @map("reserva_ajustada") @db.Decimal(20, 4)
+  motivoAjusteReserva       String?            @map("motivo_ajuste_reserva") @db.VarChar(500)
   fechaVigencia             DateTime           @default(now()) @map("fecha_vigencia") @db.Timestamptz(3)
   observaciones             String?
   creadoPor                 Int?               @map("creado_por")
@@ -1275,6 +1379,7 @@ model AnalisisFinanciero {
   configuracion    ConfiguracionFinanciera?
   polizas          AnalisisPoliza[]
   conceptos        AnalisisConcepto[]
+  riesgos          AnalisisRiesgo[]
   administraciones AdministracionFinanciera[]
   resultado        ResultadoFinanciero?
   resultadoFiscal  ResultadoFiscal?
@@ -1338,6 +1443,35 @@ model AnalisisConcepto {
   @@map("analisis_concepto")
 }
 
+/// Riesgo de la matriz de imprevistos del escenario. Exposición = probabilidad × impacto económico.
+model AnalisisRiesgo {
+  id                Int               @id @default(autoincrement()) @map("id_analisis_riesgo")
+  idAnalisis        Int               @map("id_analisis")
+  nombre            String            @db.VarChar(200)
+  categoria         CategoriaRiesgo
+  descripcion       String?           @db.VarChar(2000)
+  probabilidad      Decimal           @db.Decimal(9, 6)
+  tipoImpacto       TipoImpactoRiesgo @map("tipo_impacto")
+  importeImpacto    Decimal?          @map("importe_impacto") @db.Decimal(20, 4)
+  monedaImpacto     String?           @map("moneda_impacto") @db.Char(3)
+  porcentajeImpacto Decimal?          @map("porcentaje_impacto") @db.Decimal(9, 6)
+  baseAfectada      BaseRiesgo        @default(COSTO_DIRECTO) @map("base_afectada")
+  codigoItem        String?           @map("codigo_item") @db.VarChar(20)
+  nivel             NivelRiesgo       @default(MEDIO)
+  observaciones     String?           @db.VarChar(2000)
+  estado            EstadoRiesgo      @default(ACTIVO)
+  orden             Int               @default(1)
+  baseCalculada     Decimal?          @map("base_calculada") @db.Decimal(20, 4)
+  impactoCalculado  Decimal?          @map("impacto_calculado") @db.Decimal(20, 4)
+  exposicion        Decimal           @default(0) @db.Decimal(20, 4)
+
+  analisis AnalisisFinanciero @relation(fields: [idAnalisis], references: [id], onDelete: Cascade)
+  moneda   Moneda?            @relation(fields: [monedaImpacto], references: [codigo])
+
+  @@index([idAnalisis], map: "idx_analisis_riesgo_analisis")
+  @@map("analisis_riesgo")
+}
+
 model AdministracionFinanciera {
   id                 Int                @id @default(autoincrement()) @map("id_administracion")
   idAnalisis         Int                @map("id_analisis")
@@ -1362,6 +1496,8 @@ model ResultadoFinanciero {
   precioVentaBruto           Decimal  @map("precio_venta_bruto") @db.Decimal(20, 4)
   precioVentaNeto            Decimal  @map("precio_venta_neto") @db.Decimal(20, 4)
   costoProyecto              Decimal  @map("costo_proyecto") @db.Decimal(20, 4)
+  reservaImprevistos         Decimal  @default(0) @map("reserva_imprevistos") @db.Decimal(20, 4)
+  costoAjustado              Decimal? @map("costo_ajustado") @db.Decimal(20, 4)
   ivaIncluidoCostos          Decimal  @map("iva_incluido_costos") @db.Decimal(20, 4)
   creditoFiscal              Decimal  @map("credito_fiscal") @db.Decimal(20, 4)
   costoEconomico             Decimal  @map("costo_economico") @db.Decimal(20, 4)
@@ -1421,4 +1557,69 @@ model SolicitudIdempotente {
   @@id([idUsuario, clave])
   @@index([fechaCreacion])
   @@map("solicitud_idempotente")
+}
+
+/// Parámetros generales del sistema (clave/valor).
+model ParametroSistema {
+  clave              String   @id @db.VarChar(80)
+  valor              String   @db.VarChar(500)
+  descripcion        String?  @db.VarChar(500)
+  actualizadoPor     Int?     @map("actualizado_por")
+  fechaActualizacion DateTime @default(now()) @map("fecha_actualizacion") @db.Timestamptz(3)
+
+  actualizador Usuario? @relation(fields: [actualizadoPor], references: [id])
+
+  @@map("parametro_sistema")
+}
+
+// -----------------------------------------------------------------------------
+// UNIDADES DE MEDIDA Y PRESENTACIÓN POR ENTIDAD CONVOCANTE
+// -----------------------------------------------------------------------------
+model Presentacion {
+  id          Int            @id @default(autoincrement()) @map("id_presentacion")
+  nombre      String         @unique @db.VarChar(60)
+  abreviatura String         @unique @db.VarChar(15)
+  estado      EstadoRegistro @default(ACTIVO)
+
+  items         CostoItem[]
+  combinaciones PerfilEntidadCombinacion[]
+
+  @@map("presentacion")
+}
+
+/// Perfil de unidades y presentación de una entidad convocante. Las reglas se cargan manualmente y el
+/// perfil queda PENDIENTE_VALIDACION hasta contrastarlo con la documentación oficial (no se inventan reglas).
+model PerfilEntidad {
+  id                 Int                    @id @default(autoincrement()) @map("id_perfil")
+  codigo             String                 @unique @db.VarChar(20)
+  nombre             String                 @db.VarChar(150)
+  descripcion        String?                @db.VarChar(1000)
+  fuenteDocumental   String?                @map("fuente_documental") @db.VarChar(500)
+  vigenciaDesde      DateTime?              @map("vigencia_desde") @db.Date
+  vigenciaHasta      DateTime?              @map("vigencia_hasta") @db.Date
+  estadoValidacion   EstadoValidacionPerfil @default(PENDIENTE_VALIDACION) @map("estado_validacion")
+  reglasValidacion   String?                @map("reglas_validacion") @db.VarChar(2000)
+  estado             EstadoRegistro         @default(ACTIVO)
+  fechaActualizacion DateTime               @default(now()) @map("fecha_actualizacion") @db.Timestamptz(3)
+
+  combinaciones PerfilEntidadCombinacion[]
+  entidades     EntidadLicitante[]
+  proyectos     Proyecto[]
+
+  @@map("perfil_entidad")
+}
+
+model PerfilEntidadCombinacion {
+  id             Int     @id @default(autoincrement()) @map("id_combinacion")
+  idPerfil       Int     @map("id_perfil")
+  idUnidad       Int     @map("id_unidad")
+  idPresentacion Int     @map("id_presentacion")
+  predeterminada Boolean @default(false)
+
+  perfil       PerfilEntidad @relation(fields: [idPerfil], references: [id], onDelete: Cascade)
+  unidad       UnidadMedida  @relation(fields: [idUnidad], references: [id])
+  presentacion Presentacion  @relation(fields: [idPresentacion], references: [id])
+
+  @@unique([idPerfil, idUnidad, idPresentacion], map: "uq_perfil_combinacion")
+  @@map("perfil_entidad_combinacion")
 }

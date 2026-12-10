@@ -2,7 +2,13 @@ import { Injectable } from '@nestjs/common';
 import { ConfiguracionFinanciera, Prisma } from '@prisma/client';
 import Decimal from 'decimal.js';
 import {
+  aGuaranies,
+  type BasesRiesgo,
   calcularAnalisis,
+  calcularImprevistos,
+  GRUPO_DE_RUBRO,
+  type ResultadoImprevistos,
+  type RubroCosto,
   configuracionFinancieraSchema,
   type EntradaAnalisis,
   ErrorFinanciero,
@@ -25,6 +31,7 @@ const INCLUDE_ANALISIS = {
   administraciones: { orderBy: { tipoAdministracion: 'asc' } },
   resultado: true,
   resultadoFiscal: true,
+  riesgos: { orderBy: [{ orden: 'asc' }, { id: 'asc' }] },
   planilla: {
     select: {
       id: true,
@@ -34,6 +41,9 @@ const INCLUDE_ANALISIS = {
       estado: true,
       modeloCalculo: true,
       tipoCambio: true,
+      fechaTipoCambio: true,
+      fuenteTipoCambio: true,
+      monedaConsolidacion: true,
       costoEjecucion: true,
       costoGrupoComponentes: true,
       costoGrupoServicios: true,
@@ -46,6 +56,14 @@ const INCLUDE_ANALISIS = {
       costoConfirmado: true,
       costoEstimado: true,
       lineasSinCredito: true,
+      costoEjecucionLocal: true,
+      costoGrupoComponentesLocal: true,
+      costoGrupoServiciosLocal: true,
+      costoGrupoOtrosLocal: true,
+      ivaIncluidoLocal: true,
+      creditoFiscalLocal: true,
+      costoConfirmadoLocal: true,
+      costoEstimadoLocal: true,
     },
   },
   proyecto: { select: { id: true, codigoProyecto: true, nombre: true, empresa: { select: { razonSocial: true } } } },
@@ -65,7 +83,11 @@ export function parametrosDe(c: ConfiguracionFinanciera): ParametrosFinancieros 
     tasaIva: c.tasaIva.toString(),
     adminInterno: { activo: c.adminInternoActivo, porcentaje: c.porcentajeAdminInterno.toString() },
     adminExterno: { activo: c.adminExternoActivo, porcentaje: c.porcentajeAdminExterno.toString() },
-    credito: { tratamiento: c.tratamientoCredito, porcentajeUniforme: str(c.porcentajeCreditoUniforme) },
+    credito: {
+      tratamiento: c.tratamientoCredito,
+      porcentajeUniforme: str(c.porcentajeCreditoUniforme),
+      excepciones: Array.isArray(c.excepcionesCredito) ? (c.excepcionesCredito as { rubro: RubroCosto; porcentaje: string }[]) : [],
+    },
     retencionIva: { aplica: c.retencionIvaAplica, porcentaje: c.porcentajeRetencionIva.toString(), base: c.baseRetencionIva, montoBase: str(c.montoBaseRetencionIva) },
     renta: { aplica: c.rentaAplica, tasa: c.tasaRenta.toString(), base: c.baseRenta, montoBase: str(c.montoBaseRenta), ajusteFiscal: c.ajusteFiscalRenta.toString(), deducciones: c.deduccionesRenta.toString() },
     retencionRenta: { aplica: c.retencionRentaAplica, porcentaje: c.porcentajeRetencionRenta.toString(), base: c.baseRetencionRenta, montoBase: str(c.montoBaseRetencionRenta) },
@@ -78,6 +100,12 @@ export function parametrosDe(c: ConfiguracionFinanciera): ParametrosFinancieros 
     },
     utilidad: { criterio: c.criterioUtilidad, porcentaje: str(c.porcentajeUtilidadDeseada), absoluta: str(c.utilidadAbsolutaDeseada) },
   };
+}
+
+/** Datos de las líneas de la planilla que el análisis necesita además de los totales (en la moneda del análisis). */
+interface DatosLineas {
+  ivaPorRubro: { rubro: RubroCosto; iva: string }[];
+  bases: BasesRiesgo;
 }
 
 /** Errores del motor que dejan el análisis guardado pero sin resultado (el usuario debe ajustar parámetros). */
@@ -152,17 +180,22 @@ export class AnalisisService {
    * pendiente (líneas sin alternativa o migradas sin revisar). pendiente = ejecución − confirmado − estimado.
    */
   private calidadCosto(a: AnalisisCompleto) {
-    const tc = new Decimal(a.tipoCambio.toString());
-    const conv = (usd: Decimal.Value) => (a.moneda === 'USD' ? r4(usd) : r4(new Decimal(usd).mul(tc)));
-    const total = new Decimal(a.planilla.costoEjecucion.toString());
-    const conf = new Decimal(a.planilla.costoConfirmado.toString());
-    const est = new Decimal(a.planilla.costoEstimado.toString());
+    const local = a.moneda !== 'USD' && a.planilla.costoEjecucionLocal !== null;
+    const tc = new Decimal(a.planilla.tipoCambio.toString());
+    const conv = (usd: Decimal.Value) => (a.moneda === 'USD' || local ? r4(usd) : r4(aGuaranies(new Decimal(usd).toString(), tc.toString())));
+    const total = new Decimal((local ? a.planilla.costoEjecucionLocal! : a.planilla.costoEjecucion).toString());
+    const conf = new Decimal((local ? a.planilla.costoConfirmadoLocal ?? 0 : a.planilla.costoConfirmado).toString());
+    const est = new Decimal((local ? a.planilla.costoEstimadoLocal ?? 0 : a.planilla.costoEstimado).toString());
     const pend = Decimal.max(0, total.sub(conf).sub(est));
     const pct = (v: Decimal) => (total.isZero() ? '0.00' : v.div(total).mul(100).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2));
+    const grupo = (usd: Prisma.Decimal, loc: Prisma.Decimal | null) => (local ? r4((loc ?? 0).toString()) : conv(usd.toString()));
     return {
+      bienes: grupo(a.planilla.costoGrupoComponentes, a.planilla.costoGrupoComponentesLocal),
+      servicios: grupo(a.planilla.costoGrupoServicios, a.planilla.costoGrupoServiciosLocal),
+      otros: grupo(a.planilla.costoGrupoOtros, a.planilla.costoGrupoOtrosLocal),
       costoBruto: conv(total),
-      creditoFiscal: conv(a.planilla.creditoFiscal.toString()),
-      costoEconomico: conv(a.planilla.costoEconomico.toString()),
+      creditoFiscal: local ? r4((a.planilla.creditoFiscalLocal ?? 0).toString()) : conv(a.planilla.creditoFiscal.toString()),
+      costoEconomico: local ? r4(total.sub((a.planilla.creditoFiscalLocal ?? 0).toString())) : conv(a.planilla.costoEconomico.toString()),
       confirmado: conv(conf),
       estimado: conv(est),
       pendiente: conv(pend),
@@ -226,24 +259,103 @@ export class AnalisisService {
     return c.costoBruto !== r4(a.resultado.costoProyecto.toString()) || c.ivaIncluido !== r4(a.resultado.ivaIncluidoCostos.toString());
   }
 
-  private costosEnMoneda(a: Pick<AnalisisCompleto, 'planilla' | 'moneda' | 'tipoCambio'>) {
-    const tc = new Decimal(a.tipoCambio.toString());
-    const conv = (usd: Prisma.Decimal) => (a.moneda === 'USD' ? r4(usd.toString()) : r4(new Decimal(usd.toString()).mul(tc)));
+  /**
+   * Costos de la planilla en la moneda del análisis. Regla de consistencia: en guaraníes se usan los totales
+   * consolidados línea por línea de la planilla (los mismos que muestra la planilla); en planillas anteriores a la
+   * consolidación por línea, o con un TC simulado, se convierte el total USD con el TC de la planilla.
+   */
+  private costosEnMoneda(a: Pick<AnalisisCompleto, 'planilla' | 'moneda'>, tcSimulado?: string) {
+    const tc = tcSimulado ?? a.planilla.tipoCambio.toString();
+    const local = a.moneda !== 'USD' && !tcSimulado && a.planilla.costoEjecucionLocal !== null;
+    const conv = (usd: Prisma.Decimal, loc: Prisma.Decimal | null) =>
+      a.moneda === 'USD' ? r4(usd.toString()) : local ? r4((loc ?? 0).toString()) : r4(aGuaranies(usd.toString(), tc));
     return {
-      costoBruto: conv(a.planilla.costoEjecucion),
-      ivaIncluido: conv(a.planilla.ivaIncluido),
-      creditoSegunComponentes: conv(a.planilla.creditoFiscal),
+      costoBruto: conv(a.planilla.costoEjecucion, a.planilla.costoEjecucionLocal),
+      ivaIncluido: conv(a.planilla.ivaIncluido, a.planilla.ivaIncluidoLocal),
+      creditoSegunComponentes: conv(a.planilla.creditoFiscal, a.planilla.creditoFiscalLocal),
       lineasSinCreditoConfigurado: a.planilla.lineasSinCredito,
     };
   }
 
+  /**
+   * IVA contenido por rubro y bases afectables por los riesgos, a partir de las líneas de los ítems ACTIVOS de la
+   * planilla (las mismas que suma la planilla). Bienes / servicios / otros siguen la agrupación del costeo.
+   */
+  private async datosLineas(tx: Tx | PrismaService, a: Pick<AnalisisCompleto, 'planilla' | 'moneda'>, tcSimulado?: string): Promise<DatosLineas> {
+    const tc = tcSimulado ?? a.planilla.tipoCambio.toString();
+    const local = a.moneda !== 'USD' && !tcSimulado && a.planilla.costoEjecucionLocal !== null;
+    const enMoneda = (usd: Prisma.Decimal | null, loc: Prisma.Decimal | null) =>
+      new Decimal(a.moneda === 'USD' ? (usd ?? 0).toString() : local ? (loc ?? 0).toString() : aGuaranies((usd ?? 0).toString(), tc));
+    const items = await tx.costoItem.findMany({
+      where: { idPlanilla: a.planilla.id, estado: 'ACTIVO' },
+      select: { codigoItem: true, componentes: { select: { costoTotal: true, costoTotalLocal: true, ivaIncluido: true, ivaIncluidoLocal: true, rubroCosto: true, modalidadSnapshot: true } } },
+    });
+    const iva = new Map<RubroCosto, Decimal>();
+    const grupo = { COMPONENTES: new Decimal(0), SERVICIOS: new Decimal(0), OTROS: new Decimal(0) };
+    let importados = new Decimal(0);
+    let total = new Decimal(0);
+    const porItem: Record<string, string> = {};
+    for (const i of items) {
+      let sub = new Decimal(0);
+      for (const c of i.componentes) {
+        const costo = enMoneda(c.costoTotal, c.costoTotalLocal);
+        const rubro = (c.rubroCosto ?? 'BIEN') as RubroCosto;
+        sub = sub.add(costo);
+        grupo[GRUPO_DE_RUBRO[rubro]] = grupo[GRUPO_DE_RUBRO[rubro]].add(costo);
+        if (c.modalidadSnapshot === 'IMPORTACION_DIRECTA') importados = importados.add(costo);
+        if (c.ivaIncluido !== null || c.ivaIncluidoLocal !== null) iva.set(rubro, (iva.get(rubro) ?? new Decimal(0)).add(enMoneda(c.ivaIncluido, c.ivaIncluidoLocal)));
+      }
+      porItem[i.codigoItem] = r4(sub);
+      total = total.add(sub);
+    }
+    return {
+      ivaPorRubro: [...iva.entries()].map(([rubro, v]) => ({ rubro, iva: r4(v) })),
+      bases: {
+        COSTO_DIRECTO: this.costosEnMoneda(a, tcSimulado).costoBruto,
+        BIENES: r4(grupo.COMPONENTES),
+        SERVICIOS: r4(grupo.SERVICIOS),
+        OTROS_COSTOS: r4(grupo.OTROS),
+        IMPORTADOS: r4(importados),
+        items: porItem,
+      },
+    };
+  }
+
+  /** Reserva de imprevistos del análisis (método de la configuración; matriz con los riesgos del análisis). */
+  private imprevistos(a: Pick<AnalisisCompleto, 'planilla' | 'moneda' | 'riesgos'>, conf: ConfiguracionFinanciera, d: DatosLineas, tcSimulado?: string): ResultadoImprevistos {
+    try {
+      return calcularImprevistos({
+        metodo: conf.metodoImprevistos,
+        porcentaje: str(conf.porcentajeImprevistos),
+        moneda: a.moneda,
+        tipoCambio: tcSimulado ?? a.planilla.tipoCambio.toString(),
+        bases: d.bases,
+        riesgos: a.riesgos.map((r) => ({
+          nombre: r.nombre,
+          probabilidad: r.probabilidad.toString(),
+          tipoImpacto: r.tipoImpacto,
+          importeImpacto: str(r.importeImpacto),
+          monedaImpacto: r.monedaImpacto,
+          porcentajeImpacto: str(r.porcentajeImpacto),
+          baseAfectada: r.baseAfectada,
+          codigoItem: r.codigoItem,
+          estado: r.estado,
+        })),
+        reservaAjustada: str(conf.reservaAjustada),
+      });
+    } catch (err) {
+      if (err instanceof ErrorFinanciero) throw new ReglaNegocio(err.message, err.codigo);
+      throw err;
+    }
+  }
+
   // ------------------------------------------------------------------ motor
-  private entrada(a: AnalisisCompleto, conf: ConfiguracionFinanciera): EntradaAnalisis {
-    const tc = a.tipoCambio.toString();
+  private entrada(a: AnalisisCompleto, conf: ConfiguracionFinanciera, d: DatosLineas, imp: ResultadoImprevistos, tcSimulado?: string): EntradaAnalisis {
+    const tc = tcSimulado ?? a.planilla.tipoCambio.toString();
     return {
       moneda: a.moneda,
       fechaReferencia: hoy(),
-      costos: this.costosEnMoneda(a),
+      costos: { ...this.costosEnMoneda(a, tcSimulado), ivaPorRubro: d.ivaPorRubro, reservaImprevistos: imp.reserva, metodoImprevistos: imp.metodo },
       parametros: parametrosDe(conf),
       polizas: a.polizas.map((p) => ({
         nombre: p.nombre,
@@ -271,7 +383,13 @@ export class AnalisisService {
   private async calcularYGuardar(tx: Tx, id: number) {
     const a = await tx.analisisFinanciero.findUniqueOrThrow({ where: { id }, include: INCLUDE_ANALISIS });
     if (!a.configuracion) throw new ReglaNegocio('El análisis no tiene configuración financiera');
-    const e = this.entrada(a, a.configuracion);
+    const d = await this.datosLineas(tx, a);
+    const imp = this.imprevistos(a, a.configuracion, d);
+    for (const [i, rg] of a.riesgos.entries()) {
+      const ri = imp.riesgos[i];
+      await tx.analisisRiesgo.update({ where: { id: rg.id }, data: { baseCalculada: ri.base, impactoCalculado: ri.impacto, exposicion: ri.exposicion } });
+    }
+    const e = this.entrada(a, a.configuracion, d, imp);
     let r: ResultadoCompleto;
     try {
       r = this.ejecutar(e, a.modoCalculo, str(a.presupuestoCliente), a.presupuestoIncluyeIva);
@@ -290,16 +408,18 @@ export class AnalisisService {
       if (err instanceof ErrorFinanciero) throw new ReglaNegocio(err.message, err.codigo);
       throw err;
     }
-    await this.persistir(tx, a, e, r);
+    await this.persistir(tx, a, e, r, imp);
     return { resultado: r };
   }
 
-  private async persistir(tx: Tx, a: AnalisisCompleto, e: EntradaAnalisis, r: ResultadoCompleto) {
+  private async persistir(tx: Tx, a: AnalisisCompleto, e: EntradaAnalisis, r: ResultadoCompleto, imp: ResultadoImprevistos) {
     const res = r.resultados;
     const datosResultado = {
       precioVentaBruto: r.precio.bruto,
       precioVentaNeto: r.precio.neto,
       costoProyecto: r.costos.costoProyecto,
+      reservaImprevistos: r.costos.reservaImprevistos,
+      costoAjustado: r.costos.costoAjustado,
       ivaIncluidoCostos: r.costos.ivaIncluido,
       creditoFiscal: r.costos.creditoFiscal,
       costoEconomico: r.costos.costoEconomico,
@@ -321,7 +441,7 @@ export class AnalisisService {
       metodoResolucion: r.resolucion?.metodo ?? null,
       iteraciones: r.resolucion?.iteraciones ?? null,
       // Parámetros usados + traza completa: el cálculo es reproducible
-      detalle: JSON.parse(JSON.stringify({ entrada: e, resultado: r })) as Prisma.InputJsonValue,
+      detalle: JSON.parse(JSON.stringify({ entrada: e, resultado: r, imprevistos: imp })) as Prisma.InputJsonValue,
       calculadoEn: new Date(),
     };
     await tx.resultadoFinanciero.upsert({ where: { idAnalisis: a.id }, create: { idAnalisis: a.id, ...datosResultado }, update: datosResultado });
@@ -421,7 +541,8 @@ export class AnalisisService {
           presupuestoCliente: d.presupuestoCliente,
           presupuestoIncluyeIva: d.presupuestoIncluyeIva,
           moneda: d.moneda,
-          tipoCambio: d.tipoCambio ?? pl.tipoCambio,
+          // El TC es el de la versión de planilla (regla de consistencia costo del análisis = costo de la planilla)
+          tipoCambio: pl.tipoCambio,
           criterioUtilidad: conf.criterioUtilidad as never,
           porcentajeUtilidadDeseada: (conf.porcentajeUtilidadDeseada as string | null) ?? null,
           observaciones: d.observaciones,
@@ -478,7 +599,8 @@ export class AnalisisService {
   editar(id: number, d: Datos & { revision?: number }) {
     const { revision, ...datos } = d;
     return this.operar(id, 'EDITAR', revision, async (tx, a) => {
-      if (datos.idPlanilla !== undefined) await this.validarPlanilla(tx, a.idProyecto, datos.idPlanilla as number);
+      delete datos.tipoCambio; // el TC no se edita en el análisis: es el de la planilla
+      if (datos.idPlanilla !== undefined) datos.tipoCambio = (await this.validarPlanilla(tx, a.idProyecto, datos.idPlanilla as number)).tipoCambio;
       const modo = (datos.modoCalculo ?? a.modoCalculo) as ModoAnalisis;
       const presupuesto = datos.presupuestoCliente !== undefined ? datos.presupuestoCliente : str(a.presupuestoCliente);
       if (modo === 'PRESUPUESTO_CLIENTE' && !presupuesto) throw new ReglaNegocio('Ingrese el presupuesto del cliente');
@@ -565,6 +687,59 @@ export class AnalisisService {
     });
   }
 
+  // ------------------------------------------------------------------ matriz de riesgos
+  agregarRiesgo(id: number, d: Datos) {
+    return this.operar(id, 'RIESGO_AGREGADO', undefined, async (tx) => {
+      const agg = await tx.analisisRiesgo.aggregate({ where: { idAnalisis: id }, _max: { orden: true } });
+      const r = await tx.analisisRiesgo.create({ data: { ...(d as Prisma.AnalisisRiesgoUncheckedCreateInput), idAnalisis: id, orden: (agg._max.orden ?? 0) + 1 } });
+      return { despues: r };
+    });
+  }
+
+  async editarRiesgo(idRiesgo: number, d: Datos) {
+    const r = await this.prisma.analisisRiesgo.findUnique({ where: { id: idRiesgo } });
+    if (!r) throw new NoEncontrado('Riesgo', idRiesgo);
+    return this.operar(r.idAnalisis, 'RIESGO_EDITADO', undefined, async (tx) => {
+      const despues = await tx.analisisRiesgo.update({ where: { id: idRiesgo }, data: d as Prisma.AnalisisRiesgoUncheckedUpdateInput });
+      return { antes: r, despues };
+    });
+  }
+
+  async eliminarRiesgo(idRiesgo: number) {
+    const r = await this.prisma.analisisRiesgo.findUnique({ where: { id: idRiesgo } });
+    if (!r) throw new NoEncontrado('Riesgo', idRiesgo);
+    return this.operar(r.idAnalisis, 'RIESGO_ELIMINADO', undefined, async (tx) => {
+      await tx.analisisRiesgo.delete({ where: { id: idRiesgo } });
+      return { antes: r };
+    });
+  }
+
+  // ------------------------------------------------------------------ sincronización con la planilla
+  /**
+   * Tras cambiar el TC de una planilla en borrador: los análisis EN BORRADOR ligados a esa versión toman el TC
+   * nuevo y se recalculan (con auditoría). Los aprobados, reemplazados o anulados no se tocan.
+   */
+  async sincronizarConPlanilla(tx: Tx, idPlanilla: number) {
+    const pl = await tx.planillaCosto.findUniqueOrThrow({ where: { id: idPlanilla }, select: { tipoCambio: true } });
+    const lista = await tx.analisisFinanciero.findMany({ where: { idPlanilla, estado: 'BORRADOR' }, select: { id: true, idProyecto: true, codigoAnalisis: true, version: true, tipoCambio: true, precioVentaBruto: true } });
+    const hechos: string[] = [];
+    for (const a of lista) {
+      await tx.analisisFinanciero.update({ where: { id: a.id }, data: { tipoCambio: pl.tipoCambio } });
+      const calc = await this.calcularYGuardar(tx, a.id);
+      const despues = await tx.analisisFinanciero.findUniqueOrThrow({ where: { id: a.id }, select: { precioVentaBruto: true } });
+      await this.audit.registrar(tx, {
+        entidad: 'ANALISIS_FINANCIERO',
+        idRegistro: a.id,
+        idProyecto: a.idProyecto,
+        accion: 'SINCRONIZADO_CON_PLANILLA',
+        antes: { tipoCambio: a.tipoCambio, precioVentaBruto: a.precioVentaBruto },
+        despues: { tipoCambio: pl.tipoCambio, precioVentaBruto: despues.precioVentaBruto, error: calc.error ?? null, motivo: 'Cambio del tipo de cambio de la planilla vinculada' },
+      });
+      hechos.push(`${a.codigoAnalisis} v${a.version}`);
+    }
+    return hechos;
+  }
+
   // ------------------------------------------------------------------ simulador
   /** Calcula sin persistir aplicando cambios a la configuración, el modo o el precio. Válido también en análisis aprobados. */
   async simular(id: number, s: { configuracion?: Datos; modoCalculo?: ModoAnalisis; presupuestoCliente?: string | null; presupuestoIncluyeIva?: boolean; tipoCambio?: string }) {
@@ -572,13 +747,15 @@ export class AnalisisService {
     if (!a || !a.configuracion) throw new NoEncontrado('Análisis financiero', id);
     const conf = this.configuracion.validar({ ...datosConfiguracion(a.configuracion), ...(s.configuracion ?? {}) });
     const confPersistible = { ...a.configuracion, ...this.configuracion.aDecimal(conf) } as ConfiguracionFinanciera;
-    const sim = { ...a, tipoCambio: s.tipoCambio ? new Prisma.Decimal(s.tipoCambio) : a.tipoCambio };
+    const tcSim = s.tipoCambio && !new Prisma.Decimal(s.tipoCambio).equals(a.planilla.tipoCambio) ? s.tipoCambio : undefined;
+    const d = await this.datosLineas(this.prisma, a, tcSim);
     const modo = s.modoCalculo ?? a.modoCalculo;
     const presupuesto = s.presupuestoCliente !== undefined ? s.presupuestoCliente : str(a.presupuestoCliente);
     if (modo === 'PRESUPUESTO_CLIENTE' && !presupuesto) throw new ReglaNegocio('Ingrese el presupuesto del cliente');
     try {
-      const r = this.ejecutar(this.entrada(sim, confPersistible), modo, presupuesto, s.presupuestoIncluyeIva ?? a.presupuestoIncluyeIva);
-      return { simulacion: true, guardado: false, configuracion: conf, resultado: r, error: null };
+      const imp = this.imprevistos(a, confPersistible, d, tcSim);
+      const r = this.ejecutar(this.entrada(a, confPersistible, d, imp, tcSim), modo, presupuesto, s.presupuestoIncluyeIva ?? a.presupuestoIncluyeIva);
+      return { simulacion: true, guardado: false, configuracion: conf, resultado: r, imprevistos: imp, error: null };
     } catch (err) {
       if (err instanceof ErrorFinanciero) return { simulacion: true, guardado: false, configuracion: conf, resultado: null, error: { codigo: err.codigo, mensaje: err.message } };
       throw err;
@@ -610,7 +787,7 @@ export class AnalisisService {
 
   private async copiarDetalle(idOrigen: number, idDestino: number, tx?: Tx) {
     const hacer = async (t: Tx) => {
-      const o = await t.analisisFinanciero.findUniqueOrThrow({ where: { id: idOrigen }, include: { polizas: true, conceptos: true } });
+      const o = await t.analisisFinanciero.findUniqueOrThrow({ where: { id: idOrigen }, include: { polizas: true, conceptos: true, riesgos: true } });
       for (const p of o.polizas) {
         const { id: _i, idAnalisis: _a, costoCalculado: _c, montoAseguradoCalculado: _m, precioReferencia: _p, ...datos } = p;
         await t.analisisPoliza.create({ data: { ...datos, idAnalisis: idDestino } });
@@ -618,6 +795,10 @@ export class AnalisisService {
       for (const c of o.conceptos) {
         const { id: _i, idAnalisis: _a, importeCalculado: _c, ...datos } = c;
         await t.analisisConcepto.create({ data: { ...datos, idAnalisis: idDestino } });
+      }
+      for (const r of o.riesgos) {
+        const { id: _i, idAnalisis: _a, baseCalculada: _b, impactoCalculado: _m, exposicion: _e, ...datos } = r;
+        await t.analisisRiesgo.create({ data: { ...datos, idAnalisis: idDestino } });
       }
       await this.calcularYGuardar(t, idDestino);
       return this.cargar(t, idDestino);

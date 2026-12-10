@@ -389,7 +389,7 @@ try {
     await d.getByRole('button', { name: 'Crear análisis' }).click();
     await page.waitForURL(/\/finanzas\/\d+$/);
     ids.analisis = Number(page.url().split('/').pop());
-    await page.getByText('Precio de venta bruto (con IVA)').waitFor();
+    await page.getByTestId('indicadores').getByText('Precio de venta bruto').waitFor();
     // Pólizas (Pantalla 3): fiel cumplimiento con los valores sugeridos del tipo
     await page.getByRole('tab', { name: /Pólizas/ }).click();
     await page.getByRole('button', { name: 'Agregar póliza' }).first().click();

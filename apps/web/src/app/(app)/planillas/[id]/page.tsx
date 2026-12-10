@@ -40,22 +40,44 @@ import { fecha, relativo } from '@/lib/utils';
 function TipoCambio({ p, editable }: { p: Planilla; editable: boolean }) {
   const [abierto, setAbierto] = useState(false);
   const [v, setV] = useState(p.tipoCambio);
-  const m = useMutacionPlanilla(p.id, (_: void, h) => patch<Planilla>(`/planillas/${p.id}`, { tipoCambio: v, revision: p.revision }, h), 'Tipo de cambio actualizado; costos en guaraníes reconvertidos');
+  const [fuente, setFuente] = useState(p.fuenteTipoCambio ?? '');
+  const m = useMutacionPlanilla(p.id, (_: void, h) => patch<Planilla>(`/planillas/${p.id}`, { tipoCambio: v, fuenteTipoCambio: fuente || null, revision: p.revision }, h));
   const texto = (
     <span className="inline-flex items-center gap-1">
       TC <span className="num font-medium text-foreground">{formatNumero(p.tipoCambio, 2)}</span> PYG/USD · {fecha(p.fechaTipoCambio)}
+      {p.fuenteTipoCambio && <span className="text-muted-foreground">· {p.fuenteTipoCambio}</span>}
       {editable && <ChevronDown className="size-3" />}
     </span>
   );
   if (!editable) return texto;
   return (
-    <Popover open={abierto} onOpenChange={(o) => { setAbierto(o); setV(p.tipoCambio); }}>
+    <Popover open={abierto} onOpenChange={(o) => { setAbierto(o); setV(p.tipoCambio); setFuente(p.fuenteTipoCambio ?? ''); }}>
       <PopoverTrigger asChild><button className="rounded px-1 hover:bg-muted">{texto}</button></PopoverTrigger>
-      <PopoverContent className="w-72 space-y-3">
-        <Field label="Tipo de cambio de la planilla" hint="Al cambiarlo se reconvierten a USD todos los costos cotizados en guaraníes.">
+      <PopoverContent className="w-80 space-y-3">
+        <p className="text-xs text-muted-foreground">USD → {p.monedaConsolidacion}. El TC pertenece a esta versión de la planilla y lo usan los análisis financieros vinculados.</p>
+        <Field label="Tipo de cambio de la planilla" hint="Se reconvierten a USD los costos cotizados en guaraníes y se recalculan los subtotales en Gs.">
           <Input value={v} onChange={(e) => setV(e.target.value)} className="num text-right" inputMode="decimal" autoFocus />
         </Field>
-        <Button variant="primary" size="sm" className="w-full" loading={m.isPending} onClick={() => m.mutate(undefined, { onSuccess: () => setAbierto(false) })}>Aplicar</Button>
+        <Field label="Fuente" hint="Ej. BCP referencial, cotización bancaria del día">
+          <Input value={fuente} onChange={(e) => setFuente(e.target.value)} maxLength={150} />
+        </Field>
+        <Button
+          variant="primary"
+          size="sm"
+          className="w-full"
+          loading={m.isPending}
+          onClick={() =>
+            m.mutate(undefined, {
+              onSuccess: (r) => {
+                setAbierto(false);
+                const n = r.analisisSincronizados?.length ?? 0;
+                toast.success(n ? `Tipo de cambio actualizado. Análisis en borrador recalculados: ${r.analisisSincronizados!.join(', ')}` : 'Tipo de cambio actualizado; costos en guaraníes recalculados');
+              },
+            })
+          }
+        >
+          Aplicar
+        </Button>
       </PopoverContent>
     </Popover>
   );

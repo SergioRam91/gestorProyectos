@@ -50,8 +50,8 @@ export class ExportService {
       ['Proyecto', `${p.proyecto.codigoProyecto} — ${p.proyecto.nombre}`],
       ['Empresa', p.proyecto.empresa.razonSocial],
       ['Estado', `${etiqueta(p.estado)}${p.fechaAprobacion ? ` (${p.fechaAprobacion.toISOString().slice(0, 10)})` : ''}`],
-      ['Tipo de cambio', `${formatNumero(p.tipoCambio.toString(), 2)} PYG/USD (${p.fechaTipoCambio.toISOString().slice(0, 10)})`],
-      ['Moneda de cálculo', 'USD'],
+      ['Tipo de cambio', `${formatNumero(p.tipoCambio.toString(), 2)} PYG/USD (${p.fechaTipoCambio.toISOString().slice(0, 10)}${p.fuenteTipoCambio ? ` · ${p.fuenteTipoCambio}` : ''})`],
+      ['Moneda de cálculo', `USD · consolidación en ${p.monedaConsolidacion} ${p.consolidacionLocal === 'POR_LINEA' ? 'línea por línea' : '(conversión del total)'}`],
     ];
     info.forEach(([k, v], i) => {
       ws.getCell(`A${i + 2}`).value = k;
@@ -59,7 +59,7 @@ export class ExportService {
       ws.getCell(`C${i + 2}`).value = v;
     });
 
-    const cab = ['Ítem', 'Código', 'Descripción', 'Marca', 'Modelo', 'Distribuidor', 'Cant.', 'Unid.', 'Moneda orig.', 'Unitario orig.', 'Unitario USD', 'Total USD', 'Reg. oport.', 'Modalidad', 'Incoterm', 'IVA contenido USD', 'Calidad del costo'];
+    const cab = ['Ítem', 'Código', 'Descripción', 'Marca', 'Modelo', 'Distribuidor', 'Cant.', 'Unid.', 'Moneda orig.', 'Unitario orig.', 'Unitario USD', 'Total USD', 'Reg. oport.', 'Modalidad', 'Incoterm', 'IVA contenido USD', 'Calidad del costo', 'Unitario Gs', 'Total Gs', 'Unidad contractual', 'Presentación', 'Cant. contractual'];
     const filaCab = ws.getRow(8);
     filaCab.values = cab;
     filaCab.font = { bold: true, color: { argb: 'FFFFFFFF' } };
@@ -71,6 +71,11 @@ export class ExportService {
       fi.values = [item.codigoItem, '', `${item.descripcion}${item.estado === 'EXCLUIDO' ? ' (EXCLUIDO)' : ''}`, '', '', '', '', '', '', '', '', Number(item.costoTotal), etiqueta(item.registroOportunidad)];
       fi.font = { bold: true };
       fi.getCell(12).numFmt = fmtUsd;
+      fi.getCell(19).value = Number(item.costoTotalLocal);
+      fi.getCell(19).numFmt = '#,##0';
+      fi.getCell(20).value = item.unidadContractualSnapshot ?? '';
+      fi.getCell(21).value = item.presentacionSnapshot ?? '';
+      fi.getCell(22).value = Number(item.cantidadContractual);
       fi.eachCell((c) => (c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } }));
       for (const c of item.componentes) {
         const fc = ws.getRow(r++);
@@ -94,7 +99,11 @@ export class ExportService {
           c.ivaIncluido === null ? '' : Number(c.ivaIncluido),
           // Sin alternativa (costo de referencia, recursos o costo modificado): pendiente de confirmación
           c.estadoCosto ? etiqueta(c.estadoCosto) : 'Pendiente de confirmación',
+          Number(c.costoUnitarioLocal),
+          Number(c.costoTotalLocal),
         ];
+        fc.getCell(18).numFmt = '#,##0';
+        fc.getCell(19).numFmt = '#,##0';
         fc.getCell(16).numFmt = fmtUsd;
         fc.getCell(10).numFmt = fmtUnit;
         fc.getCell(11).numFmt = fmtUnit;
@@ -152,8 +161,8 @@ export class ExportService {
       if (negrita) f.font = { bold: true };
     }
     const fl = ws.getRow(r++);
-    fl.getCell(10).value = 'Costo total (PYG, referencial)';
-    fl.getCell(12).value = Number(p.costoTotalLocal);
+    fl.getCell(10).value = 'Costo total consolidado en guaraníes (suma de las líneas)';
+    fl.getCell(12).value = Number(p.totalesLocales.costoEjecucion);
     fl.getCell(12).numFmt = '#,##0';
     r++;
     ws.getCell(`C${r}`).value = legacy
@@ -172,17 +181,27 @@ export class ExportService {
       Helvetica: { normal: 'Helvetica', bold: 'Helvetica-Bold', italics: 'Helvetica-Oblique', bolditalics: 'Helvetica-BoldOblique' },
     });
     const filas: TableCell[][] = [
-      ['Ítem', 'Código', 'Descripción', 'Distribuidor', 'Cant.', 'Unitario USD', 'Total USD'].map((t) => ({ text: t, style: 'th' })),
+      ['Ítem', 'Código', 'Descripción', 'Distribuidor', 'Cant.', 'Unitario USD', 'Total USD', 'Total Gs'].map((t) => ({ text: t, style: 'th' })),
     ];
     for (const item of p.items) {
       filas.push([
         { text: item.codigoItem, bold: true },
-        { text: `${item.descripcion}${item.estado === 'EXCLUIDO' ? ' (excluido)' : ''}`, colSpan: 5, bold: true },
+        {
+          text: [
+            `${item.descripcion}${item.estado === 'EXCLUIDO' ? ' (excluido)' : ''}`,
+            item.unidadContractualSnapshot || item.presentacionSnapshot
+              ? { text: `  · ${formatCantidad(item.cantidadContractual.toString())} ${item.unidadContractualSnapshot ?? ''}${item.presentacionSnapshot ? ` / ${item.presentacionSnapshot}` : ''}`, color: '#64748b', bold: false }
+              : '',
+          ],
+          colSpan: 5,
+          bold: true,
+        },
         '',
         '',
         '',
         '',
         { text: usd(item.costoTotal), bold: true, alignment: 'right' },
+        { text: pyg(item.costoTotalLocal), bold: true, alignment: 'right' },
       ]);
       for (const c of item.componentes) {
         filas.push([
@@ -200,6 +219,7 @@ export class ExportService {
           { text: `${formatCantidad(c.cantidad.toString())} ${c.unidadMedidaSnapshot}`, alignment: 'right' },
           { text: usd(c.costoUnitarioSnapshot), alignment: 'right' },
           { text: usd(c.costoTotal), alignment: 'right' },
+          { text: pyg(c.costoTotalLocal), alignment: 'right' },
         ]);
       }
     }
@@ -230,7 +250,10 @@ export class ExportService {
             fila('COSTO TOTAL DEL PROYECTO (IVA incluido)', p.costoTotal, true),
             fila('IVA contenido en las adquisiciones', p.ivaIncluido),
           ]),
-      [{ text: `Referencial en guaraníes (TC ${formatNumero(p.tipoCambio.toString(), 2)})`, color: '#64748b' }, { text: pyg(p.costoTotalLocal), alignment: 'right', color: '#64748b' }],
+      [
+        { text: `Consolidado en guaraníes (TC ${formatNumero(p.tipoCambio.toString(), 2)}${p.consolidacionLocal === 'POR_LINEA' ? ', suma de las líneas' : ''})`, bold: true },
+        { text: pyg(p.totalesLocales.costoEjecucion), alignment: 'right', bold: true },
+      ],
     ];
     const contenido: Content[] = [
       { text: `Planilla de costos ${p.codigoPlanilla} · v${p.version}`, style: 'h1' },
@@ -243,7 +266,7 @@ export class ExportService {
         ],
         margin: [0, 6, 0, 10],
       },
-      { table: { headerRows: 1, widths: [24, 60, '*', 70, 50, 62, 66], body: filas }, layout: 'lightHorizontalLines', fontSize: 8 },
+      { table: { headerRows: 1, widths: [22, 52, '*', 62, 46, 56, 60, 66], body: filas }, layout: 'lightHorizontalLines', fontSize: 8 },
       ...(legacy && p.costosAdmin.length
         ? [
             { text: 'Costos administrativos (modelo anterior, histórico)', style: 'h3' } as Content,

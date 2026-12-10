@@ -7,15 +7,19 @@ import { Card, CardHeader } from '@/components/ui/card';
 import { Aviso, Monto } from '@/components/ui/misc';
 import type { Planilla } from '@/lib/tipos';
 import { cn } from '@/lib/utils';
+import { Importe } from './moneda';
 
 const esLegacy = (p: Planilla) => p.modeloCalculo === 'LEGACY_V1';
 
 /** Panel lateral con el costo de ejecución (valores del servidor; todos con IVA incluido). */
 /** Calidad del costo: qué parte está confirmada, estimada o pendiente (pendiente = total − confirmado − estimado). */
 function CalidadCosto({ p }: { p: Planilla }) {
-  const total = Number(p.costoEjecucion);
-  const conf = Number(p.costoConfirmado ?? 0);
-  const est = Number(p.costoEstimado ?? 0);
+  // En guaraníes se muestran los importes consolidados del servidor (no se convierte en el navegador)
+  const gs = p.visualizacionMoneda === 'GUARANIES';
+  const mon = gs ? 'PYG' : 'USD';
+  const total = Number(gs ? p.totalesLocales.costoEjecucion : p.costoEjecucion);
+  const conf = Number((gs ? p.totalesLocales.costoConfirmado : p.costoConfirmado) ?? 0);
+  const est = Number((gs ? p.totalesLocales.costoEstimado : p.costoEstimado) ?? 0);
   const pend = Math.max(0, total - conf - est);
   if (!total) return null;
   const seg: [string, number, string][] = [
@@ -33,7 +37,7 @@ function CalidadCosto({ p }: { p: Planilla }) {
         {seg.map(([k, v, c]) => (
           <div key={k} className="flex items-center justify-between gap-2">
             <dt className="flex items-center gap-1.5 text-muted-foreground"><span className={cn('size-2 rounded-full', c)} />{k}</dt>
-            <dd className="num">{formatMonto(v.toFixed(4))} <span className="text-muted-foreground">({((v / total) * 100).toFixed(1)} %)</span></dd>
+            <dd className="num">{formatMonto(v.toFixed(4), mon)} <span className="text-muted-foreground">({((v / total) * 100).toFixed(1)} %)</span></dd>
           </div>
         ))}
       </dl>
@@ -44,40 +48,52 @@ function CalidadCosto({ p }: { p: Planilla }) {
 
 export function PanelTotales({ p }: { p: Planilla }) {
   const legacy = esLegacy(p);
-  const filas: [string, string, boolean?][] = legacy
+  const L = p.totalesLocales;
+  const filas: [string, string, string, boolean?][] = legacy
     ? [
-        ['Componentes', p.costoComponentes],
-        ['Gestiones (modelo anterior)', p.costoGestiones],
-        ['Adm. externa (modelo anterior)', p.costoAdministrativoExterno],
-        ['Adm. interna (modelo anterior)', p.costoAdministrativoInterno],
+        ['Componentes', p.costoComponentes, L.costoGrupoComponentes],
+        ['Gestiones (modelo anterior)', p.costoGestiones, ''],
+        ['Adm. externa (modelo anterior)', p.costoAdministrativoExterno, ''],
+        ['Adm. interna (modelo anterior)', p.costoAdministrativoInterno, ''],
       ]
     : [
-        ['Componentes', p.costoGrupoComponentes],
-        ['Servicios', p.costoGrupoServicios],
-        ['Otros costos de ejecución', p.costoGrupoOtros],
-        ['IVA contenido en las adquisiciones', p.ivaIncluido, true],
+        ['Componentes', p.costoGrupoComponentes, L.costoGrupoComponentes],
+        ['Servicios', p.costoGrupoServicios, L.costoGrupoServicios],
+        ['Otros costos de ejecución', p.costoGrupoOtros, L.costoGrupoOtros],
+        ['IVA contenido en las adquisiciones', p.ivaIncluido, L.ivaIncluido, true],
       ];
+  const modo = legacy ? 'MONEDA_ADQUISICION' : p.visualizacionMoneda;
   const ro = p.items.flatMap((i) => i.componentes).filter((c) => c.registroOportunidad).length;
   return (
     <Card className="overflow-hidden">
       <div className="border-b bg-gradient-to-b from-primary-soft/60 to-card px-4 py-4">
         <p className="text-xs font-medium text-primary-soft-foreground">{legacy ? 'Costo total histórico' : 'Costo total del proyecto (IVA incluido)'}</p>
-        <Monto valor={p.costoTotal} className="mt-1 block text-[26px] font-semibold leading-tight tracking-tight" />
+        {modo === 'GUARANIES' ? (
+          <Monto valor={L.costoEjecucion} moneda="PYG" className="mt-1 block text-[26px] font-semibold leading-tight tracking-tight" />
+        ) : (
+          <Monto valor={p.costoTotal} className="mt-1 block text-[26px] font-semibold leading-tight tracking-tight" />
+        )}
         <p className="mt-1 text-xs text-muted-foreground">
-          ≈ <Monto valor={p.costoTotalLocal} moneda="PYG" /> · TC <span className="num">{formatNumero(p.tipoCambio, 0)}</span>
+          {modo === 'GUARANIES' ? <Monto valor={p.costoTotal} /> : <Monto valor={L.costoEjecucion} moneda="PYG" />}
+          {' · '}TC <span className="num">{formatNumero(p.tipoCambio, 0)}</span>
         </p>
+        {!legacy && (
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            {p.consolidacionLocal === 'POR_LINEA' ? 'Total en Gs = suma de los subtotales de línea. Es el costo directo que toma el análisis financiero.' : 'Gs convertidos desde el total USD (planilla anterior a la consolidación por línea).'}
+          </p>
+        )}
       </div>
       <dl className="space-y-2 px-4 py-3.5 text-[13px]">
-        {filas.map(([k, v, sub]) => (
+        {filas.map(([k, v, vl, sub]) => (
           <div key={k} className={cn('flex items-center justify-between gap-3', sub && 'text-xs text-muted-foreground')}>
             <dt className={cn(!sub && 'text-foreground/80')}>{k}</dt>
-            <dd><Monto valor={v} className={cn(!sub && 'font-medium')} /></dd>
+            <dd>{vl ? <Importe usd={v} gs={vl} modo={modo} className={cn('text-right', !sub && 'font-medium')} /> : <Monto valor={v} />}</dd>
           </div>
         ))}
       </dl>
       {!legacy && <CalidadCosto p={p} />}
-      {!legacy && p.lineasSinCredito > 0 && (
-        <p className="border-t px-4 py-2 text-xs text-warning">{p.lineasSinCredito} línea(s) sin acreditabilidad de IVA configurada: no se asume crédito fiscal.</p>
+      {!legacy && (
+        <p className="border-t px-4 py-2 text-xs text-muted-foreground">El crédito fiscal no se descuenta en la planilla: lo proyecta el análisis financiero según su criterio (automático, conservador o personalizado).</p>
       )}
       <div className="grid grid-cols-3 divide-x border-t text-center text-xs">
         <div className="py-2.5"><p className="num text-[15px] font-semibold">{p.items.length}</p><p className="text-muted-foreground">ítems</p></div>
@@ -137,7 +153,7 @@ export function ResumenFinal({ p }: { p: Planilla }) {
               <span className="text-[13px] font-semibold">{legacy ? 'Costo total histórico' : 'Costo total del proyecto'}</span>
               <span className="text-right">
                 <Monto valor={p.costoTotal} className="text-lg font-semibold" />
-                <span className="block text-xs text-muted-foreground"><Monto valor={p.costoTotalLocal} moneda="PYG" /></span>
+                <span className="block text-xs text-muted-foreground"><Monto valor={legacy ? p.costoTotalLocal : p.totalesLocales.costoEjecucion} moneda="PYG" /></span>
               </span>
             </div>
           </div>
@@ -148,14 +164,14 @@ export function ResumenFinal({ p }: { p: Planilla }) {
             <dl className="space-y-2.5 p-4 text-[13px]">
               {(
                 [
-                  ['Costo total con IVA incluido', p.costoTotal, true],
-                  ['Base imponible', p.baseImponible],
-                  ['IVA contenido', p.ivaIncluido],
-                ] as [string, string, boolean?][]
-              ).map(([k, v, b]) => (
+                  ['Costo total con IVA incluido', p.costoTotal, p.totalesLocales.costoEjecucion, true],
+                  ['Base imponible', p.baseImponible, p.totalesLocales.baseImponible],
+                  ['IVA contenido', p.ivaIncluido, p.totalesLocales.ivaIncluido],
+                ] as [string, string, string, boolean?][]
+              ).map(([k, v, vl, b]) => (
                 <div key={k} className={cn('flex justify-between gap-3', b && 'border-t pt-2.5 font-medium')}>
                   <dt>{k}</dt>
-                  <dd><Monto valor={v} /></dd>
+                  <dd><Importe usd={v} gs={vl} modo={p.visualizacionMoneda} className="text-right" /></dd>
                 </div>
               ))}
             </dl>
@@ -170,7 +186,7 @@ export function ResumenFinal({ p }: { p: Planilla }) {
                   <td className="num w-14 px-4 py-2 text-xs text-muted-foreground">{i.codigoItem}</td>
                   <td className="py-2">{i.descripcion}</td>
                   <td className="num px-2 text-right text-xs text-muted-foreground">{i.estado === 'ACTIVO' ? `${formatNumero(pct(i.costoTotal), 1)} %` : 'excluido'}</td>
-                  <td className="px-4 text-right"><Monto valor={i.costoTotal} /></td>
+                  <td className="px-4 text-right">{legacy ? <Monto valor={i.costoTotal} /> : <Importe usd={i.costoTotal} gs={i.costoTotalLocal} modo={p.visualizacionMoneda} className="text-right" />}</td>
                 </tr>
               ))}
             </tbody>

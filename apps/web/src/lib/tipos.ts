@@ -86,6 +86,7 @@ export interface Proyecto {
   id: number;
   idEmpresa: number;
   idVenta: number | null;
+  idPerfilEntidad: number | null;
   codigoProyecto: string;
   nombre: string;
   descripcion: string | null;
@@ -265,6 +266,10 @@ export interface LineaPlanilla {
   registroOportunidad: boolean;
   numeroRegistro: string | null;
   costoTotal: Dec;
+  /** Consolidación en guaraníes (servidor): unitario y subtotal de la línea, 0 decimales. */
+  costoUnitarioLocal: Dec;
+  costoTotalLocal: Dec;
+  ivaIncluidoLocal: Dec | null;
   // Desglose tributario (costo con IVA incluido)
   rubroCosto: string | null;
   condicionIva: 'GRAVADO' | 'EXENTO' | 'NO_GRAVADO' | null;
@@ -308,7 +313,40 @@ export interface ItemPlanilla {
   registroOportunidad: 'NINGUNO' | 'PARCIAL' | 'TOTAL';
   estado: 'ACTIVO' | 'EXCLUIDO';
   costoTotal: Dec;
+  costoTotalLocal: Dec;
+  // Presentación contractual (independiente de las unidades de los componentes)
+  idUnidadContractual: number | null;
+  idPresentacion: number | null;
+  unidadContractualSnapshot: string | null;
+  presentacionSnapshot: string | null;
+  cantidadContractual: Dec;
+  unidadEditadaManual: boolean;
+  advertenciaPerfil: string | null;
   componentes: LineaPlanilla[];
+}
+
+export type VisualizacionMoneda = 'AMBAS' | 'MONEDA_ADQUISICION' | 'GUARANIES';
+
+export interface Presentacion {
+  id: number;
+  nombre: string;
+  abreviatura: string;
+  estado: 'ACTIVO' | 'INACTIVO';
+}
+
+export interface PerfilEntidad {
+  id: number;
+  codigo: string;
+  nombre: string;
+  descripcion: string | null;
+  fuenteDocumental: string | null;
+  vigenciaDesde: string | null;
+  vigenciaHasta: string | null;
+  estadoValidacion: 'PENDIENTE_VALIDACION' | 'VALIDADO';
+  reglasValidacion: string | null;
+  estado: 'ACTIVO' | 'INACTIVO';
+  combinaciones: { id: number; idUnidad: number; idPresentacion: number; predeterminada: boolean; unidad: { id: number; nombre: string; abreviatura: string }; presentacion: { id: number; nombre: string; abreviatura: string } }[];
+  _count?: { proyectos: number; entidades: number };
 }
 
 export interface BaseCalculo {
@@ -342,6 +380,23 @@ export interface Planilla {
   estado: 'BORRADOR' | 'EN_REVISION' | 'APROBADA' | 'REEMPLAZADA' | 'ANULADA';
   tipoCambio: Dec;
   fechaTipoCambio: string;
+  fuenteTipoCambio: string | null;
+  monedaConsolidacion: string;
+  visualizacionMoneda: VisualizacionMoneda;
+  /** POR_LINEA = suma de subtotales en Gs; CONVERSION_DEL_TOTAL = planillas anteriores a la consolidación por línea. */
+  consolidacionLocal: 'POR_LINEA' | 'CONVERSION_DEL_TOTAL';
+  totalesLocales: {
+    moneda: string;
+    costoEjecucion: Dec;
+    costoGrupoComponentes: Dec;
+    costoGrupoServicios: Dec;
+    costoGrupoOtros: Dec;
+    baseImponible: Dec;
+    ivaIncluido: Dec;
+    costoConfirmado: Dec;
+    costoEstimado: Dec;
+  };
+  analisisSincronizados?: string[];
   costoComponentes: Dec;
   costoGestiones: Dec;
   costoAdministrativoExterno: Dec;
@@ -382,6 +437,8 @@ export interface Planilla {
     codigoProyecto: string;
     nombre: string;
     empresa: { id: number; razonSocial: string };
+    idPerfilEntidad: number | null;
+    perfilEntidad: { id: number; codigo: string; nombre: string; estadoValidacion: string; combinaciones: { idUnidad: number; idPresentacion: number; predeterminada: boolean }[] } | null;
     venta: { id: number; nombreProceso: string; montoReferencial: Dec | null; monedaMonto: string | null; tipoVenta: TipoVenta; entidad: Entidad | null } | null;
   };
   items: ItemPlanilla[];

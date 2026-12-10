@@ -1,232 +1,224 @@
 'use client';
-import { etiqueta, formatMonto, formatPorcentaje, type ResultadoCompleto } from '@erp/shared';
-import { AlertTriangle, Banknote, CheckCircle2, Info, TrendingUp } from 'lucide-react';
+import { ETIQUETAS_RIESGO, etiqueta, formatPorcentaje, type ResultadoCompleto } from '@erp/shared';
+import { AlertTriangle, Banknote, ChevronRight, Info, Receipt, TrendingUp, Wallet } from 'lucide-react';
 import Link from 'next/link';
-import { Card, CardHeader } from '@/components/ui/card';
 import { Aviso, Monto } from '@/components/ui/misc';
 import { cn } from '@/lib/utils';
 import type { Analisis } from './tipos';
 
 /**
- * Dashboard financiero PROYECTADO del proyecto (secciones A–E de la especificación). Todo importe es una
- * proyección: se calcula con el costo consolidado de una versión de la planilla y los parámetros del escenario.
- * Los dos indicadores principales —utilidad neta proyectada y efectivo disponible proyectado— se muestran
- * separados y nunca se usan uno en lugar del otro.
+ * Resumen ejecutivo del análisis PROYECTADO. Cuatro indicadores principales, una fila compacta complementaria y seis
+ * secciones desplegables con el detalle y la fórmula de cada importe. Todos los importes vienen calculados del
+ * servidor en la moneda del análisis: la interfaz no convierte ni recalcula.
  */
 
 const pct = (v: string | null | undefined) => (v === null || v === undefined ? '—' : formatPorcentaje(Number(v).toFixed(2)));
-const esCero = (v: string | null | undefined) => !v || Number(v) === 0;
+const cero = (v: string | null | undefined) => !v || Number(v) === 0;
 
-/** Importe en la moneda del análisis y, si no es guaraníes, su equivalente en guaraníes. */
-function Importe({ valor, moneda, tc, className }: { valor: string | null | undefined; moneda: string; tc: number; className?: string }) {
+type Fila = { k: string; v: string | null | undefined; signo?: '+' | '−' | '='; fuerte?: boolean; formula?: string; tono?: string; oculta?: boolean };
+
+function Seccion({ titulo, resumen, filas, moneda, abierta, children }: { titulo: string; resumen: React.ReactNode; filas: Fila[]; moneda: string; abierta?: boolean; children?: React.ReactNode }) {
   return (
-    <span className="inline-flex flex-col items-end">
-      <Monto valor={valor} moneda={moneda} className={className} />
-      {moneda !== 'PYG' && valor !== null && valor !== undefined && (
-        <span className="text-[11px] text-muted-foreground">≈ <Monto valor={(Number(valor) * tc).toFixed(0)} moneda="PYG" /></span>
-      )}
-    </span>
-  );
-}
-
-type Fila = { k: string; v: string | null | undefined; signo?: '+' | '−' | '='; fuerte?: boolean; nota?: string; tono?: string; oculta?: boolean };
-
-function Seccion({ letra, titulo, descripcion, filas, moneda, tc, children }: { letra: string; titulo: string; descripcion?: React.ReactNode; filas: Fila[]; moneda: string; tc: number; children?: React.ReactNode }) {
-  return (
-    <Card className="flex flex-col">
-      <CardHeader title={<span className="flex items-center gap-2"><span className="num grid size-5 place-items-center rounded bg-primary-soft text-[11px] font-semibold text-primary-soft-foreground" aria-hidden>{letra}</span><span>{titulo}</span></span>} description={descripcion} />
-      <dl className="flex-1 space-y-1.5 p-4 text-[13px]">
+    <details className="group rounded-xl border bg-card shadow-xs [&_summary::-webkit-details-marker]:hidden" open={abierta}>
+      <summary className="flex cursor-pointer list-none items-center gap-3 px-4 py-3 hover:bg-subtle/60">
+        <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
+        <span className="flex-1 text-[14px] font-semibold">{titulo}</span>
+        <span className="text-right text-[13px]">{resumen}</span>
+      </summary>
+      <dl className="space-y-1.5 border-t px-4 py-3 text-[13px]">
         {filas.filter((f) => !f.oculta).map((f) => (
           <div key={f.k} className={cn('flex items-start justify-between gap-3', f.fuerte && 'border-t pt-1.5 font-semibold', f.tono)}>
             <dt>
               {f.signo && <span className="mr-1.5 inline-block w-3 text-muted-foreground">{f.signo}</span>}
               {f.k}
-              {f.nota && <span className="block pl-[18px] text-[11px] font-normal text-muted-foreground">{f.nota}</span>}
+              {f.formula && <span className="block pl-[18px] text-[11px] font-normal text-muted-foreground">{f.formula}</span>}
             </dt>
-            <dd className="text-right"><Importe valor={f.v} moneda={moneda} tc={tc} /></dd>
+            <dd className="text-right"><Monto valor={f.v} moneda={moneda} /></dd>
           </div>
         ))}
       </dl>
       {children}
-    </Card>
+    </details>
   );
 }
 
-/** Indicador principal (tarjeta destacada). */
-function Indicador({ titulo, valor, moneda, tc, icono: Icono, tono, children }: { titulo: string; valor: string; moneda: string; tc: number; icono: React.ElementType; tono: string; children: React.ReactNode }) {
+function Indicador({ titulo, valor, moneda, icono: Icono, acento, children }: { titulo: string; valor: string; moneda: string; icono: React.ElementType; acento: string; children?: React.ReactNode }) {
   return (
-    <div className={cn('rounded-xl border bg-card p-4 shadow-xs', tono)}>
+    <div className={cn('rounded-xl border border-l-4 bg-card p-4 shadow-xs', acento)}>
       <p className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><Icono className="size-3.5" />{titulo}</p>
-      <Monto valor={moneda === 'PYG' ? valor : (Number(valor) * tc).toFixed(0)} moneda="PYG" className="mt-1 block text-[26px] font-semibold leading-tight tracking-tight" />
-      {moneda !== 'PYG' && <p className="text-xs text-muted-foreground"><Monto valor={valor} moneda={moneda} /> · TC {tc}</p>}
-      <div className="mt-2 space-y-0.5 text-xs text-muted-foreground">{children}</div>
+      <Monto valor={valor} moneda={moneda} className="mt-1 block text-[24px] font-semibold leading-tight tracking-tight" />
+      {children && <div className="mt-2 space-y-0.5 text-xs text-muted-foreground">{children}</div>}
     </div>
   );
 }
 
-function Kpi({ titulo, valor, moneda, sub }: { titulo: string; valor: string; moneda: string; sub?: React.ReactNode }) {
+function Dato({ k, children }: { k: string; children: React.ReactNode }) {
   return (
-    <div className="rounded-xl border bg-card p-3.5">
-      <p className="text-xs text-muted-foreground">{titulo}</p>
-      <Monto valor={valor} moneda={moneda} className="mt-1 block text-[17px] font-semibold tracking-tight" />
-      {sub && <p className="mt-0.5 text-xs text-muted-foreground">{sub}</p>}
+    <div className="min-w-0 px-3 py-2">
+      <dt className="truncate text-[11px] text-muted-foreground">{k}</dt>
+      <dd className="text-[13px] font-medium">{children}</dd>
     </div>
   );
 }
 
 export function DashboardProyectado({ analisis: a, r }: { analisis: Analisis; r: ResultadoCompleto }) {
   const m = a.moneda;
-  const tc = Number(a.tipoCambio) || 1;
   const res = r.resultados;
   const f = r.flujo;
   const fis = r.fiscal;
   const o = r.objetivo;
-  const conv = (usd: string | number) => (m === 'USD' ? String(usd) : (Number(usd) * tc).toFixed(4));
-  const c = a.calidadCosto;
-  const otrosGastos = r.conceptos.filter((x) => x.clasificacion === 'COSTO_DEFINITIVO');
-  const otrosImpuestos = r.conceptos.filter((x) => x.clasificacion === 'IMPUESTO_DEFINITIVO');
+  const c = r.costos;
+  const g = a.calidadCosto;
+  const rs = r.resumen;
+  const metodo = c.metodoImprevistos ?? 'NINGUNO';
+  const ivaAFavor = Number(fis.posicionIva) < 0;
   const otrasRet = r.conceptos.filter((x) => x.clasificacion === 'RETENCION_RECUPERABLE' || x.clasificacion === 'RETENCION_DEFINITIVA');
-  const sumar = (xs: { importe: string }[]) => xs.reduce((s, x) => s + Number(x.importe), 0).toFixed(4);
-  const posicionIva = Number(fis.posicionIva);
-  const diferenciaObjetivo = Number(o.diferencia);
+  const otrosImp = r.conceptos.filter((x) => x.clasificacion === 'IMPUESTO_DEFINITIVO');
 
   return (
     <div className="space-y-4">
       <Aviso tono="info" icono={Info}>
-        <b>Proyección financiera del proyecto.</b> Todos los importes son estimaciones calculadas con los costos de la planilla{' '}
-        <Link className="font-medium text-primary hover:underline" href={`/planillas/${a.planilla.id}`}>{a.planilla.codigoPlanilla} v{a.planilla.version}</Link> y los parámetros de este escenario. No existe rentabilidad por componente.
+        <b>Proyección financiera del proyecto.</b> Importes estimados con los costos de la planilla{' '}
+        <Link className="font-medium text-primary hover:underline" href={`/planillas/${a.planilla.id}`}>{a.planilla.codigoPlanilla} v{a.planilla.version}</Link>
+        {' '}(TC {a.tipoCambio}) y los parámetros de este escenario. No es una liquidación tributaria.
       </Aviso>
 
-      {/* Indicadores principales: independientes y claramente diferenciados */}
-      <div className="grid gap-3 lg:grid-cols-2">
-        <Indicador titulo="Utilidad neta proyectada" valor={res.utilidadNeta} moneda={m} tc={tc} icono={TrendingUp} tono="border-emerald-500/40">
-          <p>Ganancia económica después de costos e impuestos definitivos. Indicador de rentabilidad.</p>
-          <p>
-            {pct(res.margenNeto)} del precio de venta neto · rentabilidad s/ costo económico {pct(res.rentabilidadSobreCosto)}
-          </p>
-          <p className={diferenciaObjetivo >= 0 ? 'text-success' : 'text-warning'}>
-            {o.cumple ? 'Alcanza' : 'No alcanza'} la utilidad deseada · diferencia <Monto valor={o.diferencia} moneda={m} />
+      {/* Indicadores principales */}
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" data-testid="indicadores">
+        <Indicador titulo="Precio de venta bruto" valor={r.precio.bruto} moneda={m} icono={Receipt} acento="border-l-primary">
+          <p>Precio neto + IVA {formatPorcentaje(Number(r.precio.tasaIva))}</p>
+        </Indicador>
+        <Indicador titulo="Costo total del proyecto" valor={rs.costoTotal} moneda={m} icono={Wallet} acento="border-l-slate-400">
+          <p className="flex justify-between gap-2"><span>Costo directo</span><Monto valor={rs.desglose.costoDirecto} moneda={m} /></p>
+          {!cero(rs.desglose.reserva) && <p className="flex justify-between gap-2"><span>Reserva de imprevistos</span><Monto valor={rs.desglose.reserva} moneda={m} /></p>}
+          <p className="flex justify-between gap-2"><span>Administración y pólizas</span><Monto valor={(Number(rs.desglose.administracion) + Number(rs.desglose.polizas)).toFixed(4)} moneda={m} /></p>
+          {!cero(rs.desglose.otrosCostos) && <p className="flex justify-between gap-2"><span>Otros costos</span><Monto valor={rs.desglose.otrosCostos} moneda={m} /></p>}
+        </Indicador>
+        <Indicador titulo="Utilidad neta proyectada" valor={res.utilidadNeta} moneda={m} icono={TrendingUp} acento={o.cumple ? 'border-l-emerald-500' : 'border-l-amber-500'}>
+          <p>{pct(res.margenNeto)} del precio neto</p>
+          <p className={o.cumple ? 'text-success' : 'text-warning'}>
+            {o.cumple ? 'Alcanza' : 'No alcanza'} la deseada (<Monto valor={o.utilidadObjetivo} moneda={m} />)
           </p>
         </Indicador>
-        <Indicador titulo="Efectivo disponible proyectado" valor={f.flujoCaja} moneda={m} tc={tc} icono={Banknote} tono="border-teal-500/40">
-          <p>Dinero estimado que queda después de pagos, retenciones e impuestos. Indicador de liquidez, no de rentabilidad.</p>
-          <p>Importes recuperables posteriormente: <Monto valor={f.pendienteRecuperar} moneda={m} /></p>
-          <p>Estimación consolidada: sin cronograma de cobros y pagos no es un saldo de caja a una fecha.</p>
+        <Indicador titulo="Efectivo disponible proyectado" valor={f.flujoCaja} moneda={m} icono={Banknote} acento="border-l-teal-500">
+          <p>Después de pagos, retenciones e impuestos</p>
+          {!cero(f.pendienteRecuperar) && <p>+ <Monto valor={f.pendienteRecuperar} moneda={m} /> recuperables luego</p>}
         </Indicador>
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Kpi titulo="Precio de venta bruto (con IVA)" valor={r.precio.bruto} moneda={m} sub={`IVA ${formatPorcentaje(Number(r.precio.tasaIva))} incluido`} />
-        <Kpi titulo="Precio de venta neto" valor={r.precio.neto} moneda={m} />
-        <Kpi titulo="Costo total consolidado" valor={r.costos.costoProyecto} moneda={m} sub="Con IVA contenido" />
-        <Kpi titulo="Utilidad deseada" valor={o.utilidadObjetivo} moneda={m} sub={`${etiqueta(o.criterio)}${o.porcentaje ? ` · ${formatPorcentaje(o.porcentaje)}` : ''}`} />
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-2 2xl:grid-cols-3">
+      {/* Fila complementaria compacta */}
+      <dl className="grid grid-cols-2 divide-x divide-y rounded-xl border bg-subtle sm:grid-cols-5 sm:divide-y-0" data-testid="complementarios">
+        <Dato k="Precio de venta neto"><Monto valor={r.precio.neto} moneda={m} /></Dato>
+        <Dato k={ivaAFavor ? 'Saldo de IVA a favor' : 'IVA a pagar'}><Monto valor={ivaAFavor ? fis.saldoIvaAFavor : fis.ivaAPagar} moneda={m} /></Dato>
+        <Dato k="Impuesto a la renta"><Monto valor={fis.impuestoRenta} moneda={m} /></Dato>
+        <Dato k="Utilidad deseada">{o.porcentaje ? formatPorcentaje(o.porcentaje) : <Monto valor={o.utilidadObjetivo} moneda={m} />}</Dato>
+        <Dato k="Reserva de imprevistos"><Monto valor={c.reservaImprevistos} moneda={m} /></Dato>
+      </dl>
+
+      {/* Detalle desplegable */}
+      <div className="space-y-2">
         <Seccion
-          letra="A"
-          titulo="Costos"
-          descripcion="Costo consolidado del proyecto (total de adquisición de bienes, servicios y otros costos directos)."
+          titulo="Costos e imprevistos"
+          resumen={<Monto valor={c.costoAjustado} moneda={m} />}
           moneda={m}
-          tc={tc}
           filas={[
-            { k: 'Costo total de bienes', v: conv(a.planilla.costoGrupoComponentes) },
-            { k: 'Costo total de servicios', v: conv(a.planilla.costoGrupoServicios) },
-            { k: 'Otros costos directos', v: conv(a.planilla.costoGrupoOtros) },
-            { k: 'Costo total consolidado del proyecto', v: r.costos.costoProyecto, signo: '=', fuerte: true },
-            { k: 'IVA contenido en las adquisiciones', v: r.costos.ivaIncluido, nota: 'Insumo del análisis tributario (sección C)' },
+            { k: 'Bienes', v: g?.bienes, oculta: !g },
+            { k: 'Servicios', v: g?.servicios, oculta: !g },
+            { k: 'Otros costos directos', v: g?.otros, oculta: !g },
+            { k: 'Costo directo del proyecto', v: c.costoProyecto, signo: '=', fuerte: true, formula: `Consolidado de la planilla ${a.planilla.codigoPlanilla} v${a.planilla.version} (IVA contenido incluido)` },
+            { k: `Reserva de imprevistos (${ETIQUETAS_RIESGO[metodo] ?? metodo})`, v: c.reservaImprevistos, signo: '+', formula: metodo === 'PORCENTAJE' ? 'Costo directo × % de imprevistos' : metodo === 'MATRIZ_RIESGOS' ? 'Σ probabilidad × impacto de los riesgos activos' : 'Sin reserva' },
+            { k: 'Costo ajustado', v: c.costoAjustado, signo: '=', fuerte: true, formula: 'Costo directo + reserva: base de la formación del precio' },
           ]}
         >
-          {c && (
+          {g && (
             <p className="border-t px-4 py-2.5 text-xs text-muted-foreground">
-              Calidad del costo: confirmado {formatPorcentaje(c.porcentajeConfirmado)} · estimado {formatPorcentaje(c.porcentajeEstimado)} · pendiente {formatPorcentaje(c.porcentajePendiente)}
+              Calidad del costo: confirmado {formatPorcentaje(g.porcentajeConfirmado)} · estimado {formatPorcentaje(g.porcentajeEstimado)} · pendiente {formatPorcentaje(g.porcentajePendiente)}
             </p>
           )}
         </Seccion>
 
         <Seccion
-          letra="B"
           titulo="Formación del precio"
-          descripcion={r.resolucion ? 'Precio calculado a partir de la utilidad deseada (cálculo inverso).' : 'Precio a partir del presupuesto del cliente.'}
+          resumen={<Monto valor={r.precio.bruto} moneda={m} />}
           moneda={m}
-          tc={tc}
           filas={[
-            { k: 'Precio de venta neto', v: r.precio.neto },
-            { k: 'IVA débito', v: r.precio.ivaDebito, signo: '+', nota: 'Precio bruto − precio neto' },
+            { k: 'Costo ajustado', v: c.costoAjustado },
+            { k: 'Crédito fiscal proyectado', v: c.creditoFiscal, signo: '−', formula: 'El IVA recuperable no es costo' },
+            { k: 'Costo económico', v: c.costoEconomico, signo: '=', fuerte: true },
+            { k: `Administración interna (${formatPorcentaje(r.administracion.interna.porcentaje)})`, v: r.administracion.interna.importe, signo: '+', formula: 'Precio de venta bruto × %', oculta: !r.administracion.interna.activo },
+            { k: `Administración externa (${formatPorcentaje(r.administracion.externa.porcentaje)})`, v: r.administracion.externa.importe, signo: '+', formula: 'Precio de venta neto × %', oculta: !r.administracion.externa.activo },
+            { k: 'Pólizas', v: r.costoPolizas, signo: '+', oculta: cero(r.costoPolizas) },
+            { k: 'Otros costos definitivos', v: rs.desglose.otrosCostos, signo: '+', oculta: cero(rs.desglose.otrosCostos) },
+            { k: 'Resultado antes de impuestos', v: res.utilidadAntesImpuestos, signo: '+', formula: r.resolucion ? 'Calculado para alcanzar la utilidad deseada (cálculo inverso)' : 'Precio neto − costos (presupuesto del cliente)' },
+            { k: 'Precio de venta neto', v: r.precio.neto, signo: '=', fuerte: true },
+            { k: `IVA débito (${formatPorcentaje(Number(r.precio.tasaIva))})`, v: r.precio.ivaDebito, signo: '+', formula: 'Precio neto × tasa de IVA' },
             { k: 'Precio de venta bruto', v: r.precio.bruto, signo: '=', fuerte: true },
-            { k: `Administración interna (${formatPorcentaje(r.administracion.interna.porcentaje)} del precio bruto)`, v: r.administracion.interna.importe, oculta: !r.administracion.interna.activo },
-            { k: `Administración externa (${formatPorcentaje(r.administracion.externa.porcentaje)} del precio neto)`, v: r.administracion.externa.importe, oculta: !r.administracion.externa.activo },
-            { k: 'Pólizas', v: r.costoPolizas },
-            { k: 'Otros gastos definitivos', v: sumar(otrosGastos), oculta: !otrosGastos.length },
           ]}
         />
 
         <Seccion
-          letra="C"
-          titulo="Análisis tributario"
-          descripcion="El crédito fiscal se proyecta aquí a partir del IVA contenido en las adquisiciones."
+          titulo="IVA y crédito fiscal"
+          resumen={<span>{ivaAFavor ? 'Saldo a favor ' : 'A pagar '}<Monto valor={ivaAFavor ? fis.saldoIvaAFavor : fis.ivaAPagar} moneda={m} /></span>}
           moneda={m}
-          tc={tc}
           filas={[
-            { k: 'IVA débito', v: fis.ivaDebito },
-            { k: 'IVA crédito proyectado', v: fis.ivaCredito, signo: '−', nota: `${etiqueta(r.costos.tratamientoCredito)}${esCero(r.costos.ivaNoRecuperable) ? '' : ` · IVA no recuperable ${formatMonto(r.costos.ivaNoRecuperable, m)}`}` },
-            { k: 'Retención de IVA (imputada al IVA)', v: fis.retencionIva, signo: '−', oculta: esCero(fis.retencionIva) },
-            posicionIva >= 0
-              ? { k: 'IVA neto a pagar', v: fis.ivaAPagar, signo: '=', fuerte: true }
-              : { k: 'Saldo de IVA a favor', v: fis.saldoIvaAFavor, signo: '=', fuerte: true, nota: 'Recuperable: no es costo del proyecto' },
+            { k: 'IVA débito', v: fis.ivaDebito, formula: 'Precio bruto − precio neto' },
+            { k: 'IVA contenido en los costos', v: c.ivaIncluido, formula: 'Desglosado una sola vez de los costos de la planilla' },
+            { k: 'Crédito fiscal proyectado', v: fis.ivaCredito, signo: '−', formula: etiqueta(c.tratamientoCredito) },
+            { k: 'IVA no acreditable estimado', v: c.ivaNoRecuperable, formula: 'IVA contenido − crédito proyectado: queda como costo', oculta: cero(c.ivaNoRecuperable) },
+            { k: 'Retención de IVA', v: fis.retencionIva, signo: '−', formula: 'Se imputa al IVA a pagar', oculta: cero(fis.retencionIva) },
+            ivaAFavor
+              ? { k: 'Saldo de IVA a favor', v: fis.saldoIvaAFavor, signo: '=', fuerte: true, formula: 'Recuperable: no es costo del proyecto' }
+              : { k: 'IVA neto a pagar', v: fis.ivaAPagar, signo: '=', fuerte: true, formula: 'Débito − crédito − retención de IVA' },
+          ]}
+        />
+
+        <Seccion
+          titulo="Retenciones e impuestos"
+          resumen={<Monto valor={f.impuestosYPagos} moneda={m} />}
+          moneda={m}
+          filas={[
+            { k: 'Base imponible de la renta', v: fis.baseImponibleRenta },
             { k: 'Impuesto a la renta proyectado', v: fis.impuestoRenta },
-            { k: 'Retención de renta (imputada al impuesto)', v: fis.retencionRenta, oculta: esCero(fis.retencionRenta), nota: `Renta a pagar ${formatMonto(fis.rentaAPagar, m)}${esCero(fis.saldoRentaAFavor) ? '' : ` · saldo a favor ${formatMonto(fis.saldoRentaAFavor, m)}`}` },
-            { k: `Retención DNCP (${r.resultados.retencionDncpComoGasto !== '0.0000' ? 'gasto definitivo' : 'recuperable'})`, v: fis.retencionDncp, oculta: esCero(fis.retencionDncp) },
+            { k: 'Retención de renta', v: fis.retencionRenta, signo: '−', formula: 'Se imputa al impuesto', oculta: cero(fis.retencionRenta) },
+            { k: 'Renta a pagar', v: fis.rentaAPagar, signo: '=', oculta: cero(fis.retencionRenta) },
+            { k: 'Saldo de renta a favor', v: fis.saldoRentaAFavor, oculta: cero(fis.saldoRentaAFavor) },
+            { k: `Retención DNCP (${!cero(res.retencionDncpComoGasto) ? 'gasto definitivo' : 'recuperable'})`, v: fis.retencionDncp, oculta: cero(fis.retencionDncp) },
             ...otrasRet.map((x) => ({ k: `${x.nombre} (${x.clasificacion === 'RETENCION_DEFINITIVA' ? 'definitiva' : 'recuperable'})`, v: x.importe })),
-            { k: 'Otros impuestos definitivos', v: sumar(otrosImpuestos), oculta: !otrosImpuestos.length },
+            ...otrosImp.map((x) => ({ k: `${x.nombre} (impuesto definitivo)`, v: x.importe })),
+            { k: 'Impuestos y pagos tributarios', v: f.impuestosYPagos, signo: '=', fuerte: true, formula: 'IVA a pagar + renta a pagar + otros impuestos definitivos' },
           ]}
         />
 
         <Seccion
-          letra="D"
-          titulo="Rentabilidad económica"
-          descripcion="Las retenciones recuperables no se descuentan de la utilidad."
+          titulo="Rentabilidad"
+          resumen={<span className={o.cumple ? 'text-success' : 'text-warning'}><Monto valor={res.utilidadNeta} moneda={m} /> · {pct(res.margenNeto)}</span>}
           moneda={m}
-          tc={tc}
           filas={[
-            { k: 'Utilidad deseada', v: o.utilidadObjetivo, nota: `${etiqueta(o.criterio)}${o.porcentaje ? ` · ${formatPorcentaje(o.porcentaje)}` : ''}` },
             { k: 'Resultado antes de impuestos', v: res.utilidadAntesImpuestos },
-            { k: 'Impuesto a la renta proyectado', v: res.impuestoRenta, signo: '−' },
-            { k: 'Otros impuestos y retenciones definitivas', v: (Number(res.impuestosDefinitivosAdicionales) + Number(res.retencionesDefinitivas)).toFixed(4), signo: '−', oculta: esCero(res.impuestosDefinitivosAdicionales) && esCero(res.retencionesDefinitivas) },
-            { k: 'Utilidad neta proyectada', v: res.utilidadNeta, signo: '=', fuerte: true, nota: `Margen neto ${pct(res.margenNeto)} del precio neto · rentabilidad s/ costo económico ${pct(res.rentabilidadSobreCosto)}` },
-            { k: 'Diferencia respecto del objetivo', v: o.diferencia, tono: o.cumple ? 'text-success' : 'text-warning' },
+            { k: 'Impuesto a la renta', v: res.impuestoRenta, signo: '−' },
+            { k: 'Otros impuestos y retenciones definitivas', v: (Number(res.impuestosDefinitivosAdicionales) + Number(res.retencionesDefinitivas)).toFixed(4), signo: '−', oculta: cero(res.impuestosDefinitivosAdicionales) && cero(res.retencionesDefinitivas) },
+            { k: 'Utilidad neta proyectada', v: res.utilidadNeta, signo: '=', fuerte: true, formula: `${pct(res.margenNeto)} del precio neto · ${pct(res.rentabilidadSobreCosto)} sobre el costo económico` },
+            { k: `Utilidad deseada (${etiqueta(o.criterio)}${o.porcentaje ? ` · ${formatPorcentaje(o.porcentaje)}` : ''})`, v: o.utilidadObjetivo },
+            { k: 'Diferencia respecto de la deseada', v: o.diferencia, tono: o.cumple ? 'text-success' : 'text-warning' },
           ]}
         />
 
         <Seccion
-          letra="E"
-          titulo="Disponibilidad financiera"
-          descripcion="Estimación consolidada de cobros y pagos. No es la utilidad."
+          titulo="Disponibilidad"
+          resumen={<Monto valor={f.flujoCaja} moneda={m} />}
           moneda={m}
-          tc={tc}
           filas={[
-            { k: 'Ingresos proyectados (precio facturado)', v: f.precioFacturado },
-            { k: 'Retenciones estimadas', v: f.retenciones.total, signo: '−', nota: `IVA ${formatMonto(f.retenciones.iva, m)} · renta ${formatMonto(f.retenciones.renta, m)} · DNCP ${formatMonto(f.retenciones.dncp, m)} · otras ${formatMonto(f.retenciones.otras, m)}` },
-            { k: 'Egresos proyectados (proveedores, administración, pólizas, otros)', v: (Number(f.totalEgresos) - Number(f.impuestosYPagos)).toFixed(4), signo: '−' },
-            { k: 'Impuestos y pagos proyectados', v: f.impuestosYPagos, signo: '−', nota: 'IVA a pagar + renta a pagar + otros impuestos definitivos' },
-            { k: 'Efectivo disponible proyectado', v: f.flujoCaja, signo: '=', fuerte: true },
-            { k: 'Importes recuperables', v: f.pendienteRecuperar, signo: '+', nota: 'Saldos a favor y retenciones recuperables' },
-            { k: 'Efectivo + recuperables (= utilidad neta)', v: f.conciliacion.flujoMasPendiente, signo: '=', nota: `Conciliación con la utilidad neta proyectada · diferencia ${formatMonto(f.conciliacion.diferencia, m)}` },
+            { k: 'Precio facturado', v: f.precioFacturado },
+            { k: 'Retenciones', v: f.retenciones.total, signo: '−', formula: 'IVA, renta, DNCP y otras retenidas en el cobro' },
+            { k: 'Egresos operativos', v: rs.egresosOperativos, signo: '−', formula: 'Proveedores, imprevistos, administración, pólizas y otros costos' },
+            { k: 'Impuestos y pagos tributarios', v: f.impuestosYPagos, signo: '−' },
+            { k: 'Efectivo disponible proyectado', v: f.flujoCaja, signo: '=', fuerte: true, formula: 'Estimación consolidada, sin cronograma de cobros y pagos' },
+            { k: 'Importes recuperables', v: f.pendienteRecuperar, signo: '+', formula: 'Saldos a favor y retenciones recuperables' },
+            { k: 'Efectivo + recuperables (= utilidad neta)', v: f.conciliacion.flujoMasPendiente, signo: '=', formula: `Conciliación con la utilidad neta · diferencia ${f.conciliacion.diferencia}` },
           ]}
         />
-
-        <Card className="flex flex-col">
-          <CardHeader title="Utilidad frente a efectivo" description="Por qué los dos indicadores pueden diferir." />
-          <div className="space-y-2 p-4 text-[13px] text-muted-foreground">
-            <p>La <b className="text-foreground">utilidad neta proyectada</b> mide la ganancia económica: precio neto menos costos, administración, pólizas e impuestos definitivos.</p>
-            <p>El <b className="text-foreground">efectivo disponible proyectado</b> mide el dinero: lo cobrado (después de retenciones) menos los pagos, incluido el IVA de las compras y el IVA a pagar.</p>
-            <p>La diferencia entre ambos son los importes temporalmente retenidos o pendientes de recuperar: <Monto valor={f.pendienteRecuperar} moneda={m} className="text-foreground" />.</p>
-          </div>
-        </Card>
       </div>
 
-      <Aviso tono={o.cumple ? 'success' : 'warning'} icono={o.cumple ? CheckCircle2 : AlertTriangle}>
-        Utilidad deseada <Monto valor={o.utilidadObjetivo} moneda={m} />: {o.cumple ? 'se alcanza' : 'NO se alcanza'} con la utilidad neta proyectada (diferencia <Monto valor={o.diferencia} moneda={m} />).
-      </Aviso>
       {r.advertencias.map((x, i) => <Aviso key={i} tono="warning" icono={AlertTriangle}>{x}</Aviso>)}
     </div>
   );

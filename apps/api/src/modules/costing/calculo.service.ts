@@ -83,6 +83,12 @@ export class CalculoService {
           estadoCosto: c.estadoCosto,
           creditoDefinido: deComposicion(c.composicionSnapshot, 'creditoDefinido') !== false,
           estimadoUnitarioUsd: usd(estimadoUnitario(c.composicionSnapshot), c.monedaOriginal),
+          // Originales: la consolidación en guaraníes convierte cada línea desde su moneda (sin ida y vuelta por USD)
+          monedaOriginal: c.monedaOriginal,
+          costoUnitarioOriginal: c.costoUnitarioOriginal.toString(),
+          ivaUnitarioOriginal: c.ivaUnitarioSnapshot?.toString() ?? null,
+          creditoUnitarioOriginal: c.creditoUnitarioSnapshot?.toString() ?? null,
+          estimadoUnitarioOriginal: estimadoUnitario(c.composicionSnapshot),
         })),
       })),
     });
@@ -96,7 +102,9 @@ export class CalculoService {
           !c.costoTotal.equals(rc.costoTotal) ||
           c.baseImponible?.toFixed(4) !== rc.baseImponible ||
           c.creditoFiscal?.toFixed(4) !== rc.creditoFiscal ||
-          c.costoEconomico?.toFixed(4) !== rc.costoEconomico
+          c.costoEconomico?.toFixed(4) !== rc.costoEconomico ||
+          c.costoTotalLocal?.toFixed(0) !== rc.costoTotalLocal ||
+          c.ivaIncluidoLocal?.toFixed(4) !== rc.ivaIncluidoLocal
         ) {
           await tx.itemComponente.update({
             where: { id: c.id },
@@ -106,14 +114,16 @@ export class CalculoService {
               ivaIncluido: rc.ivaIncluido,
               creditoFiscal: rc.creditoFiscal,
               costoEconomico: rc.costoEconomico,
+              costoTotalLocal: rc.costoTotalLocal,
+              ivaIncluidoLocal: rc.ivaIncluidoLocal,
             },
           });
         }
       }
-      if (!item.costoTotal.equals(ri.costoTotal) || item.registroOportunidad !== ri.registroOportunidad) {
+      if (!item.costoTotal.equals(ri.costoTotal) || item.registroOportunidad !== ri.registroOportunidad || item.costoTotalLocal?.toFixed(0) !== ri.costoTotalLocal) {
         await tx.costoItem.update({
           where: { id: item.id },
-          data: { costoTotal: ri.costoTotal, registroOportunidad: ri.registroOportunidad },
+          data: { costoTotal: ri.costoTotal, registroOportunidad: ri.registroOportunidad, costoTotalLocal: ri.costoTotalLocal },
         });
       }
     }
@@ -150,6 +160,19 @@ export class CalculoService {
         lineasSinCredito: t.lineasSinCreditoConfigurado,
         costoTotal: t.costoTotal,
         costoTotalLocal: t.costoTotalLocal,
+        // Consolidación en guaraníes: suma de los subtotales de línea convertidos individualmente
+        monedaConsolidacion: r.local.moneda,
+        costoEjecucionLocal: r.local.costoEjecucion,
+        costoGrupoComponentesLocal: r.local.porGrupo.COMPONENTES,
+        costoGrupoServiciosLocal: r.local.porGrupo.SERVICIOS,
+        costoGrupoOtrosLocal: r.local.porGrupo.OTROS,
+        baseImponibleLocal: r.local.baseImponible,
+        ivaIncluidoLocal: r.local.ivaIncluido,
+        creditoFiscalLocal: r.local.creditoFiscal,
+        ivaNoRecuperableLocal: r.local.ivaNoRecuperable,
+        costoEconomicoLocal: r.local.costoEconomico,
+        costoConfirmadoLocal: r.local.costoConfirmado,
+        costoEstimadoLocal: r.local.costoEstimado,
         revision: { increment: 1 },
       },
     });

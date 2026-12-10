@@ -93,8 +93,50 @@ export const GRUPO_DE_RUBRO: Record<RubroCosto, GrupoCosto> = {
 export const CondicionIva = ['GRAVADO', 'EXENTO', 'NO_GRAVADO'] as const;
 export type CondicionIva = (typeof CondicionIva)[number];
 
-export const TratamientoCredito = ['SEGUN_COMPONENTES', 'PORCENTAJE_UNIFORME', 'SIN_CREDITO'] as const;
+/**
+ * Criterio de acreditabilidad del IVA del análisis (proyección, sujeta a validación tributaria):
+ * AUTOMATICO = 100 % del IVA contenido; PORCENTAJE_UNIFORME = conservador (% general);
+ * PERSONALIZADO = % general con excepciones por rubro. SEGUN_COMPONENTES y SIN_CREDITO: datos anteriores.
+ */
+export const TratamientoCredito = ['AUTOMATICO', 'PORCENTAJE_UNIFORME', 'PERSONALIZADO', 'SIN_CREDITO', 'SEGUN_COMPONENTES'] as const;
 export type TratamientoCredito = (typeof TratamientoCredito)[number];
+
+/** Visualización de moneda de la planilla. */
+export const VisualizacionMoneda = ['AMBAS', 'MONEDA_ADQUISICION', 'GUARANIES'] as const;
+export type VisualizacionMoneda = (typeof VisualizacionMoneda)[number];
+
+// --- Imprevistos y matriz de riesgos ---
+export const MetodoImprevistos = ['NINGUNO', 'PORCENTAJE', 'MATRIZ_RIESGOS'] as const;
+export type MetodoImprevistos = (typeof MetodoImprevistos)[number];
+export const CategoriaRiesgo = [
+  'VARIACION_CAMBIARIA', 'LOGISTICA_TRANSPORTE', 'IMPORTACION_NACIONALIZACION', 'INGENIERIA', 'INSTALACION', 'MANO_OBRA',
+  'PLAZOS_EJECUCION', 'CAMBIOS_ALCANCE', 'MATERIALES_ADICIONALES', 'CONDICIONES_SITIO', 'OTROS',
+] as const;
+export type CategoriaRiesgo = (typeof CategoriaRiesgo)[number];
+export const TipoImpactoRiesgo = ['IMPORTE_FIJO', 'PORCENTAJE_BASE'] as const;
+export type TipoImpactoRiesgo = (typeof TipoImpactoRiesgo)[number];
+export const BaseRiesgo = ['COSTO_DIRECTO', 'BIENES', 'SERVICIOS', 'OTROS_COSTOS', 'IMPORTADOS', 'ITEM'] as const;
+export type BaseRiesgo = (typeof BaseRiesgo)[number];
+export const NivelRiesgo = ['BAJO', 'MEDIO', 'ALTO', 'CRITICO'] as const;
+export type NivelRiesgo = (typeof NivelRiesgo)[number];
+export const EstadoRiesgo = ['ACTIVO', 'MITIGADO', 'CERRADO'] as const;
+export type EstadoRiesgo = (typeof EstadoRiesgo)[number];
+export const EstadoValidacionPerfil = ['PENDIENTE_VALIDACION', 'VALIDADO'] as const;
+export type EstadoValidacionPerfil = (typeof EstadoValidacionPerfil)[number];
+
+/** Etiquetas propias de la matriz de riesgos (algunas claves coinciden con otros catálogos). */
+export const ETIQUETAS_RIESGO: Record<string, string> = {
+  NINGUNO: 'Sin reserva de imprevistos', PORCENTAJE: 'Porcentaje manual', MATRIZ_RIESGOS: 'Matriz de riesgos',
+  VARIACION_CAMBIARIA: 'Variación cambiaria', LOGISTICA_TRANSPORTE: 'Logística y transporte',
+  IMPORTACION_NACIONALIZACION: 'Importación y nacionalización', INGENIERIA: 'Ingeniería', INSTALACION: 'Instalación',
+  MANO_OBRA: 'Mano de obra', PLAZOS_EJECUCION: 'Plazos de ejecución', CAMBIOS_ALCANCE: 'Cambios de alcance',
+  MATERIALES_ADICIONALES: 'Materiales adicionales', CONDICIONES_SITIO: 'Condiciones del sitio', OTROS: 'Otros',
+  COSTO_DIRECTO: 'Costo directo total', BIENES: 'Componentes (bienes)', SERVICIOS: 'Servicios', OTROS_COSTOS: 'Otros costos de ejecución',
+  IMPORTADOS: 'Componentes importados', ITEM: 'Un ítem de la planilla',
+  IMPORTE_FIJO: 'Importe fijo', PORCENTAJE_BASE: 'Porcentaje sobre una base',
+  BAJO: 'Bajo', MEDIO: 'Medio', ALTO: 'Alto', CRITICO: 'Crítico',
+  ACTIVO: 'Activo', MITIGADO: 'Mitigado', CERRADO: 'Cerrado',
+};
 
 export const ModoAnalisis = ['UTILIDAD_DESEADA', 'PRESUPUESTO_CLIENTE'] as const;
 export type ModoAnalisis = (typeof ModoAnalisis)[number];
@@ -258,7 +300,11 @@ export const ETIQUETAS: Record<string, string> = {
   VIATICOS: 'Viáticos', CONSUMIBLES: 'Consumibles', OTRO: 'Otro',
   COMPONENTES: 'Componentes', SERVICIOS: 'Servicios', OTROS: 'Otros costos de ejecución',
   GRAVADO: 'Gravado', EXENTO: 'Exento', NO_GRAVADO: 'No gravado',
-  SEGUN_COMPONENTES: 'Según la acreditabilidad registrada en cada adquisición (datos anteriores)', PORCENTAJE_UNIFORME: 'Porcentaje proyectado del IVA contenido en las adquisiciones', SIN_CREDITO: 'Sin crédito fiscal',
+  SEGUN_COMPONENTES: 'Según la acreditabilidad registrada en cada adquisición (datos anteriores)', PORCENTAJE_UNIFORME: 'Conservador: porcentaje general del IVA contenido', SIN_CREDITO: 'Sin crédito fiscal',
+  AUTOMATICO: 'Automático: 100 % del IVA contenido', PERSONALIZADO: 'Personalizado: porcentaje general con excepciones por rubro',
+  MONEDA_ADQUISICION: 'Moneda de adquisición', GUARANIES: 'Guaraníes', AMBAS: 'Ambas monedas',
+  MATRIZ_RIESGOS: 'Matriz de riesgos',
+  PENDIENTE_VALIDACION: 'Pendiente de validación', VALIDADO: 'Validado',
   UTILIDAD_DESEADA: 'Precio por utilidad deseada', PRESUPUESTO_CLIENTE: 'Presupuesto del cliente',
   NETO_SOBRE_PRECIO_NETO: 'Utilidad neta / precio neto', NETO_SOBRE_PRECIO_BRUTO: 'Utilidad neta / precio bruto',
   SOBRE_COSTO_ECONOMICO: 'Rentabilidad sobre costo económico', UTILIDAD_ABSOLUTA: 'Utilidad absoluta',

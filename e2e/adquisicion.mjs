@@ -272,10 +272,11 @@ try {
     });
     await page.goto(`${BASE}/finanzas/${a.id}`);
     await page.getByText('Proyección financiera del proyecto.').waitFor();
-    for (const t of ['Costos', 'Formación del precio', 'Análisis tributario', 'Rentabilidad económica', 'Disponibilidad financiera']) await page.getByText(t, { exact: true }).first().waitFor();
-    await page.getByText('Utilidad neta proyectada', { exact: true }).first().waitFor();
-    await page.getByText('Efectivo disponible proyectado', { exact: true }).first().waitFor();
-    await page.getByText('IVA crédito proyectado').waitFor();
+    for (const t of ['Costos e imprevistos', 'Formación del precio', 'IVA y crédito fiscal', 'Retenciones e impuestos', 'Rentabilidad', 'Disponibilidad']) await page.locator('summary').getByText(t, { exact: true }).first().waitFor();
+    for (const t of ['Precio de venta bruto', 'Costo total del proyecto', 'Utilidad neta proyectada', 'Efectivo disponible proyectado']) await page.getByTestId('indicadores').getByText(t, { exact: true }).waitFor();
+    // Las secciones se despliegan y muestran la fórmula de cada importe
+    await page.locator('summary').getByText('IVA y crédito fiscal', { exact: true }).click();
+    await page.locator('details[open]').getByText('Crédito fiscal proyectado').first().waitFor();
     let det = await api('GET', `/analisis/${a.id}`);
     let r = det.resultado.detalle.resultado;
     // Crédito proyectado = 100 % del IVA contenido (254,5454); costo económico = 2.800 − 254,5454
@@ -301,7 +302,9 @@ try {
     afirmar(Number(r.resultados.utilidadNeta) >= Number(r.precio.neto) * 0.3 - 0.0001 && cerca(r.flujo.conciliacion.diferencia, 0), 'la utilidad sigue cumpliendo el objetivo y concilia');
     afirmar(cerca(Number(r.flujo.flujoCaja), Number(r.resultados.utilidadNeta) - Number(r.flujo.pendienteRecuperar), 0.0001) && Number(r.flujo.pendienteRecuperar) >= 100, `efectivo = utilidad − recuperables (${efectivoAntes} → ${r.flujo.flujoCaja}; utilidad ${utilidadAntes} → ${r.resultados.utilidadNeta})`);
     await page.getByRole('tab', { name: /Resumen/ }).click();
-    await page.getByText(/Retención municipal \(recuperable\)/).waitFor();
+    const ret = page.locator('details').filter({ has: page.locator('summary').getByText('Retenciones e impuestos', { exact: true }) });
+    if (!(await ret.getAttribute('open') !== null)) await ret.locator('summary').click();
+    await ret.getByText(/Retención municipal \(recuperable\)/).waitFor();
     await foto('analisis-dashboard-retencion', page, { fullPage: true });
   });
 
