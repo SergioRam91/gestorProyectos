@@ -282,6 +282,8 @@ export const ETIQUETAS: Record<string, string> = {
   PENDIENTE_MFA: 'Pendiente MFA',
   BLOQUEADO: 'Bloqueado',
   BIEN: 'Bien',
+  HUMANO: 'Recurso humano', OPERATIVO: 'Recurso operativo', TECNICO: 'Técnico / herramienta', MATERIAL: 'Material / consumible',
+  INTEGRAL: 'Precio integral',
   SERVICIO: 'Servicio',
   DIRECTO: 'Costo directo',
   POR_RECURSOS: 'Por recursos',

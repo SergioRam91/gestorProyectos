@@ -11,8 +11,9 @@ import { Field, Input, Select, Textarea } from '@/components/ui/input';
 import { Aviso, Codigo, Monto, PageHeader } from '@/components/ui/misc';
 import { Dialog, DialogContent, DialogFooter, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/overlay';
 import { VariacionTexto } from '@/features/indirectos/seccion-proyecto';
-import { useCatalogoIndirectos, useRecursosIndirectos } from '@/features/indirectos/editor-gasto';
-import type { Categoria, Concepto, Consolidado, FilaConsolidado, Politica, Recurso } from '@/features/indirectos/tipos';
+import { useCatalogoIndirectos } from '@/features/indirectos/editor-gasto';
+import { CatalogoRecursos } from '@/features/recursos/catalogo';
+import type { Categoria, Concepto, Consolidado, FilaConsolidado, Politica } from '@/features/indirectos/tipos';
 import { get, mensajeError, patch, post, qs } from '@/lib/api';
 import { usePermiso } from '@/lib/sesion';
 import { fecha } from '@/lib/utils';
@@ -57,9 +58,9 @@ function EditorCategoria({ c, onCerrar }: { c: Categoria | null; onCerrar: () =>
 }
 
 function EditorConcepto({ idCategoria, c, onCerrar }: { idCategoria: number; c: Concepto | null; onCerrar: () => void }) {
-  const [v, setV] = useState({ codigo: c?.codigo ?? '', nombre: c?.nombre ?? '', metodo: c?.metodo ?? 'DIRECTO', tipoGasto: c?.tipoGasto ?? 'ESPECIFICO', condicionDefecto: c?.condicionDefecto ?? 'IVA_INCLUIDO', tasaIvaDefecto: c?.tasaIvaDefecto ?? '', descripcion: c?.descripcion ?? '', estado: c?.estado ?? 'ACTIVO' });
+  const [v, setV] = useState({ codigo: c?.codigo ?? '', nombre: c?.nombre ?? '', metodo: c?.metodo ?? 'DIRECTO', tipoGasto: c?.tipoGasto ?? 'ESPECIFICO', condicionDefecto: c?.condicionDefecto ?? 'IVA_INCLUIDO', tasaIvaDefecto: c?.tasaIvaDefecto ?? '', deducibleRenta: String(c?.deducibleRenta ?? true), descripcion: c?.descripcion ?? '', estado: c?.estado ?? 'ACTIVO' });
   const set = (k: string, x: string) => setV((p) => ({ ...p, [k]: x }));
-  const datos = () => ({ ...v, idCategoria, tasaIvaDefecto: vacio(v.tasaIvaDefecto), descripcion: vacio(v.descripcion) });
+  const datos = () => ({ ...v, idCategoria, tasaIvaDefecto: vacio(v.tasaIvaDefecto), deducibleRenta: v.deducibleRenta === 'true', descripcion: vacio(v.descripcion) });
   const m = useMutation(useGuardar([['indirectos-catalogo']], onCerrar, 'Concepto guardado')(() => (c ? patch(`/indirectos/conceptos/${c.id}`, datos()) : post('/indirectos/conceptos', datos()))));
   return (
     <Dialog open onOpenChange={(o) => !o && onCerrar()}>
@@ -70,6 +71,9 @@ function EditorConcepto({ idCategoria, c, onCerrar }: { idCategoria: number; c: 
           <Field label="Nombre" required className="sm:col-span-2"><Input value={v.nombre} onChange={(e) => set('nombre', e.target.value)} /></Field>
           <Field label="Condición tributaria predeterminada"><Select value={v.condicionDefecto} onChange={(e) => set('condicionDefecto', e.target.value)}>{CondicionTributariaIndirecto.map((a) => <option key={a} value={a}>{ei(a)}</option>)}</Select></Field>
           <Field label="Tasa de IVA predeterminada (%)"><Input className="num text-right" inputMode="decimal" value={v.tasaIvaDefecto} onChange={(e) => set('tasaIvaDefecto', e.target.value)} /></Field>
+          <Field label="Deducible para el impuesto a la renta" hint="Predeterminado de los gastos; sujeto a validación contable">
+            <Select value={v.deducibleRenta} onChange={(e) => set('deducibleRenta', e.target.value)}><option value="true">Sí</option><option value="false">No: se suma a la base imponible</option></Select>
+          </Field>
           <Field label="Tipo de gasto"><Select value={v.tipoGasto} onChange={(e) => set('tipoGasto', e.target.value)}><option value="ESPECIFICO">Específico del proyecto</option><option value="GENERAL">General distribuido</option></Select></Field>
           <Field label="Estado"><Select value={v.estado} onChange={(e) => set('estado', e.target.value)}><option value="ACTIVO">Activo</option><option value="INACTIVO">Inactivo</option></Select></Field>
           <Field label="Descripción" className="sm:col-span-2"><Textarea rows={2} value={v.descripcion} onChange={(e) => set('descripcion', e.target.value)} /></Field>
@@ -112,103 +116,6 @@ function TabCategorias({ puedeConfigurar }: { puedeConfigurar: boolean }) {
       {cat !== undefined && <EditorCategoria c={cat} onCerrar={() => setCat(undefined)} />}
       {con && <EditorConcepto idCategoria={con.idCategoria} c={con.c} onCerrar={() => setCon(null)} />}
     </div>
-  );
-}
-
-// ----------------------------------------------------------------------------------------- recursos
-function EditorRecurso({ r, onCerrar }: { r: Recurso | null; onCerrar: () => void }) {
-  const { data: deps } = useQuery({ queryKey: ['indirectos-departamentos'], queryFn: () => get<{ id: number; nombre: string }[]>('/indirectos/departamentos') });
-  const [v, setV] = useState({ nombre: r?.nombre ?? '', puesto: r?.puesto ?? '', idDepartamento: r?.departamento ? String(r.departamento.id) : '', idComponente: r?.componente ? String(r.componente.id) : '', estado: r?.estado ?? 'ACTIVO' });
-  const set = (k: string, x: string) => setV((p) => ({ ...p, [k]: x }));
-  const datos = () => ({ nombre: v.nombre, puesto: vacio(v.puesto), idDepartamento: v.idDepartamento ? Number(v.idDepartamento) : null, idComponente: v.idComponente ? Number(v.idComponente) : null, estado: v.estado });
-  const m = useMutation(useGuardar([['indirectos-recursos']], onCerrar, 'Recurso guardado')(() => (r ? patch(`/indirectos/recursos/${r.id}`, datos()) : post('/indirectos/recursos', datos()))));
-  return (
-    <Dialog open onOpenChange={(o) => !o && onCerrar()}>
-      <DialogContent title={r ? `Recurso ${r.nombre}` : 'Nuevo recurso interno'} description="Vincule el componente de mano de obra si el mismo recurso puede figurar como costo directo en las planillas: así se detecta la posible duplicación.">
-        <div className="grid gap-4 px-5 py-5 sm:grid-cols-2">
-          <Field label="Nombre" required className="sm:col-span-2"><Input value={v.nombre} onChange={(e) => set('nombre', e.target.value)} /></Field>
-          <Field label="Puesto"><Input value={v.puesto} onChange={(e) => set('puesto', e.target.value)} /></Field>
-          <Field label="Departamento"><Select value={v.idDepartamento} onChange={(e) => set('idDepartamento', e.target.value)}><option value="">—</option>{deps?.map((d) => <option key={d.id} value={d.id}>{d.nombre}</option>)}</Select></Field>
-          <Field label="Id del componente de mano de obra" hint={r?.componente ? `${r.componente.codigoComponente} · ${r.componente.descripcion}` : 'Opcional: componente de tipo servicio'}><Input className="num" inputMode="numeric" value={v.idComponente} onChange={(e) => set('idComponente', e.target.value)} /></Field>
-          <Field label="Estado"><Select value={v.estado} onChange={(e) => set('estado', e.target.value)}><option value="ACTIVO">Activo</option><option value="INACTIVO">Inactivo</option></Select></Field>
-        </div>
-        <DialogFooter><Button onClick={onCerrar}>Cancelar</Button><Button variant="primary" loading={m.isPending} onClick={() => m.mutate()}>Guardar</Button></DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function EditorCosto({ r, onCerrar }: { r: Recurso; onCerrar: () => void }) {
-  const [v, setV] = useState({ vigenteDesde: new Date().toISOString().slice(0, 10), moneda: 'PYG', salario: '', cargas: '', otros: '', horasProductivas: '160', observaciones: '' });
-  const set = (k: string, x: string) => setV((p) => ({ ...p, [k]: x }));
-  const total = [v.salario, v.cargas, v.otros].reduce((t, x) => t + Number(x || 0), 0);
-  const m = useMutation(
-    useGuardar([['indirectos-recursos']], onCerrar, 'Costo laboral registrado: la vigencia anterior se cerró')(() =>
-      post(`/indirectos/recursos/${r.id}/costos`, {
-        vigenteDesde: v.vigenteDesde,
-        moneda: v.moneda,
-        costoLaboralMensual: String(total),
-        horasProductivas: v.horasProductivas,
-        desglose: [
-          { concepto: 'Salario', importe: v.salario || '0' },
-          { concepto: 'Cargas sociales y beneficios', importe: v.cargas || '0' },
-          { concepto: 'Otros costos laborales', importe: v.otros || '0' },
-        ].filter((x) => Number(x.importe) > 0),
-        observaciones: vacio(v.observaciones),
-      }),
-    ),
-  );
-  return (
-    <Dialog open onOpenChange={(o) => !o && onCerrar()}>
-      <DialogContent title={`Costo laboral: ${r.nombre}`} description="Dato confidencial. Costo por hora = costo laboral mensual total ÷ horas productivas. Las estimaciones existentes conservan el costo por hora que usaron.">
-        <div className="grid gap-4 px-5 py-5 sm:grid-cols-2">
-          <Field label="Vigente desde" required><Input type="date" value={v.vigenteDesde} onChange={(e) => set('vigenteDesde', e.target.value)} /></Field>
-          <Field label="Moneda"><Select value={v.moneda} onChange={(e) => set('moneda', e.target.value)}><option value="PYG">PYG</option><option value="USD">USD</option></Select></Field>
-          <Field label="Salario"><Input className="num text-right" inputMode="decimal" value={v.salario} onChange={(e) => set('salario', e.target.value)} /></Field>
-          <Field label="Cargas sociales y beneficios"><Input className="num text-right" inputMode="decimal" value={v.cargas} onChange={(e) => set('cargas', e.target.value)} /></Field>
-          <Field label="Otros costos laborales"><Input className="num text-right" inputMode="decimal" value={v.otros} onChange={(e) => set('otros', e.target.value)} /></Field>
-          <Field label="Horas productivas por mes" required><Input className="num text-right" inputMode="decimal" value={v.horasProductivas} onChange={(e) => set('horasProductivas', e.target.value)} /></Field>
-          <p className="text-[13px] sm:col-span-2">Costo mensual {formatMonto(total, v.moneda)} · costo por hora {Number(v.horasProductivas) > 0 ? formatMonto(total / Number(v.horasProductivas), v.moneda) : '—'}</p>
-          <Field label="Observaciones" className="sm:col-span-2"><Textarea rows={2} value={v.observaciones} onChange={(e) => set('observaciones', e.target.value)} /></Field>
-        </div>
-        <DialogFooter><Button onClick={onCerrar}>Cancelar</Button><Button variant="primary" loading={m.isPending} disabled={total <= 0} onClick={() => m.mutate()}>Registrar</Button></DialogFooter>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
-function TabRecursos({ puedeConfigurar, verCosto }: { puedeConfigurar: boolean; verCosto: boolean }) {
-  const { data } = useRecursosIndirectos();
-  const [ed, setEd] = useState<Recurso | null | undefined>(undefined);
-  const [costo, setCosto] = useState<Recurso | null>(null);
-  if (!data) return <Skeleton className="h-48 w-full rounded-xl" />;
-  return (
-    <Card>
-      <CardHeader title="Recursos internos" description={verCosto ? 'Historial de costos laborales con vigencia: nunca se modifica, se registra una nueva vigencia.' : 'Sin permiso para ver el costo laboral: solo se muestra si hay costo vigente.'} actions={puedeConfigurar && <Button variant="primary" size="sm" onClick={() => setEd(null)}><Plus /> Nuevo recurso</Button>} />
-      <div className="divide-y">
-        {data.map((r) => (
-          <div key={r.id} className="px-4 py-3 text-[13px]">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="flex-1 font-medium">{r.nombre}{r.puesto && <span className="font-normal text-muted-foreground"> · {r.puesto}</span>}{r.departamento && <span className="font-normal text-muted-foreground"> · {r.departamento.nombre}</span>}</span>
-              {r.componente && <Badge tone="info">MO {r.componente.codigoComponente}</Badge>}
-              {r.estado !== 'ACTIVO' && <Badge tone="outline">Inactivo</Badge>}
-              {r.costoVigente ? <span className="num">{formatMonto(r.costoVigente.costoHora, r.costoVigente.moneda)} / h</span> : <Badge tone={r.tieneCostoVigente ? 'success' : 'warning'}>{r.tieneCostoVigente ? 'Con costo vigente' : 'Sin costo vigente'}</Badge>}
-              {puedeConfigurar && <Button size="sm" variant="ghost" onClick={() => setEd(r)}>Editar</Button>}
-              {verCosto && <Button size="sm" onClick={() => setCosto(r)}>Nuevo costo</Button>}
-            </div>
-            {r.historialCostos && r.historialCostos.length > 0 && (
-              <ul className="mt-1.5 space-y-0.5 text-xs text-muted-foreground">
-                {r.historialCostos.map((c) => (
-                  <li key={c.id}>{fecha(c.vigenteDesde)} → {c.vigenteHasta ? fecha(c.vigenteHasta) : 'vigente'}: {formatMonto(c.costoLaboralMensual, c.moneda)} / {c.horasProductivas} h = {formatMonto(c.costoHora, c.moneda)} por hora</li>
-                ))}
-              </ul>
-            )}
-          </div>
-        ))}
-      </div>
-      {ed !== undefined && <EditorRecurso r={ed} onCerrar={() => setEd(undefined)} />}
-      {costo && <EditorCosto r={costo} onCerrar={() => setCosto(null)} />}
-    </Card>
   );
 }
 
@@ -364,7 +271,7 @@ export default function CatalogoIndirectos() {
           {reporte && <TabsTrigger value="consolidado">Consolidado</TabsTrigger>}
         </TabsList>
         <TabsContent value="categorias"><TabCategorias puedeConfigurar={configurar} /></TabsContent>
-        <TabsContent value="recursos"><TabRecursos puedeConfigurar={configurar} verCosto={verCosto} /></TabsContent>
+        <TabsContent value="recursos"><CatalogoRecursos base="/indirectos/recursos" tipoFijo="HUMANO" puedeAdministrar={configurar} verCostoLaboral={verCosto} /></TabsContent>
         <TabsContent value="politicas"><TabPoliticas puedeConfigurar={configurar} puedeAprobar={aprobar} /></TabsContent>
         {reporte && <TabsContent value="consolidado"><TabConsolidado /></TabsContent>}
       </Tabs>

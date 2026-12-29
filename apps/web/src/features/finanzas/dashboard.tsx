@@ -80,7 +80,9 @@ export function DashboardProyectado({ analisis: a, r }: { analisis: Analisis; r:
       <Aviso tono="info" icono={Info}>
         <b>Proyección financiera del proyecto.</b> Importes estimados con los costos de la planilla{' '}
         <Link className="font-medium text-primary hover:underline" href={`/planillas/${a.planilla.id}`}>{a.planilla.codigoPlanilla} v{a.planilla.version}</Link>
-        {' '}(TC {a.tipoCambio}) y los parámetros de este escenario. No es una liquidación tributaria.
+        {' '}(TC {a.tipoCambio}) y los parámetros de este escenario. No es una liquidación tributaria.{' '}
+        <b>{r.escenario.tipo === 'DIRECTO' ? 'Precio sobre costos directos' : 'Precio integral'}</b>
+        {r.escenario.tipo === 'DIRECTO' && !cero(c.gastosIndirectos) ? ': los gastos indirectos no integran el precio y se descuentan del resultado.' : '.'}
       </Aviso>
 
       {/* Indicadores principales */}
@@ -98,7 +100,7 @@ export function DashboardProyectado({ analisis: a, r }: { analisis: Analisis; r:
         <Indicador titulo="Utilidad neta proyectada" valor={res.utilidadNeta} moneda={m} icono={TrendingUp} acento={o.cumple ? 'border-l-emerald-500' : 'border-l-amber-500'}>
           <p>{pct(res.margenNeto)} del precio neto</p>
           <p className={o.cumple ? 'text-success' : 'text-warning'}>
-            {o.cumple ? 'Alcanza' : 'No alcanza'} la deseada (<Monto valor={o.utilidadObjetivo} moneda={m} />)
+            {o.cumple ? 'Alcanza' : 'No alcanza'} la deseada{o.base === 'ANTES_DE_INDIRECTOS' ? ' antes de indirectos' : ''} (<Monto valor={o.utilidadObjetivo} moneda={m} />)
           </p>
         </Indicador>
         <Indicador titulo="Efectivo disponible proyectado" valor={f.flujoCaja} moneda={m} icono={Banknote} acento="border-l-teal-500">
@@ -108,8 +110,9 @@ export function DashboardProyectado({ analisis: a, r }: { analisis: Analisis; r:
       </div>
 
       {/* Fila complementaria compacta */}
-      <dl className="grid grid-cols-2 divide-x divide-y rounded-xl border bg-subtle sm:grid-cols-5 sm:divide-y-0" data-testid="complementarios">
+      <dl className="grid grid-cols-2 divide-x divide-y rounded-xl border bg-subtle sm:grid-cols-6 sm:divide-y-0" data-testid="complementarios">
         <Dato k="Precio de venta neto"><Monto valor={r.precio.neto} moneda={m} /></Dato>
+        <Dato k={`Margen de contribución (${pct(r.cascada.margenContribucionPct)})`}><Monto valor={r.cascada.margenContribucion} moneda={m} /></Dato>
         <Dato k={ivaAFavor ? 'Saldo de IVA a favor' : 'IVA a pagar'}><Monto valor={ivaAFavor ? fis.saldoIvaAFavor : fis.ivaAPagar} moneda={m} /></Dato>
         <Dato k="Impuesto a la renta"><Monto valor={fis.impuestoRenta} moneda={m} /></Dato>
         <Dato k="Utilidad deseada">{o.porcentaje ? formatPorcentaje(o.porcentaje) : <Monto valor={o.utilidadObjetivo} moneda={m} />}</Dato>

@@ -18,6 +18,7 @@ export interface Concepto {
   metodo: 'DIRECTO' | 'HORAS' | 'DISTRIBUCION';
   condicionDefecto: string;
   tasaIvaDefecto: string | null;
+  deducibleRenta?: boolean;
   orden: number;
   estado: string;
 }
@@ -109,6 +110,7 @@ export interface Gasto {
   condicionTributaria: string;
   tasaIva: string | null;
   porcentajeAcreditable: string | null;
+  deducibleRenta?: boolean;
   estimado: { cantidad: string | null; precioUnitario: string | null; monto: string | null; importe: string; baseImponible: string; iva: string; creditoPotencial: string; creditoSegunGasto: string; tipoCambio: string | null; importeGs: string | null };
   distribucion: { base: string; porcentaje: string | null; montoPool: string | null; volumenTotal: string | null; montoBase: string | null; politica: { id: number; version: number; descripcion: string; vigenteDesde: string; documentoSustento: string | null } | null } | null;
   real: { cantidad: string | null; precioUnitario: string | null; monto: string | null; importe: string | null; baseImponible: string | null; iva: string | null; creditoPotencial: string | null; tipoCambio: string | null; fecha: string | null; importeGs: string | null; registradoPor: Persona | null; fechaRegistro: string | null } | null;

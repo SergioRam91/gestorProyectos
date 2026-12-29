@@ -301,9 +301,12 @@ export function Comparacion({ analisis: a }: { analisis: Analisis }) {
     ['Precio neto', 'precioVentaNeto', 'monto'],
     ['Costo del proyecto', 'costoProyecto', 'monto'],
     ['Costo económico', 'costoEconomico', 'monto'],
+    ['Gastos indirectos', 'gastosIndirectos', 'monto'],
+    ['Margen de contribución', 'margenContribucion', 'monto'],
     ['Adm. interna', 'administracionInterna', 'monto'],
     ['Adm. externa', 'administracionExterna', 'monto'],
     ['Pólizas', 'polizas', 'monto'],
+    ['Resultado después de indirectos', 'resultadoDespuesIndirectos', 'monto'],
     ['Impuesto a la renta', 'impuestoRenta', 'monto'],
     ['Utilidad neta proyectada', 'utilidadNeta', 'monto'],
     ['Margen neto', 'margenNeto', 'pct'],
@@ -324,6 +327,7 @@ export function Comparacion({ analisis: a }: { analisis: Analisis }) {
                 <th key={e.id} className={cn('px-3 py-2 text-right font-medium', e.id === a.id && 'bg-primary-soft/50')}>
                   <Link href={`/finanzas/${e.id}`} className="hover:underline">{e.nombreEscenario}</Link>
                   <span className="block font-normal text-muted-foreground">{e.codigo} · {etiqueta(e.tipoEscenario)} · {etiqueta(e.estado)}</span>
+                  {e.escenarioPrecio && <span className="block font-normal text-muted-foreground">{e.escenarioPrecio === 'DIRECTO' ? 'Precio sobre costos directos' : 'Precio integral'}</span>}
                 </th>
               ))}
             </tr>

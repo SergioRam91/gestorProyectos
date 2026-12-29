@@ -1,7 +1,7 @@
 'use client';
 import { etiqueta, formatPorcentaje } from '@erp/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, BarChart3, Calculator, CheckCircle2, Copy, GitBranch, History, Lock, MoreHorizontal, PieChart, RefreshCcw, Scale, Settings2, ShieldCheck, SlidersHorizontal, XCircle } from 'lucide-react';
+import { AlertTriangle, BarChart3, Calculator, CheckCircle2, Copy, GitBranch, History, Layers, Lock, MoreHorizontal, PieChart, RefreshCcw, Scale, Settings2, ShieldCheck, SlidersHorizontal, XCircle } from 'lucide-react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { use, useState } from 'react';
@@ -19,6 +19,7 @@ import { MatrizRiesgos } from '@/features/finanzas/riesgos';
 import { DashboardProyectado } from '@/features/finanzas/dashboard';
 import { AnalisisRentabilidad } from '@/features/finanzas/rentabilidad';
 import { Comparacion, FormacionPrecio, Simulador } from '@/features/finanzas/simulador';
+import { EscenariosPrecio } from '@/features/finanzas/escenarios';
 import { soloParametros, type Analisis } from '@/features/finanzas/tipos';
 import { get, mensajeError, patch, post } from '@/lib/api';
 import { usePerfil } from '@/lib/sesion';
@@ -159,6 +160,7 @@ export default function AnalisisFinanciero({ params }: { params: Promise<{ id: s
           <TabsTrigger value="precio"><Calculator /> Formación del precio</TabsTrigger>
           <TabsTrigger value="rentabilidad"><BarChart3 /> Rentabilidad</TabsTrigger>
           <TabsTrigger value="simulador"><SlidersHorizontal /> Simulador</TabsTrigger>
+          <TabsTrigger value="escenarios"><Layers /> Escenarios de precio</TabsTrigger>
           <TabsTrigger value="comparacion"><Scale /> Comparación</TabsTrigger>
         </TabsList>
         <TabsContent value="resumen">
@@ -177,6 +179,7 @@ export default function AnalisisFinanciero({ params }: { params: Promise<{ id: s
         <TabsContent value="precio">{a.configuracion && <FormacionPrecio analisis={a} editable={editable} />}</TabsContent>
         <TabsContent value="rentabilidad">{r ? <AnalisisRentabilidad r={r} moneda={a.moneda} /> : <Aviso tono="warning">Sin resultado.</Aviso>}</TabsContent>
         <TabsContent value="simulador">{a.configuracion && <Simulador analisis={a} puedeGuardar={todos('finanzas.analisis.editar')} />}</TabsContent>
+        <TabsContent value="escenarios"><EscenariosPrecio analisis={a} /></TabsContent>
         <TabsContent value="comparacion"><Comparacion analisis={a} /></TabsContent>
       </Tabs>
 
