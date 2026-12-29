@@ -4,7 +4,8 @@ import Decimal from 'decimal.js';
 import { convertirAUsd, costoLinea } from '@erp/shared';
 import { NoEncontrado, ReglaNegocio } from '../../common/errores';
 import { Tx } from '../../prisma/prisma.service';
-import { CostosCatalogoService } from '../catalog/costos-catalogo.service';
+import { CostosCatalogoService, HojaRecurso } from '../catalog/costos-catalogo.service';
+import { RecursosService } from '../recursos/recursos.service';
 
 export interface Snapshot {
   linea: Omit<Prisma.ItemComponenteUncheckedCreateInput, 'idItem' | 'cantidad' | 'costoTotal' | 'orden'>;
@@ -34,7 +35,101 @@ export const SIN_COMPOSICION = {
  */
 @Injectable()
 export class SnapshotService {
-  constructor(private readonly costos: CostosCatalogoService) {}
+  constructor(
+    private readonly costos: CostosCatalogoService,
+    private readonly recursos: RecursosService,
+  ) {}
+
+  /** Copia de un recurso de la composición estándar de un servicio (por 1 unidad de servicio, en USD). */
+  recursoDeServicio(h: HojaRecurso, tipoCambio: string): Snapshot['recursos'][number] {
+    const usd = convertirAUsd(h.costoOriginal, h.moneda, tipoCambio);
+    return {
+      idRecurso: h.idComponente,
+      idRecursoInterno: h.idRecursoInterno,
+      idRecursoCosto: h.idRecursoCosto,
+      tipoRecursoSnapshot: h.tipoRecurso,
+      origen: 'ESTANDAR',
+      cantidadOriginal: h.cantidad,
+      codigoSnapshot: h.codigo,
+      descripcionSnapshot: h.descripcion,
+      unidadMedidaSnapshot: h.unidad,
+      cantidad: h.cantidad,
+      monedaOriginal: h.moneda,
+      costoUnitarioOriginal: h.costoOriginal,
+      costoUnitarioUsd: usd,
+      costoTotalUsd: costoLinea(h.cantidad, usd),
+    };
+  }
+
+  /** Copia de un recurso agregado a mano a la composición de un servicio dentro de la planilla. */
+  async recursoAgregado(tx: Tx, idRecurso: number, cantidad: string, tipoCambio: string): Promise<Snapshot['recursos'][number]> {
+    const r = await tx.recursoInterno.findUnique({ where: { id: idRecurso }, include: { unidadMedida: true } });
+    if (!r) throw new NoEncontrado('Recurso', idRecurso);
+    if (r.estado !== 'ACTIVO') throw new ReglaNegocio(`El recurso ${r.codigo} · ${r.nombre} está inactivo`, 'RECURSO_INACTIVO');
+    const c = await this.recursos.costoUnitario(tx, idRecurso, new Date());
+    const usd = convertirAUsd(c.costoUnitario, c.moneda, tipoCambio);
+    return {
+      idRecurso: null,
+      idRecursoInterno: r.id,
+      idRecursoCosto: c.idRecursoCosto,
+      tipoRecursoSnapshot: r.tipo,
+      origen: 'AGREGADO',
+      cantidadOriginal: null,
+      codigoSnapshot: r.codigo,
+      descripcionSnapshot: r.nombre,
+      unidadMedidaSnapshot: r.unidadMedida?.abreviatura ?? 'u',
+      cantidad,
+      monedaOriginal: c.moneda,
+      costoUnitarioOriginal: c.costoUnitario,
+      costoUnitarioUsd: usd,
+      costoTotalUsd: costoLinea(cantidad, usd),
+    };
+  }
+
+  /**
+   * Snapshot de un recurso incorporado DIRECTAMENTE a la planilla (§5): descripción, unidad, costo unitario (por hora
+   * en humanos) con la vigencia usada, moneda, condición tributaria y fecha de referencia. Un cambio posterior del
+   * costo del recurso no altera la línea.
+   */
+  async construirRecurso(tx: Tx, idRecurso: number, tipoCambio: string): Promise<Snapshot> {
+    const r = await tx.recursoInterno.findUnique({ where: { id: idRecurso }, include: { unidadMedida: true } });
+    if (!r) throw new NoEncontrado('Recurso', idRecurso);
+    if (r.estado !== 'ACTIVO') throw new ReglaNegocio(`El recurso ${r.codigo} · ${r.nombre} está inactivo`, 'RECURSO_INACTIVO');
+    const c = await this.recursos.costoUnitario(tx, idRecurso, new Date());
+    const usd = convertirAUsd(c.costoUnitario, c.moneda, tipoCambio);
+    return {
+      linea: {
+        tipoLinea: 'RECURSO',
+        idComponente: null,
+        idRecursoInterno: r.id,
+        idRecursoCosto: c.idRecursoCosto,
+        tipoRecursoSnapshot: r.tipo,
+        codigoSnapshot: r.codigo,
+        tipoSnapshot: r.tipo === 'MATERIAL' ? 'BIEN' : 'SERVICIO',
+        descripcionSnapshot: r.nombre,
+        marcaSnapshot: null,
+        modeloSnapshot: null,
+        idDistribuidor: null,
+        distribuidorSnapshot: null,
+        unidadMedidaSnapshot: r.unidadMedida?.abreviatura ?? 'u',
+        monedaOriginal: c.moneda,
+        costoUnitarioOriginal: c.costoUnitario,
+        costoUnitarioSnapshot: usd,
+        costoModificado: false,
+        monedaCatalogo: c.moneda,
+        costoUnitarioCatalogo: c.costoUnitario,
+        fechaCosto: new Date(),
+        rubroCosto: r.rubroCosto,
+        condicionIva: r.condicionIva,
+        tasaIva: r.tasaIva,
+        porcentajeCreditoFiscal: null,
+        idAlternativa: null,
+        ...SIN_COMPOSICION,
+        estadoCosto: 'CONFIRMADO',
+      },
+      recursos: [],
+    };
+  }
 
   async construir(
     tx: Tx,
@@ -72,20 +167,7 @@ export class SnapshotService {
       if (idDistribuidor || idAlternativa) throw new ReglaNegocio('Un servicio por recursos no se asocia a un distribuidor ni a una alternativa de adquisición');
       const hojas = await this.costos.hojas(tx, c.id);
       if (!hojas.length) throw new ReglaNegocio(`El servicio ${c.codigoComponente} no tiene recursos definidos`);
-      const recursos = hojas.map((h) => {
-        const usd = convertirAUsd(h.componente.costoUnitarioReferencia.toString(), h.componente.monedaReferencia, tipoCambio);
-        return {
-          idRecurso: h.componente.id,
-          codigoSnapshot: h.componente.codigoComponente,
-          descripcionSnapshot: h.componente.descripcion,
-          unidadMedidaSnapshot: h.componente.unidadMedida.abreviatura,
-          cantidad: h.cantidad,
-          monedaOriginal: h.componente.monedaReferencia,
-          costoUnitarioOriginal: h.componente.costoUnitarioReferencia.toString(),
-          costoUnitarioUsd: usd,
-          costoTotalUsd: costoLinea(h.cantidad, usd),
-        };
-      });
+      const recursos = hojas.map((h) => this.recursoDeServicio(h, tipoCambio));
       const unitario = this.sumarRecursos(recursos);
       return {
         linea: {
@@ -253,7 +335,8 @@ export class SnapshotService {
     };
   }
 
-  sumarRecursos(recursos: { costoTotalUsd: string | Prisma.Decimal | Decimal }[]) {
-    return recursos.reduce((a, r) => a.add(r.costoTotalUsd.toString()), new Decimal(0)).toFixed(6);
+  /** Costo unitario de un servicio en la planilla = Σ recursos de su copia de trabajo (sin los quitados). */
+  sumarRecursos(recursos: { costoTotalUsd: { toString(): string }; eliminado?: boolean }[]) {
+    return recursos.filter((r) => !r.eliminado).reduce((a, r) => a.add(r.costoTotalUsd.toString()), new Decimal(0)).toFixed(6);
   }
 }

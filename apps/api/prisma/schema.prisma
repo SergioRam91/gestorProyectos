@@ -86,6 +86,33 @@ enum ModoCostoServicio {
   POR_RECURSOS
 }
 
+// Catálogo centralizado de recursos (§2.2): humanos, operativos, técnicos/herramientas y materiales/consumibles.
+enum TipoRecurso {
+  HUMANO
+  OPERATIVO
+  TECNICO
+  MATERIAL
+}
+
+// Línea de planilla: un componente del catálogo maestro o un recurso del catálogo de recursos.
+enum TipoLineaPlanilla {
+  COMPONENTE
+  RECURSO
+}
+
+// Recurso dentro de la composición de un servicio copiada en la planilla.
+enum OrigenRecursoServicio {
+  ESTANDAR
+  AGREGADO
+}
+
+// Formación del precio: DIRECTO = sobre costos directos (indirectos informativos y descontados del resultado);
+// INTEGRAL = el precio también recupera los gastos indirectos.
+enum EscenarioPrecio {
+  DIRECTO
+  INTEGRAL
+}
+
 enum EstadoPlanilla {
   BORRADOR
   EN_REVISION
@@ -722,6 +749,7 @@ model UnidadMedida {
 
   componentes        Componente[]
   itemsContractuales CostoItem[]
+  recursos           RecursoInterno[]
   combinaciones      PerfilEntidadCombinacion[]
 
   @@map("unidad_medida")
@@ -973,16 +1001,23 @@ model HistorialPrecio {
 // (un recurso puede ser a su vez un servicio) pero nunca ciclos: validación en
 // servicio (DFS) + trigger en BD como red de seguridad.
 model ServicioRecurso {
-  id         Int     @id @default(autoincrement()) @map("id_servicio_recurso")
-  idServicio Int     @map("id_servicio")
-  idRecurso  Int     @map("id_recurso")
-  cantidad   Decimal @db.Decimal(14, 4)
+  id               Int     @id @default(autoincrement()) @map("id_servicio_recurso")
+  idServicio       Int     @map("id_servicio")
+  /// Composición anterior: componente del catálogo maestro usado como recurso (se conserva; no se crean nuevas).
+  idRecurso        Int?    @map("id_recurso")
+  /// Recurso del catálogo de recursos (CHECK: exactamente uno de id_recurso / id_recurso_interno).
+  idRecursoInterno Int?    @map("id_recurso_interno")
+  cantidad         Decimal @db.Decimal(14, 4)
+  orden            Int     @default(1)
 
-  servicio Componente @relation("ServicioDeRecurso", fields: [idServicio], references: [id])
-  recurso  Componente @relation("RecursoDeServicio", fields: [idRecurso], references: [id])
+  servicio       Componente      @relation("ServicioDeRecurso", fields: [idServicio], references: [id])
+  recurso        Componente?     @relation("RecursoDeServicio", fields: [idRecurso], references: [id], onDelete: Restrict)
+  recursoInterno RecursoInterno? @relation(fields: [idRecursoInterno], references: [id], onDelete: Restrict)
 
   @@unique([idServicio, idRecurso])
+  @@unique([idServicio, idRecursoInterno])
   @@index([idRecurso])
+  @@index([idRecursoInterno])
   @@map("servicio_recurso")
 }
 
@@ -1121,7 +1156,11 @@ model CostoItem {
 model ItemComponente {
   id                             Int                   @id @default(autoincrement()) @map("id_item_componente")
   idItem                         Int                   @map("id_item")
-  idComponente                   Int                   @map("id_componente")
+  tipoLinea                      TipoLineaPlanilla     @default(COMPONENTE) @map("tipo_linea")
+  idComponente                   Int?                  @map("id_componente") // CHECK: obligatorio en COMPONENTE
+  idRecursoInterno               Int?                  @map("id_recurso_interno") // CHECK: obligatorio en RECURSO
+  idRecursoCosto                 Int?                  @map("id_recurso_costo") // vigencia de costo usada (trazabilidad)
+  tipoRecursoSnapshot            TipoRecurso?          @map("tipo_recurso_snapshot")
   orden                          Int                   @default(1)
   cantidad                       Decimal               @db.Decimal(14, 4)
   // --- Snapshot (no cambia si cambia el catálogo) ---
@@ -1170,14 +1209,17 @@ model ItemComponente {
   estadoCosto                    EstadoCosto?          @map("estado_costo") // null = sin alternativa (pendiente de confirmación)
   composicionSnapshot            Json?                 @map("composicion_snapshot")
 
-  item         CostoItem               @relation(fields: [idItem], references: [id], onDelete: Cascade)
-  componente   Componente              @relation(fields: [idComponente], references: [id])
-  distribuidor Distribuidor?           @relation(fields: [idDistribuidor], references: [id])
-  alternativa  AlternativaAdquisicion? @relation(fields: [idAlternativa], references: [id], onDelete: Restrict)
-  recursos     ItemComponenteRecurso[]
+  item           CostoItem               @relation(fields: [idItem], references: [id], onDelete: Cascade)
+  componente     Componente?             @relation(fields: [idComponente], references: [id], onDelete: Restrict)
+  recursoInterno RecursoInterno?         @relation("LineaRecurso", fields: [idRecursoInterno], references: [id], onDelete: Restrict)
+  recursoCosto   RecursoCosto?           @relation("LineaRecursoCosto", fields: [idRecursoCosto], references: [id], onDelete: Restrict)
+  distribuidor   Distribuidor?           @relation(fields: [idDistribuidor], references: [id])
+  alternativa    AlternativaAdquisicion? @relation(fields: [idAlternativa], references: [id], onDelete: Restrict)
+  recursos       ItemComponenteRecurso[]
 
   @@index([idItem])
   @@index([idComponente])
+  @@index([idRecursoInterno])
   @@index([idDistribuidor])
   @@index([idAlternativa])
   @@map("item_componente")
@@ -1186,23 +1228,34 @@ model ItemComponente {
 // Snapshot del desglose de un servicio POR_RECURSOS dentro de la planilla
 // (servicios anidados se aplanan a recursos hoja con cantidades multiplicadas).
 model ItemComponenteRecurso {
-  id                    Int     @id @default(autoincrement()) @map("id_item_componente_recurso")
-  idItemComponente      Int     @map("id_item_componente")
-  idRecurso             Int     @map("id_recurso")
-  codigoSnapshot        String  @map("codigo_snapshot") @db.VarChar(40)
-  descripcionSnapshot   String  @map("descripcion_snapshot") @db.VarChar(500)
-  unidadMedidaSnapshot  String  @map("unidad_medida_snapshot") @db.VarChar(15)
-  cantidad              Decimal @db.Decimal(14, 4) // por 1 unidad de servicio
-  monedaOriginal        String  @map("moneda_original") @db.Char(3)
-  costoUnitarioOriginal Decimal @map("costo_unitario_original") @db.Decimal(18, 6)
-  costoUnitarioUsd      Decimal @map("costo_unitario_usd") @db.Decimal(18, 6)
-  costoTotalUsd         Decimal @map("costo_total_usd") @db.Decimal(18, 4) // por 1 unidad de servicio
+  id                    Int                   @id @default(autoincrement()) @map("id_item_componente_recurso")
+  idItemComponente      Int                   @map("id_item_componente")
+  idRecurso             Int?                  @map("id_recurso") // composición anterior (componente)
+  idRecursoInterno      Int?                  @map("id_recurso_interno") // CHECK: exactamente uno
+  idRecursoCosto        Int?                  @map("id_recurso_costo")
+  tipoRecursoSnapshot   TipoRecurso?          @map("tipo_recurso_snapshot")
+  origen                OrigenRecursoServicio @default(ESTANDAR)
+  /// Cantidad de la composición estándar al copiarla (null si el recurso se agregó en la planilla).
+  cantidadOriginal      Decimal?              @map("cantidad_original") @db.Decimal(14, 4)
+  /// Quitado de la copia de trabajo: no suma, pero se conserva para comparar con la composición estándar.
+  eliminado             Boolean               @default(false)
+  codigoSnapshot        String                @map("codigo_snapshot") @db.VarChar(40)
+  descripcionSnapshot   String                @map("descripcion_snapshot") @db.VarChar(500)
+  unidadMedidaSnapshot  String                @map("unidad_medida_snapshot") @db.VarChar(15)
+  cantidad              Decimal               @db.Decimal(14, 4) // por 1 unidad de servicio
+  monedaOriginal        String                @map("moneda_original") @db.Char(3)
+  costoUnitarioOriginal Decimal               @map("costo_unitario_original") @db.Decimal(18, 6)
+  costoUnitarioUsd      Decimal               @map("costo_unitario_usd") @db.Decimal(18, 6)
+  costoTotalUsd         Decimal               @map("costo_total_usd") @db.Decimal(18, 4) // por 1 unidad de servicio
 
-  itemComponente ItemComponente @relation(fields: [idItemComponente], references: [id], onDelete: Cascade)
-  recurso        Componente     @relation(fields: [idRecurso], references: [id])
+  itemComponente ItemComponente  @relation(fields: [idItemComponente], references: [id], onDelete: Cascade)
+  recurso        Componente?     @relation(fields: [idRecurso], references: [id], onDelete: Restrict)
+  recursoInterno RecursoInterno? @relation("SnapRecurso", fields: [idRecursoInterno], references: [id], onDelete: Restrict)
+  recursoCosto   RecursoCosto?   @relation("SnapRecursoCosto", fields: [idRecursoCosto], references: [id], onDelete: Restrict)
 
   @@index([idItemComponente])
   @@index([idRecurso])
+  @@index([idRecursoInterno])
   @@map("item_componente_recurso")
 }
 
@@ -1271,6 +1324,7 @@ model ConfiguracionFinanciera {
   adminExternoActivo        Boolean            @default(true) @map("admin_externo_activo")
   baseAdminExterno          String             @default("PRECIO_VENTA_NETO") @map("base_admin_externo") @db.VarChar(30) // CHECK: invariable
   criterioUtilidad          CriterioUtilidad   @default(NETO_SOBRE_PRECIO_NETO) @map("criterio_utilidad")
+  escenarioPrecio           EscenarioPrecio    @default(DIRECTO) @map("escenario_precio")
   porcentajeUtilidadDeseada Decimal?           @map("porcentaje_utilidad_deseada") @db.Decimal(9, 6)
   utilidadAbsolutaDeseada   Decimal?           @map("utilidad_absoluta_deseada") @db.Decimal(20, 4)
   tasaIva                   Decimal            @map("tasa_iva") @db.Decimal(9, 6)
@@ -1510,38 +1564,41 @@ model AdministracionFinanciera {
 }
 
 model ResultadoFinanciero {
-  id                         Int      @id @default(autoincrement()) @map("id_resultado")
-  idAnalisis                 Int      @unique @map("id_analisis")
-  precioVentaBruto           Decimal  @map("precio_venta_bruto") @db.Decimal(20, 4)
-  precioVentaNeto            Decimal  @map("precio_venta_neto") @db.Decimal(20, 4)
-  costoProyecto              Decimal  @map("costo_proyecto") @db.Decimal(20, 4)
-  reservaImprevistos         Decimal  @default(0) @map("reserva_imprevistos") @db.Decimal(20, 4)
-  costoAjustado              Decimal? @map("costo_ajustado") @db.Decimal(20, 4)
-  ivaIncluidoCostos          Decimal  @map("iva_incluido_costos") @db.Decimal(20, 4)
-  creditoFiscal              Decimal  @map("credito_fiscal") @db.Decimal(20, 4)
-  costoEconomico             Decimal  @map("costo_economico") @db.Decimal(20, 4)
-  costoAdministrativoInterno Decimal  @map("costo_administrativo_interno") @db.Decimal(20, 4)
-  costoAdministrativoExterno Decimal  @map("costo_administrativo_externo") @db.Decimal(20, 4)
-  costoPolizas               Decimal  @map("costo_polizas") @db.Decimal(20, 4)
-  otrosCostosDefinitivos     Decimal  @map("otros_costos_definitivos") @db.Decimal(20, 4)
-  utilidadAntesImpuestos     Decimal  @map("utilidad_antes_impuestos") @db.Decimal(20, 4)
-  impuestosDefinitivos       Decimal  @map("impuestos_definitivos") @db.Decimal(20, 4)
-  utilidadDespuesImpuestos   Decimal  @map("utilidad_despues_impuestos") @db.Decimal(20, 4)
-  utilidadObjetivo           Decimal  @map("utilidad_objetivo") @db.Decimal(20, 4)
-  margenNeto                 Decimal? @map("margen_neto") @db.Decimal(12, 4)
-  rentabilidadSobreCosto     Decimal? @map("rentabilidad_sobre_costo") @db.Decimal(12, 4)
-  importeCobrado             Decimal  @map("importe_cobrado") @db.Decimal(20, 4)
-  flujoCaja                  Decimal  @map("flujo_caja") @db.Decimal(20, 4)
-  pendienteRecuperar         Decimal  @map("pendiente_recuperar") @db.Decimal(20, 4)
-  gastosIndirectos           Decimal  @default(0) @map("gastos_indirectos") @db.Decimal(20, 4)
-  ivaIndirectos              Decimal  @default(0) @map("iva_indirectos") @db.Decimal(20, 4)
-  creditoIndirectos          Decimal  @default(0) @map("credito_indirectos") @db.Decimal(20, 4)
-  precioMinimoAceptable      Decimal? @map("precio_minimo_aceptable") @db.Decimal(20, 4)
-  precioObjetivo             Decimal? @map("precio_objetivo") @db.Decimal(20, 4)
-  metodoResolucion           String?  @map("metodo_resolucion") @db.VarChar(20)
+  id                         Int              @id @default(autoincrement()) @map("id_resultado")
+  idAnalisis                 Int              @unique @map("id_analisis")
+  precioVentaBruto           Decimal          @map("precio_venta_bruto") @db.Decimal(20, 4)
+  precioVentaNeto            Decimal          @map("precio_venta_neto") @db.Decimal(20, 4)
+  costoProyecto              Decimal          @map("costo_proyecto") @db.Decimal(20, 4)
+  reservaImprevistos         Decimal          @default(0) @map("reserva_imprevistos") @db.Decimal(20, 4)
+  costoAjustado              Decimal?         @map("costo_ajustado") @db.Decimal(20, 4)
+  ivaIncluidoCostos          Decimal          @map("iva_incluido_costos") @db.Decimal(20, 4)
+  creditoFiscal              Decimal          @map("credito_fiscal") @db.Decimal(20, 4)
+  costoEconomico             Decimal          @map("costo_economico") @db.Decimal(20, 4)
+  costoAdministrativoInterno Decimal          @map("costo_administrativo_interno") @db.Decimal(20, 4)
+  costoAdministrativoExterno Decimal          @map("costo_administrativo_externo") @db.Decimal(20, 4)
+  costoPolizas               Decimal          @map("costo_polizas") @db.Decimal(20, 4)
+  otrosCostosDefinitivos     Decimal          @map("otros_costos_definitivos") @db.Decimal(20, 4)
+  utilidadAntesImpuestos     Decimal          @map("utilidad_antes_impuestos") @db.Decimal(20, 4)
+  impuestosDefinitivos       Decimal          @map("impuestos_definitivos") @db.Decimal(20, 4)
+  utilidadDespuesImpuestos   Decimal          @map("utilidad_despues_impuestos") @db.Decimal(20, 4)
+  utilidadObjetivo           Decimal          @map("utilidad_objetivo") @db.Decimal(20, 4)
+  margenNeto                 Decimal?         @map("margen_neto") @db.Decimal(12, 4)
+  rentabilidadSobreCosto     Decimal?         @map("rentabilidad_sobre_costo") @db.Decimal(12, 4)
+  importeCobrado             Decimal          @map("importe_cobrado") @db.Decimal(20, 4)
+  flujoCaja                  Decimal          @map("flujo_caja") @db.Decimal(20, 4)
+  pendienteRecuperar         Decimal          @map("pendiente_recuperar") @db.Decimal(20, 4)
+  gastosIndirectos           Decimal          @default(0) @map("gastos_indirectos") @db.Decimal(20, 4)
+  ivaIndirectos              Decimal          @default(0) @map("iva_indirectos") @db.Decimal(20, 4)
+  creditoIndirectos          Decimal          @default(0) @map("credito_indirectos") @db.Decimal(20, 4)
+  escenarioPrecio            EscenarioPrecio? @map("escenario_precio") // null = calculado antes de los escenarios (integral)
+  margenContribucion         Decimal?         @map("margen_contribucion") @db.Decimal(20, 4)
+  resultadoDespuesIndirectos Decimal?         @map("resultado_despues_indirectos") @db.Decimal(20, 4)
+  precioMinimoAceptable      Decimal?         @map("precio_minimo_aceptable") @db.Decimal(20, 4)
+  precioObjetivo             Decimal?         @map("precio_objetivo") @db.Decimal(20, 4)
+  metodoResolucion           String?          @map("metodo_resolucion") @db.VarChar(20)
   iteraciones                Int?
   detalle                    Json // parámetros usados, pasos con fórmula, flujo, advertencias
-  calculadoEn                DateTime @default(now()) @map("calculado_en") @db.Timestamptz(3)
+  calculadoEn                DateTime         @default(now()) @map("calculado_en") @db.Timestamptz(3)
 
   analisis AnalisisFinanciero @relation(fields: [idAnalisis], references: [id], onDelete: Cascade)
 
@@ -1758,6 +1815,8 @@ model IndirectoConcepto {
   tipoGasto          TipoGastoIndirecto           @default(ESPECIFICO) @map("tipo_gasto")
   condicionDefecto   CondicionTributariaIndirecto @default(IVA_INCLUIDO) @map("condicion_defecto")
   tasaIvaDefecto     Decimal?                     @map("tasa_iva_defecto") @db.Decimal(9, 6)
+  /// Deducible para el impuesto a la renta (independiente de directo/indirecto; sujeto a validación contable).
+  deducibleRenta     Boolean                      @default(true) @map("deducible_renta")
   descripcion        String?                      @db.VarChar(1000)
   orden              Int                          @default(1)
   estado             EstadoRegistro               @default(ACTIVO)
@@ -1788,11 +1847,21 @@ model Departamento {
 /// Recurso interno (persona o puesto) cuyas horas se asignan a proyectos. El costo laboral es dato sensible.
 model RecursoInterno {
   id                 Int            @id @default(autoincrement()) @map("id_recurso")
+  codigo             String         @unique @db.VarChar(20)
+  tipo               TipoRecurso    @default(HUMANO)
   nombre             String         @db.VarChar(200)
+  /// Unidad de costeo (hora para recursos humanos; día, km, unidad… para los demás).
+  idUnidadMedida     Int?           @map("id_unidad_medida")
+  rubroCosto         RubroCosto     @default(MANO_OBRA) @map("rubro_costo")
+  condicionIva       CondicionIva   @default(NO_GRAVADO) @map("condicion_iva")
+  tasaIva            Decimal        @default(0) @map("tasa_iva") @db.Decimal(5, 2)
+  /// Creado por la migración desde un componente usado como recurso: falta confirmar tipo y unidad.
+  revisionPendiente  Boolean        @default(false) @map("revision_pendiente")
   puesto             String?        @db.VarChar(150)
   idDepartamento     Int?           @map("id_departamento")
   idCategoria        Int?           @map("id_categoria")
-  /// Componente de mano de obra del catálogo que representa al mismo recurso (control de duplicación 9.1).
+  /// Componente del catálogo maestro que representa al mismo recurso: control de duplicación 9.1 y, en
+  /// materiales/consumibles, el componente referenciado (el costo se toma del componente, sin duplicarlo).
   idComponente       Int?           @map("id_componente")
   estado             EstadoRegistro @default(ACTIVO)
   observaciones      String?        @db.VarChar(1000)
@@ -1800,15 +1869,20 @@ model RecursoInterno {
   fechaCreacion      DateTime       @default(now()) @map("fecha_creacion") @db.Timestamptz(3)
   fechaActualizacion DateTime       @updatedAt @map("fecha_actualizacion") @db.Timestamptz(3)
 
-  departamento Departamento?        @relation(fields: [idDepartamento], references: [id])
-  categoria    IndirectoCategoria?  @relation(fields: [idCategoria], references: [id])
-  componente   Componente?          @relation(fields: [idComponente], references: [id])
-  creador      Usuario              @relation("RecursoInternoCreador", fields: [creadoPor], references: [id])
+  departamento Departamento?           @relation(fields: [idDepartamento], references: [id])
+  categoria    IndirectoCategoria?     @relation(fields: [idCategoria], references: [id])
+  componente   Componente?             @relation(fields: [idComponente], references: [id], onDelete: Restrict)
+  unidadMedida UnidadMedida?           @relation(fields: [idUnidadMedida], references: [id], onDelete: Restrict)
+  creador      Usuario                 @relation("RecursoInternoCreador", fields: [creadoPor], references: [id])
   costos       RecursoCosto[]
   horas        GastoIndirectoHora[]
+  enServicios  ServicioRecurso[]
+  lineas       ItemComponente[]        @relation("LineaRecurso")
+  snapshots    ItemComponenteRecurso[] @relation("SnapRecurso")
 
   @@index([idDepartamento])
   @@index([idComponente])
+  @@index([tipo, estado])
   @@map("recurso_interno")
 }
 
@@ -1819,20 +1893,24 @@ model RecursoCosto {
   vigenteDesde        DateTime  @map("vigente_desde") @db.Date
   vigenteHasta        DateTime? @map("vigente_hasta") @db.Date
   moneda              String    @default("PYG") @db.Char(3)
-  costoLaboralMensual Decimal   @map("costo_laboral_mensual") @db.Decimal(20, 4)
+  /// Solo recursos humanos (CHECK: junto con horas_productivas).
+  costoLaboralMensual Decimal?  @map("costo_laboral_mensual") @db.Decimal(20, 4)
   /// Desglose opcional: salario, cargas sociales, aguinaldo, beneficios, etc.
   desglose            Json?
-  horasProductivas    Decimal   @map("horas_productivas") @db.Decimal(9, 2)
+  horasProductivas    Decimal?  @map("horas_productivas") @db.Decimal(9, 2)
+  /// Costo unitario vigente: por hora en recursos humanos (costo laboral ÷ horas productivas); por unidad en los demás.
   costoHora           Decimal   @map("costo_hora") @db.Decimal(20, 6)
   observaciones       String?   @db.VarChar(1000)
   registradoPor       Int       @map("registrado_por")
   fechaRegistro       DateTime  @default(now()) @map("fecha_registro") @db.Timestamptz(3)
 
-  recurso        RecursoInterno       @relation(fields: [idRecurso], references: [id])
-  monedaRef      Moneda               @relation(fields: [moneda], references: [codigo])
-  registrador    Usuario              @relation("RecursoCostoRegistrador", fields: [registradoPor], references: [id])
-  horasEstimadas GastoIndirectoHora[] @relation("HoraCostoEstimado")
-  horasReales    GastoIndirectoHora[] @relation("HoraCostoReal")
+  recurso        RecursoInterno          @relation(fields: [idRecurso], references: [id])
+  monedaRef      Moneda                  @relation(fields: [moneda], references: [codigo])
+  registrador    Usuario                 @relation("RecursoCostoRegistrador", fields: [registradoPor], references: [id])
+  horasEstimadas GastoIndirectoHora[]    @relation("HoraCostoEstimado")
+  horasReales    GastoIndirectoHora[]    @relation("HoraCostoReal")
+  lineas         ItemComponente[]        @relation("LineaRecursoCosto")
+  snapshots      ItemComponenteRecurso[] @relation("SnapRecursoCosto")
 
   @@index([idRecurso, vigenteDesde])
   @@map("recurso_costo")
@@ -1888,6 +1966,7 @@ model GastoIndirecto {
   moneda                String                       @default("PYG") @db.Char(3)
   condicionTributaria   CondicionTributariaIndirecto @map("condicion_tributaria")
   tasaIva               Decimal?                     @map("tasa_iva") @db.Decimal(9, 6)
+  deducibleRenta        Boolean                      @default(true) @map("deducible_renta")
   porcentajeAcreditable Decimal?                     @map("porcentaje_acreditable") @db.Decimal(9, 6)
   // Estimación (oferta)
   idPlanilla            Int?                         @map("id_planilla_costo") // origen del TC y del costo directo de referencia

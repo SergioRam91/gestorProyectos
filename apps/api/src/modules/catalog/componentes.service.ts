@@ -98,8 +98,11 @@ export class ComponentesService {
         ...INCLUDE_COMPONENTE,
         precios: { include: { distribuidor: { select: { id: true, razonSocial: true } } }, orderBy: { costoAdquisicion: 'asc' } },
         recursos: {
-          include: { recurso: { include: { unidadMedida: true } } },
-          orderBy: { id: 'asc' },
+          include: {
+            recurso: { include: { unidadMedida: true } },
+            recursoInterno: { select: { id: true, codigo: true, nombre: true, tipo: true, estado: true, unidadMedida: { select: { abreviatura: true } } } },
+          },
+          orderBy: [{ orden: 'asc' }, { id: 'asc' }],
         },
         usadoComoRecursoEn: { include: { servicio: { select: { id: true, codigoComponente: true, descripcion: true } } } },
         _count: { select: { usosEnPlanillas: true } },
@@ -115,10 +118,12 @@ export class ComponentesService {
           tipoCambio: tc,
           costoUnitarioUsd: r.costoUnitarioUsd,
           hojas: r.detalle.map((d) => ({
-            id: d.componente.id,
-            codigo: d.componente.codigoComponente,
-            descripcion: d.componente.descripcion,
-            unidad: d.componente.unidadMedida.abreviatura,
+            clase: d.clase,
+            id: d.idRecursoInterno ?? d.idComponente,
+            tipoRecurso: d.tipoRecurso,
+            codigo: d.codigo,
+            descripcion: d.descripcion,
+            unidad: d.unidad,
             cantidad: d.cantidad,
             moneda: d.moneda,
             costoOriginal: d.costoOriginal,
@@ -230,36 +235,44 @@ export class ComponentesService {
     });
   }
 
-  async definirRecursos(idServicio: number, recursos: { idRecurso: number; cantidad: string }[], idUsuario: number) {
+  /**
+   * Composición estándar de un servicio por recursos (§4.2–4.3). Los recursos se eligen del catálogo de recursos;
+   * las líneas de una composición anterior (componentes usados como recurso) pueden conservarse, ajustarse o quitarse,
+   * pero no se agregan componentes nuevos. Las planillas que ya copiaron la composición no cambian.
+   */
+  async definirRecursos(idServicio: number, recursos: { idRecurso?: number | null; idComponente?: number | null; cantidad: string }[], idUsuario: number) {
     const s = await this.prisma.componente.findUnique({ where: { id: idServicio }, include: { recursos: true } });
     if (!s) throw new NoEncontrado('Componente', idServicio);
     if (s.tipoComponente !== 'SERVICIO' || s.modoCosto !== 'POR_RECURSOS') {
       throw new ReglaNegocio('Solo un servicio con costo por recursos puede tener recursos');
     }
-    const ids = recursos.map((r) => r.idRecurso);
-    if (new Set(ids).size !== ids.length) throw new ReglaNegocio('Hay recursos repetidos');
-    const existentes = await this.prisma.componente.findMany({ where: { id: { in: ids } } });
-    if (existentes.length !== ids.length) throw new ReglaNegocio('Uno o más recursos no existen');
-    const inactivo = existentes.find((e) => e.estado !== 'ACTIVO');
-    if (inactivo) throw new ReglaNegocio(`El recurso ${inactivo.codigoComponente} está inactivo`);
+    const delCatalogo = recursos.filter((r) => r.idRecurso).map((r) => r.idRecurso!);
+    const anteriores = recursos.filter((r) => r.idComponente).map((r) => r.idComponente!);
+    if (new Set(delCatalogo).size !== delCatalogo.length || new Set(anteriores).size !== anteriores.length) throw new ReglaNegocio('Hay recursos repetidos');
+    const previos = new Set(s.recursos.map((r) => r.idRecurso).filter((x): x is number => x !== null));
+    const nuevoComponente = anteriores.find((id) => !previos.has(id));
+    if (nuevoComponente !== undefined) {
+      throw new ReglaNegocio('Los recursos de un servicio se eligen del catálogo de recursos: no se agregan componentes del catálogo maestro', 'RECURSO_NO_CATALOGO');
+    }
+    const existentes = await this.prisma.recursoInterno.findMany({ where: { id: { in: delCatalogo } } });
+    if (existentes.length !== delCatalogo.length) throw new ReglaNegocio('Uno o más recursos no existen');
+    const yaEstaban = new Set(s.recursos.map((r) => r.idRecursoInterno).filter((x): x is number => x !== null));
+    const inactivo = existentes.find((e) => e.estado !== 'ACTIVO' && !yaEstaban.has(e.id));
+    if (inactivo) throw new ReglaNegocio(`El recurso ${inactivo.codigo} · ${inactivo.nombre} está inactivo`, 'RECURSO_INACTIVO');
     return this.prisma.tx(async (tx) => {
       await tx.servicioRecurso.deleteMany({ where: { idServicio } });
-      const ciclo = await this.costos.generaCiclo(tx, idServicio, ids);
-      if (ciclo !== null) {
-        const c = existentes.find((e) => e.id === ciclo);
-        throw new ReglaNegocio(
-          `Referencia circular: ${c?.codigoComponente ?? ciclo} ya depende de ${s.codigoComponente}`,
-          'REFERENCIA_CIRCULAR',
-        );
-      }
-      await tx.servicioRecurso.createMany({ data: recursos.map((r) => ({ idServicio, idRecurso: r.idRecurso, cantidad: r.cantidad })) });
+      const ciclo = await this.costos.generaCiclo(tx, idServicio, anteriores);
+      if (ciclo !== null) throw new ReglaNegocio(`Referencia circular con el componente ${ciclo}`, 'REFERENCIA_CIRCULAR');
+      await tx.servicioRecurso.createMany({
+        data: recursos.map((r, i) => ({ idServicio, idRecurso: r.idComponente ?? null, idRecursoInterno: r.idRecurso ?? null, cantidad: r.cantidad, orden: i + 1 })),
+      });
       await this.costos.recalcularServicio(tx, idServicio, idUsuario);
       await this.costos.propagarCambio(tx, idServicio, idUsuario);
       await this.audit.registrar(tx, {
         entidad: 'COMPONENTE',
         idRegistro: idServicio,
         accion: 'RECURSOS_SERVICIO',
-        antes: s.recursos.map((r) => ({ idRecurso: r.idRecurso, cantidad: r.cantidad })),
+        antes: s.recursos.map((r) => ({ idRecurso: r.idRecursoInterno, idComponente: r.idRecurso, cantidad: r.cantidad })),
         despues: recursos,
       });
       return this.obtenerEnTx(tx, idServicio);
@@ -269,7 +282,7 @@ export class ComponentesService {
   private obtenerEnTx(tx: Tx, id: number) {
     return tx.componente.findUniqueOrThrow({
       where: { id },
-      include: { ...INCLUDE_COMPONENTE, recursos: { include: { recurso: { include: { unidadMedida: true } } } } },
+      include: { ...INCLUDE_COMPONENTE, recursos: { include: { recurso: { include: { unidadMedida: true } }, recursoInterno: true }, orderBy: [{ orden: 'asc' }, { id: 'asc' }] } },
     });
   }
 

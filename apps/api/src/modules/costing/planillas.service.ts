@@ -69,6 +69,66 @@ export class PlanillasService {
   }
 
   /**
+   * Controles de duplicación de la planilla (§11). Son advertencias para revisar, no bloqueos:
+   * - el mismo servicio dos veces en un ítem;
+   * - un recurso como línea directa y, a la vez, dentro de un servicio del mismo ítem;
+   * - un componente y un recurso que lo referencia en el mismo ítem;
+   * - horas de un recurso humano como costo directo y también en los gastos indirectos del proyecto (§6).
+   */
+  private async advertenciasDuplicacion(tx: Tx | PrismaService, p: Prisma.PlanillaCostoGetPayload<{ include: typeof INCLUDE_PLANILLA }>) {
+    const adv: { codigo: string; idItem: number | null; mensaje: string }[] = [];
+    const activos = p.items.filter((i) => i.estado === 'ACTIVO');
+    const idsRec = [...new Set(activos.flatMap((i) => i.componentes.map((c) => c.idRecursoInterno).filter((x): x is number => x !== null)))];
+    const refs = idsRec.length ? await tx.recursoInterno.findMany({ where: { id: { in: idsRec }, idComponente: { not: null } }, select: { id: true, idComponente: true } }) : [];
+    const refDe = new Map(refs.map((r) => [r.id, r.idComponente!]));
+    for (const i of activos) {
+      const etiqueta = `Ítem ${i.codigoItem}`;
+      const servicios = new Map<number, number>();
+      for (const c of i.componentes) if (c.idComponente && c.recursos.length) servicios.set(c.idComponente, (servicios.get(c.idComponente) ?? 0) + 1);
+      for (const [idc, n] of servicios) {
+        if (n > 1) {
+          const cod = i.componentes.find((c) => c.idComponente === idc)!.codigoSnapshot;
+          adv.push({ codigo: 'SERVICIO_REPETIDO', idItem: i.id, mensaje: `${etiqueta}: el servicio ${cod} figura ${n} veces` });
+        }
+      }
+      const enServicios = new Map<number, string>();
+      for (const c of i.componentes) for (const r of c.recursos) if (r.idRecursoInterno && !r.eliminado) enServicios.set(r.idRecursoInterno, c.codigoSnapshot);
+      const componentes = new Set(i.componentes.map((c) => c.idComponente).filter((x): x is number => x !== null));
+      for (const c of i.componentes.filter((x) => x.tipoLinea === 'RECURSO')) {
+        const srv = enServicios.get(c.idRecursoInterno!);
+        if (srv) adv.push({ codigo: 'RECURSO_EN_SERVICIO', idItem: i.id, mensaje: `${etiqueta}: ${c.codigoSnapshot} · ${c.descripcionSnapshot} es línea directa y también recurso del servicio ${srv}` });
+        const ref = refDe.get(c.idRecursoInterno!);
+        if (ref && componentes.has(ref)) adv.push({ codigo: 'RECURSO_Y_COMPONENTE', idItem: i.id, mensaje: `${etiqueta}: ${c.codigoSnapshot} referencia un componente que también figura en el ítem` });
+      }
+    }
+    // Horas de recursos humanos como costo directo y como gasto indirecto del mismo proyecto
+    const humanos = [
+      ...new Set(
+        activos.flatMap((i) =>
+          i.componentes.flatMap((c) => [
+            ...(c.tipoRecursoSnapshot === 'HUMANO' && c.idRecursoInterno ? [c.idRecursoInterno] : []),
+            ...c.recursos.filter((r) => r.tipoRecursoSnapshot === 'HUMANO' && r.idRecursoInterno && !r.eliminado).map((r) => r.idRecursoInterno!),
+          ]),
+        ),
+      ),
+    ];
+    if (humanos.length) {
+      const horas = await tx.gastoIndirectoHora.findMany({
+        where: { idRecurso: { in: humanos }, gasto: { idProyecto: p.idProyecto, estado: { not: 'CANCELADO' } } },
+        select: { actividad: true, recurso: { select: { codigo: true, nombre: true } }, gasto: { select: { descripcion: true, revisionDuplicado: true } } },
+      });
+      for (const h of horas) {
+        adv.push({
+          codigo: 'HORAS_DIRECTAS_E_INDIRECTAS',
+          idItem: null,
+          mensaje: `${h.recurso.codigo} · ${h.recurso.nombre} tiene horas directas en la planilla y horas indirectas («${h.actividad}», gasto «${h.gasto.descripcion}»${h.gasto.revisionDuplicado === 'REVISADA' ? ', revisado' : ''}): verifique que no sean las mismas horas`,
+        });
+      }
+    }
+    return adv;
+  }
+
+  /**
    * Equivalentes en guaraníes que muestra la planilla. Las versiones consolidadas por línea traen los subtotales
    * persistidos; las anteriores (columnas nulas) se convierten en el servidor con el TC de la planilla, como antes.
    */
@@ -125,6 +185,7 @@ export class PlanillasService {
     return {
       ...this.conGuaranies(p),
       versiones,
+      advertenciasDuplicacion: await this.advertenciasDuplicacion(tx, p),
       esUltimaVersion: versiones[0]?.id === p.id,
       costoBienes: costoBienes.toFixed(4),
       costoServicios: p.costoComponentes.sub(costoBienes).toFixed(4),
@@ -324,14 +385,17 @@ export class PlanillasService {
         if (l.costoModificado) continue;
         let snap;
         try {
-          snap = await this.snapshot.construir(
-            tx,
-            l.idComponente,
-            l.idAlternativa ? null : l.idDistribuidor,
-            p.tipoCambio.toString(),
-            l.idDistribuidor === null && l.idAlternativa === null,
-            l.idAlternativa,
-          );
+          snap =
+            l.tipoLinea === 'RECURSO'
+              ? await this.snapshot.construirRecurso(tx, l.idRecursoInterno!, p.tipoCambio.toString())
+              : await this.snapshot.construir(
+                  tx,
+                  l.idComponente!,
+                  l.idAlternativa ? null : l.idDistribuidor,
+                  p.tipoCambio.toString(),
+                  l.idDistribuidor === null && l.idAlternativa === null,
+                  l.idAlternativa,
+                );
         } catch (e) {
           omitidas.push({ idLinea: l.id, codigo: l.codigoSnapshot, motivo: e instanceof Error ? e.message : String(e) });
           continue;

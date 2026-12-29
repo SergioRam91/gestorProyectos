@@ -187,24 +187,32 @@ describe('3. Catálogo maestro', () => {
     expect(h.body).toHaveLength(3); // referencia + 2 distribuidores
   });
 
-  it('calcula el costo de un servicio por recursos (PYG → USD) e impide ciclos', async () => {
+  it('calcula el costo de un servicio con recursos del catálogo de recursos (PYG → USD)', async () => {
+    // Catálogo de recursos (§2): humanos con costo laboral ÷ horas productivas; operativos con costo unitario
+    const rec = async (body: object, costo: object) => {
+      const r = await admin.post('/recursos', body);
+      expect(r.status).toBe(201);
+      expect((await admin.post(`/recursos/${r.body.id}/costos`, { vigenteDesde: '2026-01-01', ...costo })).status).toBe(201);
+      return r.body.id as number;
+    };
+    ids.recIng = await rec({ tipo: 'HUMANO', nombre: 'Ingeniero de proyectos' }, { moneda: 'PYG', costoLaboralMensual: '28800000', horasProductivas: '160' });
+    ids.recTec = await rec({ tipo: 'HUMANO', nombre: 'Técnico instalador' }, { moneda: 'PYG', costoLaboralMensual: '14400000', horasProductivas: '160' });
+    ids.recViat = await rec({ tipo: 'OPERATIVO', nombre: 'Viáticos por día', idUnidadMedida: (await admin.get('/maestros/unidades')).body.find((x: { abreviatura: string }) => x.abreviatura === 'día').id }, { moneda: 'USD', costoUnitario: '40' });
     const r = await admin.put(`/componentes/${ids['SRV-INST']}/recursos`, {
       recursos: [
-        { idRecurso: ids['HH-ING'], cantidad: '8' },
-        { idRecurso: ids['HH-TEC'], cantidad: '16' },
-        { idRecurso: ids['VIAT'], cantidad: '1' },
+        { idRecurso: ids.recIng, cantidad: '8' },
+        { idRecurso: ids.recTec, cantidad: '16' },
+        { idRecurso: ids.recViat, cantidad: '1' },
       ],
     });
     expect(r.status).toBe(200);
-    expect(r.body.costoUnitarioReferencia).toBe('424'); // 8×24 + 16×12 + 40
-    // Un servicio compuesto que incluye SRV-INST, e intento de ciclo
-    const unidades = (await admin.get('/maestros/unidades')).body as { id: number; abreviatura: string }[];
-    const paquete = await admin.post('/componentes', { codigoComponente: 'SRV-PAQ', descripcion: 'Paquete de servicios', tipoComponente: 'SERVICIO', modoCosto: 'POR_RECURSOS', idUnidadMedida: unidades[0].id });
-    await admin.put(`/componentes/${paquete.body.id}/recursos`, { recursos: [{ idRecurso: ids['SRV-INST'], cantidad: '2' }] });
-    expect((await admin.get(`/componentes/${paquete.body.id}`)).body.costoUnitarioReferencia).toBe('848');
-    const ciclo = await admin.put(`/componentes/${ids['SRV-INST']}/recursos`, { recursos: [{ idRecurso: paquete.body.id, cantidad: '1' }] });
-    expect(ciclo.status).toBe(422);
-    expect(ciclo.body.codigo).toBe('REFERENCIA_CIRCULAR');
+    expect(r.body.costoUnitarioReferencia).toBe('424'); // 8×24 + 16×12 + 40 (180.000 y 90.000 Gs/h a 7.500)
+    // Los componentes del catálogo maestro ya no se agregan como recursos (ni servicios dentro de servicios)
+    const comp = await admin.put(`/componentes/${ids['SRV-INST']}/recursos`, { recursos: [{ idComponente: ids['HH-ING'], cantidad: '1' }] });
+    expect(comp.status).toBe(422);
+    expect(comp.body.codigo).toBe('RECURSO_NO_CATALOGO');
+    const sinId = await admin.put(`/componentes/${ids['SRV-INST']}/recursos`, { recursos: [{ cantidad: '1' }] });
+    expect(sinId.status).toBe(400);
   });
 
   it('busca y filtra el catálogo con paginación', async () => {

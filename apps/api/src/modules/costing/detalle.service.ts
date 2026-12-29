@@ -7,6 +7,7 @@ import { PrismaService, Tx } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { CalculoService } from './calculo.service';
 import { PlanillasService } from './planillas.service';
+import { GastosIndirectosService } from '../indirectos/gastos-indirectos.service';
 import { SnapshotService } from './snapshot.service';
 
 export interface LineaEditar {
@@ -34,6 +35,7 @@ export class DetalleService {
     private readonly calculo: CalculoService,
     private readonly snapshot: SnapshotService,
     private readonly planillas: PlanillasService,
+    private readonly indirectos: GastosIndirectosService,
   ) {}
 
   /** Plantilla de toda mutación: bloquea, ejecuta, recalcula, audita y devuelve la planilla completa. */
@@ -53,6 +55,8 @@ export class DetalleService {
       }
       const ev = await fn(tx, { tipoCambio: p.tipoCambio.toString(), idProyecto: p.idProyecto });
       const r = await this.calculo.recalcular(tx, idPlanilla);
+      // §6/§11: los gastos indirectos del proyecto se vuelven a revisar contra los costos directos
+      await this.indirectos.revisarDuplicadosProyecto(tx, p.idProyecto);
       await this.audit.registrar(tx, {
         entidad: ev.entidad ?? 'PLANILLA_COSTO',
         idRegistro: ev.id ?? idPlanilla,
@@ -218,6 +222,25 @@ export class DetalleService {
     });
   }
 
+  /** Recurso del catálogo de recursos como línea directa del ítem (snapshot del costo vigente). */
+  async agregarLineaRecurso(idItem: number, d: { idRecurso: number; cantidad: string }) {
+    const idPlanilla = await this.planillaDeItem(idItem);
+    return this.operar(idPlanilla, 'RECURSO_AGREGADO', async (tx, p) => {
+      const snap = await this.snapshot.construirRecurso(tx, d.idRecurso, p.tipoCambio);
+      const agg = await tx.itemComponente.aggregate({ where: { idItem }, _max: { orden: true } });
+      const linea = await tx.itemComponente.create({
+        data: {
+          ...snap.linea,
+          idItem,
+          orden: (agg._max.orden ?? 0) + 1,
+          cantidad: d.cantidad,
+          costoTotal: costoLinea(d.cantidad, String(snap.linea.costoUnitarioSnapshot)),
+        },
+      });
+      return { entidad: 'ITEM_COMPONENTE', id: linea.id, despues: { ...linea } };
+    });
+  }
+
   async editarLinea(idLinea: number, d: LineaEditar, puedeModificarCosto: boolean) {
     const l = await this.lineaYPlanilla(idLinea);
     const cambiaFuente = d.restaurarCosto || d.idDistribuidor !== undefined || d.idAlternativa !== undefined;
@@ -238,7 +261,16 @@ export class DetalleService {
           'TRIBUTO_DE_COMPOSICION',
         );
       }
-      if (cambiaFuente) {
+      if (antes.tipoLinea === 'RECURSO' && (d.idAlternativa !== undefined || d.idDistribuidor !== undefined)) {
+        throw new ReglaNegocio('Una línea de recurso no tiene distribuidor ni alternativa de adquisición', 'LINEA_RECURSO');
+      }
+      if (cambiaFuente && antes.tipoLinea === 'RECURSO') {
+        // Vuelve a tomar el costo vigente del recurso (nueva fecha de referencia)
+        const snap = await this.snapshot.construirRecurso(tx, antes.idRecursoInterno!, p.tipoCambio);
+        const { rubroCosto: _r, condicionIva: _c, tasaIva: _t, porcentajeCreditoFiscal: _pc, ...costo } = snap.linea;
+        Object.assign(data, costo);
+        unitario = String(snap.linea.costoUnitarioSnapshot);
+      } else if (cambiaFuente) {
         // Rehace el snapshot de costo desde el catálogo. DEF-016: al restaurar se respeta la alternativa
         // (o el distribuidor) de la línea, o el costo de referencia si no tenía; nunca se cambia en silencio.
         let idAlt: number | null = null;
@@ -247,7 +279,7 @@ export class DetalleService {
         else if (d.idDistribuidor !== undefined) idDist = d.idDistribuidor;
         else if (antes.idAlternativa) idAlt = antes.idAlternativa;
         else idDist = antes.idDistribuidor;
-        const snap = await this.snapshot.construir(tx, antes.idComponente, idDist, p.tipoCambio, idAlt === null && idDist === null, idAlt);
+        const snap = await this.snapshot.construir(tx, antes.idComponente!, idDist, p.tipoCambio, idAlt === null && idDist === null, idAlt);
         Object.assign(data, snap.linea);
         delete (data as Record<string, unknown>).idComponente;
         // Sin composición, el desglose tributario editado en la línea se conserva al restaurar el costo
@@ -303,20 +335,77 @@ export class DetalleService {
     });
   }
 
-  /** Ajusta la cantidad de un recurso dentro del desglose de un servicio en esta planilla. */
-  async editarRecurso(idRecursoSnap: number, cantidad: string) {
+  private async recursoSnap(idRecursoSnap: number) {
     const r = await this.prisma.itemComponenteRecurso.findUnique({
       where: { id: idRecursoSnap },
       include: { itemComponente: { include: { item: true } } },
     });
     if (!r) throw new NoEncontrado('Recurso de servicio', idRecursoSnap);
-    return this.operar(r.itemComponente.item.idPlanilla, 'RECURSO_SERVICIO_EDITADO', async (tx) => {
+    return r;
+  }
+
+  /**
+   * Copia de trabajo del servicio (§4.3): ajusta la cantidad de un recurso o restaura uno quitado. Se conserva la
+   * cantidad de la composición estándar (cantidad_original) para comparar; el catálogo no cambia.
+   */
+  async editarRecurso(idRecursoSnap: number, d: { cantidad?: string; eliminado?: false }) {
+    const r = await this.recursoSnap(idRecursoSnap);
+    return this.operar(r.itemComponente.item.idPlanilla, d.eliminado === false ? 'RECURSO_SERVICIO_RESTAURADO' : 'RECURSO_SERVICIO_EDITADO', async (tx) => {
+      const cantidad = d.cantidad ?? r.cantidad.toString();
       await tx.itemComponenteRecurso.update({
         where: { id: idRecursoSnap },
-        data: { cantidad, costoTotalUsd: costoLinea(cantidad, r.costoUnitarioUsd.toString()) },
+        data: {
+          cantidad,
+          costoTotalUsd: costoLinea(cantidad, r.costoUnitarioUsd.toString()),
+          ...(d.eliminado === false ? { eliminado: false } : {}),
+          // Copias anteriores a la reingeniería: la cantidad estándar es la que tenía antes del primer ajuste
+          ...(r.origen === 'ESTANDAR' && r.cantidadOriginal === null ? { cantidadOriginal: r.cantidad } : {}),
+        },
       });
       await this.recomponerServicio(tx, r.idItemComponente, true);
-      return { entidad: 'ITEM_COMPONENTE', id: r.idItemComponente, antes: { recurso: r.codigoSnapshot, cantidad: r.cantidad }, despues: { recurso: r.codigoSnapshot, cantidad } };
+      return {
+        entidad: 'ITEM_COMPONENTE',
+        id: r.idItemComponente,
+        antes: { recurso: r.codigoSnapshot, cantidad: r.cantidad, eliminado: r.eliminado },
+        despues: { recurso: r.codigoSnapshot, cantidad, eliminado: d.eliminado ?? r.eliminado },
+      };
+    });
+  }
+
+  /** Agrega un recurso del catálogo de recursos a la copia de trabajo de un servicio por recursos. */
+  async agregarRecursoServicio(idLinea: number, d: { idRecurso: number; cantidad: string }) {
+    const l = await this.lineaYPlanilla(idLinea);
+    return this.operar(l.item.idPlanilla, 'RECURSO_SERVICIO_AGREGADO', async (tx, p) => {
+      const linea = await tx.itemComponente.findUniqueOrThrow({ where: { id: idLinea }, include: { recursos: true } });
+      if (!linea.recursos.length) throw new ReglaNegocio('Solo los servicios por recursos tienen composición editable en la planilla', 'LINEA_SIN_COMPOSICION');
+      const repetido = linea.recursos.find((x) => x.idRecursoInterno === d.idRecurso);
+      if (repetido) {
+        throw new ReglaNegocio(
+          repetido.eliminado ? 'El recurso ya está en la composición (quitado): restáurelo en lugar de agregarlo' : 'El recurso ya está en la composición: ajuste su cantidad',
+          'RECURSO_DUPLICADO',
+        );
+      }
+      const snap = await this.snapshot.recursoAgregado(tx, d.idRecurso, d.cantidad, p.tipoCambio);
+      const nuevo = await tx.itemComponenteRecurso.create({ data: { ...snap, idItemComponente: idLinea } });
+      await this.recomponerServicio(tx, idLinea, true);
+      return { entidad: 'ITEM_COMPONENTE', id: idLinea, despues: { recursoAgregado: nuevo.codigoSnapshot, cantidad: d.cantidad } };
+    });
+  }
+
+  /** Quita un recurso de la copia de trabajo: los agregados se borran; los de la composición estándar se marcan. */
+  async quitarRecursoServicio(idRecursoSnap: number) {
+    const r = await this.recursoSnap(idRecursoSnap);
+    return this.operar(r.itemComponente.item.idPlanilla, 'RECURSO_SERVICIO_QUITADO', async (tx) => {
+      const activos = await tx.itemComponenteRecurso.count({ where: { idItemComponente: r.idItemComponente, eliminado: false } });
+      if (!r.eliminado && activos <= 1) throw new ReglaNegocio('El servicio debe conservar al menos un recurso: quite la línea del servicio', 'SERVICIO_SIN_RECURSOS');
+      if (r.origen === 'AGREGADO') await tx.itemComponenteRecurso.delete({ where: { id: idRecursoSnap } });
+      else
+        await tx.itemComponenteRecurso.update({
+          where: { id: idRecursoSnap },
+          data: { eliminado: true, ...(r.cantidadOriginal === null ? { cantidadOriginal: r.cantidad } : {}) },
+        });
+      await this.recomponerServicio(tx, r.idItemComponente, true);
+      return { entidad: 'ITEM_COMPONENTE', id: r.idItemComponente, antes: { recurso: r.codigoSnapshot, cantidad: r.cantidad, origen: r.origen } };
     });
   }
 

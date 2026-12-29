@@ -12,6 +12,7 @@ import { CoreModule } from './modules/core/core.module';
 import { CostingModule } from './modules/costing/costing.module';
 import { FinanzasModule } from './modules/finanzas/finanzas.module';
 import { IndirectosModule } from './modules/indirectos/indirectos.module';
+import { RecursosModule } from './modules/recursos/recursos.module';
 import { DashboardModule } from './modules/dashboard/dashboard.module';
 import { SatellitesModule } from './modules/satellites/satellites.module';
 import { SecurityModule } from './modules/security/security.module';
@@ -35,6 +36,7 @@ import { SaludController } from './salud.controller';
     CostingModule,
     FinanzasModule,
     IndirectosModule,
+    RecursosModule,
     DashboardModule,
     SatellitesModule,
   ],

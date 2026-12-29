@@ -43,6 +43,20 @@ export type TipoComponente = (typeof TipoComponente)[number];
 export const ModoCostoServicio = ['DIRECTO', 'POR_RECURSOS'] as const;
 export type ModoCostoServicio = (typeof ModoCostoServicio)[number];
 
+/** Catálogo centralizado de recursos: humanos, operativos, técnicos/herramientas y materiales/consumibles. */
+export const TipoRecurso = ['HUMANO', 'OPERATIVO', 'TECNICO', 'MATERIAL'] as const;
+export type TipoRecurso = (typeof TipoRecurso)[number];
+
+export const TipoLineaPlanilla = ['COMPONENTE', 'RECURSO'] as const;
+export type TipoLineaPlanilla = (typeof TipoLineaPlanilla)[number];
+
+export const OrigenRecursoServicio = ['ESTANDAR', 'AGREGADO'] as const;
+export type OrigenRecursoServicio = (typeof OrigenRecursoServicio)[number];
+
+/** DIRECTO: precio sobre costos directos (indirectos descontados del resultado). INTEGRAL: el precio recupera también los indirectos. */
+export const EscenarioPrecio = ['DIRECTO', 'INTEGRAL'] as const;
+export type EscenarioPrecio = (typeof EscenarioPrecio)[number];
+
 export const EstadoPlanilla = ['BORRADOR', 'EN_REVISION', 'APROBADA', 'REEMPLAZADA', 'ANULADA'] as const;
 export type EstadoPlanilla = (typeof EstadoPlanilla)[number];
 

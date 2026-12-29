@@ -13,6 +13,7 @@ import {
   planillaCrearSchema,
   planillaVisualizacionSchema,
   planillaEditarSchema,
+  recursoPlanillaSchema,
   recursoSnapshotEditarSchema,
   reordenarSchema,
 } from '@erp/shared';
@@ -189,6 +190,22 @@ export class CostingController {
     return this.detalle.agregarComponente(id, b);
   }
 
+  /** Recurso del catálogo de recursos incorporado directamente al ítem (§5). */
+  @Post('items/:id/recursos')
+  @RequierePermiso('costeo.planilla.editar', 'item')
+  @DocCuerpo(recursoPlanillaSchema)
+  agregarLineaRecurso(@Param('id', ParseIntPipe) id: number, @Body(zod(recursoPlanillaSchema)) b: z.infer<typeof recursoPlanillaSchema>) {
+    return this.detalle.agregarLineaRecurso(id, b);
+  }
+
+  /** Agrega un recurso a la copia de trabajo de un servicio por recursos (la composición del catálogo no cambia). */
+  @Post('item-componentes/:id/recursos')
+  @RequierePermiso('costeo.planilla.modificar_costo', 'itemComponente')
+  @DocCuerpo(recursoPlanillaSchema)
+  agregarRecursoServicio(@Param('id', ParseIntPipe) id: number, @Body(zod(recursoPlanillaSchema)) b: z.infer<typeof recursoPlanillaSchema>) {
+    return this.detalle.agregarRecursoServicio(id, b);
+  }
+
   @Patch('item-componentes/:id')
   @RequierePermiso('costeo.planilla.editar', 'itemComponente')
   @DocCuerpo(itemComponenteEditarSchema)
@@ -212,7 +229,14 @@ export class CostingController {
   @RequierePermiso('costeo.planilla.modificar_costo', 'recursoSnapshot')
   @DocCuerpo(recursoSnapshotEditarSchema)
   editarRecurso(@Param('id', ParseIntPipe) id: number, @Body(zod(recursoSnapshotEditarSchema)) b: z.infer<typeof recursoSnapshotEditarSchema>) {
-    return this.detalle.editarRecurso(id, b.cantidad);
+    return this.detalle.editarRecurso(id, b);
+  }
+
+  /** Quita un recurso de la copia de trabajo del servicio (los de la composición estándar se conservan marcados). */
+  @Delete('item-componente-recursos/:id')
+  @RequierePermiso('costeo.planilla.modificar_costo', 'recursoSnapshot')
+  quitarRecurso(@Param('id', ParseIntPipe) id: number) {
+    return this.detalle.quitarRecursoServicio(id);
   }
 
   // --------------------------------------------------- costos administrativos

@@ -44,7 +44,7 @@ export class CalculoService {
     // Snapshot tributario de líneas que aún no lo tienen (planillas anteriores a la reingeniería)
     for (const item of p.items) {
       for (const c of item.componentes) {
-        if (c.tasaIva === null || c.condicionIva === null || c.rubroCosto === null) {
+        if (c.componente && (c.tasaIva === null || c.condicionIva === null || c.rubroCosto === null)) {
           const datos = {
             rubroCosto: c.rubroCosto ?? c.componente.rubroCosto,
             condicionIva: c.condicionIva ?? c.componente.condicionIva,

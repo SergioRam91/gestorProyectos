@@ -221,7 +221,8 @@ describe('Costeo: precios del catálogo', () => {
   });
 
   it('DEF-008 y DEF-020: el servicio por recursos usa la misma regla en catálogo y planilla y se actualiza con el TC', async () => {
-    const hora = await admin.post('/componentes', { codigoComponente: 'QA-HORA', descripcion: 'Hora técnica', tipoComponente: 'SERVICIO', modoCosto: 'DIRECTO', costoUnitarioReferencia: '2580000', monedaReferencia: 'PYG', idUnidadMedida: ids.unidad });
+    const hora = await admin.post('/recursos', { tipo: 'TECNICO', nombre: 'Equipo de medición (día)' });
+    await admin.post(`/recursos/${hora.body.id}/costos`, { vigenteDesde: '2026-01-01', moneda: 'PYG', costoUnitario: '2580000' }).expect(201);
     await admin.post('/tipos-cambio', { fecha: '2026-11-01', valor: '7350', fuente: 'QA' }).expect(201);
     const srv = await admin.post('/componentes', { codigoComponente: 'QA-SRV', descripcion: 'Servicio', tipoComponente: 'SERVICIO', modoCosto: 'POR_RECURSOS', idUnidadMedida: ids.unidad });
     await admin.put(`/componentes/${srv.body.id}/recursos`, { recursos: [{ idRecurso: hora.body.id, cantidad: '1' }] }).expect(200);
