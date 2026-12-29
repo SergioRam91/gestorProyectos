@@ -147,6 +147,12 @@ export class FinanzasController {
     return this.analisis.recalcular(id);
   }
 
+  @Get('analisis/:id/escenarios')
+  @RequierePermiso('finanzas.analisis.ver', 'analisis')
+  escenarios(@Param('id', ParseIntPipe) id: number) {
+    return this.analisis.escenarios(id);
+  }
+
   @Post('analisis/:id/simular')
   @RequierePermiso('finanzas.analisis.ver', 'analisis')
   @DocCuerpo(simularSchema)

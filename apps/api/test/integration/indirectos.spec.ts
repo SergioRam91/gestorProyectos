@@ -174,6 +174,9 @@ describe('§13 casos 1 a 4 y 8: etapa de oferta e integración con el análisis'
     const an = await admin.post(`/proyectos/${ids.pA}/analisis`, { idPlanilla: ids.plA, nombreEscenario: 'Esperado', tipoEscenario: 'ESPERADO', modoCalculo: 'UTILIDAD_DESEADA', moneda: 'PYG' });
     expect(an.status).toBe(201);
     ids.anA = an.body.id;
+    // D5: los análisis nuevos forman el precio sobre costos directos
+    expect(an.body.configuracion.escenarioPrecio).toBe('DIRECTO');
+    expect(an.body.resultado.escenarioPrecio).toBe('DIRECTO');
     const conf = await admin.patch(`/analisis/${ids.anA}/configuracion`, {
       porcentajeAdminInterno: '0',
       porcentajeAdminExterno: '0',
@@ -192,6 +195,8 @@ describe('§13 casos 1 a 4 y 8: etapa de oferta e integración con el análisis'
       tratamientoDncp: 'RETENCION_RECUPERABLE',
       metodoImprevistos: 'PORCENTAJE',
       porcentajeImprevistos: '3',
+      // Este caso verifica la formación INTEGRAL (el precio recupera los indirectos); los análisis nuevos son DIRECTO
+      escenarioPrecio: 'INTEGRAL',
     });
     expect(conf.status).toBe(200);
     const a = (await admin.get(`/analisis/${ids.anA}`)).body;
@@ -209,12 +214,29 @@ describe('§13 casos 1 a 4 y 8: etapa de oferta e integración con el análisis'
     expect(x.resumen.desglose.gastosIndirectos).toBe('8000000.0000');
     expect(x.indirectos).toMatchObject({ importe: '8000000.0000', porcentajeSobreCostoDirecto: '8.0000' });
     expect(a.resultado.gastosIndirectos).toBe('8000000');
+    // Persistidos: escenario y cascada (PVN 138,75 M − directos 100 M = margen 38,75 M; resultado = 38,75 − 3 − 8 = 27,75 M)
+    expect(a.resultado.escenarioPrecio).toBe('INTEGRAL');
+    expect(a.resultado.margenContribucion).toBe('38750000');
+    expect(a.resultado.resultadoDespuesIndirectos).toBe('27750000');
     expect(a.resultado.detalle.indirectos).toHaveLength(4);
     // El IVA de los indirectos no hace aparecer la planilla como modificada; sin % de administración no se advierte cobertura
     expect(a.costosDesactualizados).toBe(false);
     expect(a.indirectosDesactualizados).toBe(false);
     expect(a.vinculoPlanilla.estado).toBe('VIGENTE');
     expect(x.advertencias.join(' ')).not.toMatch(/administración interna/);
+  });
+
+  it('comparación de escenarios: directo 103 M / 0,8 × 1,1 = 141.625.000; integral 152.625.000; diferencia 11.000.000', async () => {
+    const c = await admin.get(`/analisis/${ids.anA}/escenarios`);
+    expect(c.status).toBe(200);
+    expect(c.body.escenarioActual).toBe('INTEGRAL');
+    expect(c.body.directo.precioBrutoRequerido).toBe('141625000.0000');
+    expect(c.body.integral.precioBrutoRequerido).toBe('152625000.0000');
+    expect(c.body.diferenciaPrecioBruto).toBe('11000000.0000');
+    // Directo: los 8 M de indirectos (con su IVA no recuperable) reducen la utilidad; integral: utilidad = 20 % del PVN
+    expect(c.body.integral.utilidadNeta).toBe('27750000.0000');
+    expect(c.body.directo.utilidadNeta).toBe('17750000.0000');
+    expect(c.body.directo.tratamientoIndirectos).toBe('INFORMATIVO');
   });
 
   it('crédito fiscal de indirectos según el criterio del análisis (automático: 300.000)', async () => {

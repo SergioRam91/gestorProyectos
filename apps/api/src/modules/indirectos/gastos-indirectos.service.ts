@@ -261,6 +261,7 @@ export class GastosIndirectosService {
         condicionTributaria: condicion as Prisma.GastoIndirectoUncheckedCreateInput['condicionTributaria'],
         tasaIva: tasa,
         porcentajeAcreditable: d.porcentajeAcreditable ?? null,
+        deducibleRenta: d.deducibleRenta ?? concepto.deducibleRenta,
         idPlanilla: ref.idPlanilla,
         estCantidad: metodo === 'DIRECTO' ? (d.cantidad ?? null) : null,
         estPrecioUnitario: metodo === 'DIRECTO' ? (d.precioUnitario ?? null) : null,
@@ -344,6 +345,7 @@ export class GastosIndirectosService {
         condicionTributaria: g.condicionTributaria,
         tasaIva: s(g.tasaIva),
         porcentajeAcreditable: s(g.porcentajeAcreditable),
+        deducibleRenta: g.deducibleRenta,
         cantidad: s(g.estCantidad),
         precioUnitario: s(g.estPrecioUnitario),
         monto: g.metodo === 'DIRECTO' && g.estPrecioUnitario === null ? s(g.estMonto) : g.distBase === 'MANUAL' ? s(g.estMonto) : null,
@@ -588,6 +590,7 @@ export class GastosIndirectosService {
           condicionTributaria: condicion,
           tasaIva: this.tasaDe(condicion, d.tasaIva, concepto),
           porcentajeAcreditable: d.porcentajeAcreditable ?? null,
+          deducibleRenta: d.deducibleRenta ?? concepto.deducibleRenta,
           idPlanilla: ref.idPlanilla,
           estTipoCambio: tc,
           justificacion: d.justificacion,
@@ -780,6 +783,7 @@ export class GastosIndirectosService {
       condicionTributaria: g.condicionTributaria,
       tasaIva: s(g.tasaIva),
       porcentajeAcreditable: s(g.porcentajeAcreditable),
+      deducibleRenta: g.deducibleRenta,
       estimado: {
         cantidad: s(g.estCantidad),
         precioUnitario: s(g.estPrecioUnitario),
@@ -936,6 +940,7 @@ export class GastosIndirectosService {
     let cg = new Decimal(0);
     let pctPvn = new Decimal(0);
     let excluido = new Decimal(0);
+    let noDeducible = new Decimal(0);
     const costoHoras = gastos.filter((g) => g.metodo === 'HORAS' && g.categoria.cobertura === 'NINGUNA').reduce((t, g) => t.add(conv(g.estImporte.toString(), g.moneda)), new Decimal(0));
     const detalle: { id: number; area: string; categoria: string; concepto: string; descripcion: string; metodo: string; importe: string | null; pctPrecioNeto: string | null; iva: string; excluido: boolean }[] = [];
     const advertencias: string[] = [];
@@ -981,6 +986,8 @@ export class GastosIndirectosService {
         cp = cp.add(cpG);
         cg = cg.add(cgG);
         if (pct) pctPvn = pctPvn.add(pct);
+        // Gasto no deducible: su importe sin el IVA recuperable se suma a la base de la renta (§9)
+        if (!g.deducibleRenta && imp !== null) noDeducible = noDeducible.add(new Decimal(imp).sub(cpG));
       }
       detalle.push({ id: g.id, area: g.categoria.area, categoria: g.categoria.nombre, concepto: g.concepto.nombre, descripcion: g.descripcion, metodo: g.metodo, importe: imp, pctPrecioNeto: pct, iva: r4(ivaG), excluido: excl });
     }
@@ -994,6 +1001,7 @@ export class GastosIndirectosService {
       creditoSegunGasto: r4(cg),
       pctPrecioNeto: pctPvn.isZero() ? null : pctPvn.toString(),
       excluidoPorAdministracion: r4(excluido),
+      noDeducibleRenta: noDeducible.isZero() ? null : r4(noDeducible),
     };
     return { indirectos, detalle, advertencias, pendientes };
   }

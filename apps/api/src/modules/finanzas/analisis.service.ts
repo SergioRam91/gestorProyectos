@@ -6,6 +6,7 @@ import {
   type BasesRiesgo,
   calcularAnalisis,
   calcularImprevistos,
+  compararEscenarios,
   GRUPO_DE_RUBRO,
   type ResultadoImprevistos,
   type RubroCosto,
@@ -100,6 +101,7 @@ export function parametrosDe(c: ConfiguracionFinanciera): ParametrosFinancieros 
       tratamiento: c.tratamientoDncp,
     },
     utilidad: { criterio: c.criterioUtilidad, porcentaje: str(c.porcentajeUtilidadDeseada), absoluta: str(c.utilidadAbsolutaDeseada) },
+    escenarioPrecio: c.escenarioPrecio,
   };
 }
 
@@ -490,6 +492,9 @@ export class AnalisisService {
       flujoCaja: r.flujo.flujoCaja,
       pendienteRecuperar: r.flujo.pendienteRecuperar,
       gastosIndirectos: r.costos.gastosIndirectos,
+      escenarioPrecio: r.escenario.tipo,
+      margenContribucion: r.cascada.margenContribucion,
+      resultadoDespuesIndirectos: r.cascada.resultadoDespuesIndirectos,
       ivaIndirectos: r.costos.ivaIndirectos,
       creditoIndirectos: r.costos.creditoIndirectos,
       precioMinimoAceptable: r.negociacion.precioMinimoAceptable,
@@ -819,6 +824,25 @@ export class AnalisisService {
     }
   }
 
+  /**
+   * Comparación de escenarios (§7.3): el mismo análisis (configuración, costos, pólizas, conceptos) calculado con el
+   * precio sobre costos directos y con el precio integral. No persiste ni modifica el análisis.
+   */
+  async escenarios(id: number) {
+    const a = await this.prisma.analisisFinanciero.findUnique({ where: { id }, include: INCLUDE_ANALISIS });
+    if (!a || !a.configuracion) throw new NoEncontrado('Análisis financiero', id);
+    const d = await this.datosLineas(this.prisma, a);
+    const imp = this.imprevistos(a, a.configuracion, d);
+    const presupuesto = str(a.presupuestoCliente);
+    try {
+      const c = compararEscenarios(this.entrada(a, a.configuracion, d, imp), { modo: a.modoCalculo, presupuesto, presupuestoIncluyeIva: a.presupuestoIncluyeIva });
+      return { moneda: a.moneda, modo: a.modoCalculo, escenarioActual: a.configuracion.escenarioPrecio, hayIndirectos: !!d.indirectos.indirectos, ...c, error: null };
+    } catch (err) {
+      if (err instanceof ErrorFinanciero) return { moneda: a.moneda, modo: a.modoCalculo, escenarioActual: a.configuracion.escenarioPrecio, error: { codigo: err.codigo, mensaje: err.message } };
+      throw err;
+    }
+  }
+
   /** Guarda la simulación como un escenario NUEVO (nunca modifica el análisis de origen). */
   async guardarEscenario(id: number, s: Datos & { nombreEscenario: string; tipoEscenario: TipoEscenario }, idUsuario: number) {
     const a = await this.prisma.analisisFinanciero.findUnique({ where: { id }, include: { polizas: true, conceptos: true, configuracion: true } });
@@ -991,6 +1015,10 @@ export class AnalisisService {
       precioVentaNeto: str(a.resultado?.precioVentaNeto),
       costoProyecto: str(a.resultado?.costoProyecto),
       costoEconomico: str(a.resultado?.costoEconomico),
+      gastosIndirectos: str(a.resultado?.gastosIndirectos),
+      escenarioPrecio: a.configuracion?.escenarioPrecio ?? null,
+      margenContribucion: str(a.resultado?.margenContribucion),
+      resultadoDespuesIndirectos: str(a.resultado?.resultadoDespuesIndirectos),
       administracionInterna: str(a.resultado?.costoAdministrativoInterno),
       administracionExterna: str(a.resultado?.costoAdministrativoExterno),
       polizas: str(a.resultado?.costoPolizas),

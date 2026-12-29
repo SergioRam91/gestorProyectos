@@ -580,6 +580,8 @@ export const configuracionFinancieraSchema = z
     baseRetencionRenta: z.enum(BaseRetencionDncp).default('PRECIO_VENTA_NETO'),
     montoBaseRetencionRenta: importeFinOpt(),
     deduccionesRenta: importeFin().default('0'),
+    /** DIRECTO: los indirectos no integran la base del precio (se descuentan después). INTEGRAL: el precio los recupera. */
+    escenarioPrecio: z.enum(EscenarioPrecio).default('DIRECTO'),
     observaciones: txtOpt(2000),
   })
   .superRefine((v, ctx) => {
@@ -806,6 +808,8 @@ export const indConceptoSchema = z.object({
   tipoGasto: z.enum(TipoGastoIndirecto).default('ESPECIFICO'),
   condicionDefecto: z.enum(CondicionTributariaIndirecto).default('IVA_INCLUIDO'),
   tasaIvaDefecto: pct100Opt(),
+  /** Deducible para el impuesto a la renta (sujeto a validación contable; no depende de directo/indirecto). */
+  deducibleRenta: z.boolean().default(true),
   descripcion: txtOpt(1000),
   orden: z.coerce.number().int().min(1).max(999).default(1),
   estado: z.enum(EstadoRegistro).default('ACTIVO'),
@@ -880,6 +884,8 @@ export const gastoIndirectoSchema = z
     condicionTributaria: z.enum(CondicionTributariaIndirecto).optional(),
     tasaIva: pct100Opt(),
     porcentajeAcreditable: pct100Opt(),
+    /** Sin valor: el del concepto. */
+    deducibleRenta: z.boolean().optional(),
     cantidad: decimalOpt({ min: 0, max: MAXIMOS.cantidad, escala: 4 }),
     precioUnitario: importeFinOpt(),
     monto: importeFinOpt(),

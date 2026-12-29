@@ -33,6 +33,7 @@ import {
   type TipoImpactoRiesgo,
   type TratamientoCredito,
   type TratamientoDncp,
+  EscenarioPrecio,
 } from '../enums';
 
 const D = Decimal.clone({ precision: 50, rounding: Decimal.ROUND_HALF_UP });
@@ -249,6 +250,11 @@ export interface IndirectosDelAnalisis {
   pctPrecioNeto?: string | null;
   /** Informativo: gastos excluidos por estar cubiertos por la administración porcentual. */
   excluidoPorAdministracion?: string | null;
+  /**
+   * Parte de los gastos (importe económico, sin el crédito proyectado) marcada como NO deducible para el impuesto a
+   * la renta: reduce la utilidad pero se suma a la base imponible (base = resultado antes de impuestos).
+   */
+  noDeducibleRenta?: string | null;
 }
 
 export interface ParametrosFinancieros {
@@ -266,6 +272,13 @@ export interface ParametrosFinancieros {
   retencionRenta?: { aplica: boolean; porcentaje: string; base: BaseRetencionDncp; montoBase?: string | null };
   retencionDncp: { aplica: boolean; porcentaje: string; base: BaseRetencionDncp; montoBase?: string | null; tratamiento: TratamientoDncp };
   utilidad: { criterio: CriterioUtilidad; porcentaje?: string | null; absoluta?: string | null };
+  /**
+   * Formación del precio (§7). DIRECTO: el precio se forma sobre los costos directos y el margen objetivo; los
+   * gastos indirectos NO integran la base del precio y se descuentan después (resultado después de indirectos).
+   * INTEGRAL: el precio también recupera los indirectos. En ambos los indirectos se restan una sola vez.
+   * Sin valor = INTEGRAL (comportamiento de los análisis calculados antes de los escenarios).
+   */
+  escenarioPrecio?: EscenarioPrecio;
 }
 
 export interface PolizaEntrada {
@@ -415,7 +428,38 @@ export interface ResultadoAnalisis {
     pendienteRecuperar: string;
     conciliacion: { utilidadNeta: string; flujoMasPendiente: string; diferencia: string };
   };
-  objetivo: { criterio: CriterioUtilidad; porcentaje: string | null; utilidadObjetivo: string; cumple: boolean; diferencia: string };
+  /**
+   * Utilidad objetivo y su cumplimiento. En el escenario DIRECTO el objetivo es el margen comercial ANTES de los
+   * gastos indirectos (`utilidadComparada` = utilidad neta calculada sin indirectos); en el INTEGRAL, después.
+   */
+  objetivo: {
+    criterio: CriterioUtilidad;
+    porcentaje: string | null;
+    utilidadObjetivo: string;
+    cumple: boolean;
+    diferencia: string;
+    base: 'DESPUES_DE_INDIRECTOS' | 'ANTES_DE_INDIRECTOS';
+    utilidadComparada: string;
+  };
+  /** Escenario de formación del precio con que se calculó. */
+  escenario: { tipo: EscenarioPrecio; indirectosEnPrecio: boolean };
+  /**
+   * Cascada de resultado (§7.1): PVN − costos directos económicos = margen de contribución; − reserva, administración,
+   * pólizas y otros cargos definitivos = resultado antes de indirectos; − indirectos económicos = resultado después
+   * de indirectos (= utilidad antes de impuestos).
+   */
+  cascada: {
+    precioNeto: string;
+    costosDirectosEconomicos: string;
+    margenContribucion: string;
+    margenContribucionPct: string | null;
+    otrosCargos: string;
+    resultadoAntesIndirectos: string;
+    gastosIndirectosEconomicos: string;
+    resultadoDespuesIndirectos: string;
+    utilidadNeta: string;
+    utilidadNetaPct: string | null;
+  };
   /**
    * Resumen ejecutivo (calculado aquí, no en la interfaz). Costo total del proyecto = costo directo + reserva de
    * imprevistos + administración + pólizas + otros costos definitivos (importes con IVA contenido en las compras).
@@ -627,7 +671,7 @@ function importeConcepto(c: ConceptoEntrada, pvb: Dec, pvn: Dec): Dec {
 /** Calcula todo el análisis a partir de un precio de venta BRUTO (con IVA). */
 export function calcularDesdePrecioBruto(e: EntradaAnalisis, precioBruto: string): ResultadoAnalisis {
   const v = validar(e);
-  return calcular(e, v, noNeg(precioBruto, 'Precio de venta bruto'));
+  return calcularEscenario(e, v, noNeg(precioBruto, 'Precio de venta bruto'));
 }
 
 function objetivoUtilidad(e: EntradaAnalisis, pvb: Dec, pvn: Dec, costoEconomico: Dec): Dec {
@@ -646,8 +690,33 @@ function objetivoUtilidad(e: EntradaAnalisis, pvb: Dec, pvn: Dec, costoEconomico
   }
 }
 
-function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): ResultadoAnalisis {
+/** Escenario efectivo (sin valor = INTEGRAL, el comportamiento anterior). */
+export function escenarioDe(e: EntradaAnalisis): EscenarioPrecio {
+  return e.parametros.escenarioPrecio ?? 'INTEGRAL';
+}
+
+/** La misma entrada sin gastos indirectos: base del precio del escenario DIRECTO. */
+function sinIndirectos(e: EntradaAnalisis): EntradaAnalisis {
+  const { indirectos: _i, ...costos } = e.costos;
+  return { ...e, costos };
+}
+
+/**
+ * Cálculo a un precio dado según el escenario. En el DIRECTO, el cumplimiento del objetivo se mide con la utilidad
+ * calculada SIN indirectos (margen comercial objetivo), mientras que la utilidad neta informada es la real, después de
+ * indirectos. Los indirectos se restan una sola vez en ambos escenarios.
+ */
+function calcularEscenario(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): ResultadoAnalisis {
+  const esc = escenarioDe(e);
+  if (esc === 'INTEGRAL' || !e.costos.indirectos) return calcular(e, v, pvb);
+  const e0 = sinIndirectos(e);
+  const r0 = calcular(e0, validar(e0), pvb);
+  return calcular(e, v, pvb, new D(r0.resultados.utilidadNeta));
+}
+
+function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec, utilidadSinIndirectos?: Dec): ResultadoAnalisis {
   const p = e.parametros;
+  const escenario = escenarioDe(e);
   const pasos: PasoCalculo[] = [];
   const adv: string[] = [];
   const paso = (grupo: PasoCalculo['grupo'], concepto: string, formula: string, valor: Dec) => pasos.push({ grupo, concepto, formula, valor: s4(valor) });
@@ -747,16 +816,31 @@ function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): Resulta
   // Resultado económico
   const RAI = pvn.sub(C).sub(AI).sub(AE).sub(POL).sub(costosAd).sub(dncpGasto).sub(IPVN);
   paso('UTILIDAD', 'Utilidad antes de impuestos', `PV neto − costo económico (incluye ${hayInd ? 'indirectos e ' : ''}imprevistos) − adm. interna − adm. externa − pólizas − costos definitivos${IPVN.isZero() ? '' : ' − indirectos sobre el precio'}`, RAI);
+  // Cascada (§7.1): margen de contribución y resultado después de indirectos (mismo resultado, otra lectura)
+  const CDE = v.costoBruto.sub(v.credito);
+  const IE = v.indirectos.sub(v.creditoIndirectos).add(IPVN);
+  const MC = pvn.sub(CDE);
+  const otrosCargos = v.reserva.add(AI).add(AE).add(POL).add(costosAd).add(dncpGasto);
+  const RAntesInd = MC.sub(otrosCargos);
+  paso('UTILIDAD', 'Margen de contribución', `PV neto − costos directos económicos (${s4(CDE)}: costo directo − su crédito fiscal proyectado)`, MC);
+  if (hayInd) {
+    paso('UTILIDAD', 'Resultado antes de gastos indirectos', 'Margen de contribución − imprevistos − administración − pólizas − otros cargos definitivos', RAntesInd);
+    paso('UTILIDAD', 'Gastos indirectos económicos', `Gastos indirectos − su crédito fiscal proyectado${IPVN.isZero() ? '' : ' + indirectos sobre el precio'} (${escenario === 'DIRECTO' ? 'no integran la base del precio' : 'incorporados al precio'})`, IE);
+    paso('UTILIDAD', 'Resultado después de gastos indirectos', 'Resultado antes de indirectos − gastos indirectos económicos', RAntesInd.sub(IE));
+  }
   let BIR = new D(0);
   let IR = new D(0);
   let DED = new D(0);
+  const noDeducible = e.costos.indirectos?.noDeducibleRenta ? noNeg(e.costos.indirectos.noDeducibleRenta, 'Gastos no deducibles') : new D(0);
   if (p.renta.aplica) {
-    const base = p.renta.base === 'RESULTADO_ANTES_IMPUESTOS' ? RAI : p.renta.base === 'PRECIO_VENTA_NETO' ? pvn : num(p.renta.montoBase, 'Monto base del impuesto a la renta');
+    // Un gasto no deducible reduce la utilidad pero no la base del impuesto (solo con base = resultado)
+    const sumaNoDed = p.renta.base === 'RESULTADO_ANTES_IMPUESTOS' ? noDeducible : new D(0);
+    const base = (p.renta.base === 'RESULTADO_ANTES_IMPUESTOS' ? RAI : p.renta.base === 'PRECIO_VENTA_NETO' ? pvn : num(p.renta.montoBase, 'Monto base del impuesto a la renta')).add(sumaNoDed);
     DED = p.renta.deducciones ? noNeg(p.renta.deducciones, 'Deducciones del impuesto a la renta') : new D(0);
     const ajuste = p.renta.ajusteFiscal ? num(p.renta.ajusteFiscal, 'Ajuste fiscal') : new D(0);
     BIR = r4(base.add(ajuste).sub(DED));
     IR = aplicarPct(D.max(BIR, 0), v.renta);
-    paso('IMPUESTO', 'Base imponible del impuesto a la renta', `${NOMBRE_BASE[p.renta.base]}${!ajuste.isZero() ? ` + ajuste ${s4(ajuste)}` : ''}${!DED.isZero() ? ` − deducciones ${s4(DED)}` : ''}`, BIR);
+    paso('IMPUESTO', 'Base imponible del impuesto a la renta', `${NOMBRE_BASE[p.renta.base]}${!sumaNoDed.isZero() ? ` + gastos no deducibles ${s4(sumaNoDed)}` : ''}${!ajuste.isZero() ? ` + ajuste ${s4(ajuste)}` : ''}${!DED.isZero() ? ` − deducciones ${s4(DED)}` : ''}`, BIR);
     paso('IMPUESTO', 'Impuesto a la renta proyectado', `max(0, base) × ${v.renta} %`, IR);
   }
   const UN = RAI.sub(IR).sub(impuestosAd).sub(retOtrasDef);
@@ -784,8 +868,16 @@ function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): Resulta
   paso('FLUJO', 'Pendiente de recuperar', 'Saldo de IVA a favor + saldo de renta a favor + retenciones recuperables (DNCP y otras)', pendiente);
   const flujoMasPendiente = flujoCaja.add(pendiente);
 
-  const objetivo = objetivoUtilidad(e, pvb, pvn, C);
-  if (UN.lt(objetivo)) adv.push(`La utilidad neta proyectada (${s4(UN)}) es inferior a la deseada (${s4(objetivo)}); diferencia ${s4(objetivo.sub(UN))}.`);
+  // En el escenario DIRECTO el objetivo (margen comercial) se mide sin indirectos y con su costo económico base
+  const antesInd = utilidadSinIndirectos !== undefined;
+  const UNcomp = antesInd ? utilidadSinIndirectos : UN;
+  const objetivo = objetivoUtilidad(e, pvb, pvn, antesInd ? C.add(v.creditoIndirectos).sub(v.indirectos) : C);
+  if (UNcomp.lt(objetivo)) {
+    adv.push(`La utilidad neta proyectada${antesInd ? ' antes de gastos indirectos' : ''} (${s4(UNcomp)}) es inferior a la deseada (${s4(objetivo)}); diferencia ${s4(objetivo.sub(UNcomp))}.`);
+  }
+  if (antesInd) {
+    adv.push(`Precio sobre costos directos: los gastos indirectos (${s4(indirectosTotal)}) no integran la base del precio y reducen la utilidad neta a ${s4(UN)}.`);
+  }
   if (UN.lt(0)) adv.push('El escenario produce pérdida.');
 
   const otrosCostos = costosAd.add(dncpGasto);
@@ -887,8 +979,23 @@ function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): Resulta
       criterio: p.utilidad.criterio,
       porcentaje: p.utilidad.criterio === 'UTILIDAD_ABSOLUTA' ? null : (p.utilidad.porcentaje ?? null),
       utilidadObjetivo: s4(objetivo),
-      cumple: UN.gte(objetivo),
-      diferencia: s4(UN.sub(objetivo)),
+      cumple: UNcomp.gte(objetivo),
+      diferencia: s4(UNcomp.sub(objetivo)),
+      base: antesInd ? 'ANTES_DE_INDIRECTOS' : 'DESPUES_DE_INDIRECTOS',
+      utilidadComparada: s4(UNcomp),
+    },
+    escenario: { tipo: escenario, indirectosEnPrecio: escenario === 'INTEGRAL' && hayInd },
+    cascada: {
+      precioNeto: s4(pvn),
+      costosDirectosEconomicos: s4(CDE),
+      margenContribucion: s4(MC),
+      margenContribucionPct: ratio(MC, pvn),
+      otrosCargos: s4(otrosCargos),
+      resultadoAntesIndirectos: s4(RAntesInd),
+      gastosIndirectosEconomicos: s4(IE),
+      resultadoDespuesIndirectos: s4(RAI),
+      utilidadNeta: s4(UN),
+      utilidadNetaPct: ratio(UN, pvn),
     },
     resumen: {
       costoTotal: s4(costoTotal),
@@ -916,6 +1023,9 @@ const MAX_ITER = 200;
  * utilidad neta alcanza el objetivo. `objetivoFijo` permite resolver otro objetivo (p. ej. 0 = equilibrio).
  */
 export function resolverPrecio(e: EntradaAnalisis, objetivoFijo?: string): Resolucion {
+  // Escenario DIRECTO: el precio objetivo se forma sin los indirectos (no se agregan a la base del precio). El
+  // equilibrio (objetivo fijo) siempre considera los indirectos: es el precio mínimo real.
+  if (objetivoFijo === undefined && escenarioDe(e) === 'DIRECTO' && e.costos.indirectos) return resolverPrecio(sinIndirectos(e));
   const v = validar(e);
   const unidad = unidadMinima(e.moneda);
   const f = (pvb: Dec): Dec => {
@@ -1015,7 +1125,7 @@ export function calcularAnalisis(e: EntradaAnalisis, m: EntradaModo): ResultadoC
   };
   if (m.modo === 'UTILIDAD_DESEADA') {
     const res = resolverPrecio(e);
-    const r = calcular(e, v, new D(res.precioBruto));
+    const r = calcularEscenario(e, v, new D(res.precioBruto));
     const minimo = tryResolver('0');
     return {
       ...r,
@@ -1028,7 +1138,7 @@ export function calcularAnalisis(e: EntradaAnalisis, m: EntradaModo): ResultadoC
   if (presupuesto.isZero()) throw new ErrorFinanciero('El presupuesto del cliente debe ser mayor a cero', 'PRESUPUESTO_INVALIDO');
   const incluyeIva = m.presupuestoIncluyeIva !== false;
   const pvb = incluyeIva ? presupuesto : r4(presupuesto.mul(new D(1).add(v.tasa.div(CIEN))));
-  const r = calcular(e, v, pvb);
+  const r = calcularEscenario(e, v, pvb);
   const objetivo = tryResolver();
   const minimo = tryResolver('0');
   if (!objetivo) r.advertencias.push('No existe un precio que alcance la utilidad deseada con estos parámetros.');
@@ -1043,6 +1153,74 @@ export function calcularAnalisis(e: EntradaAnalisis, m: EntradaModo): ResultadoC
       reduccionMaximaAdmisible: objetivo ? s4(D.max(pvb.sub(objetivo.precioBruto), 0)) : null,
       margenNegociacion: minimo ? s4(pvb.sub(minimo.precioBruto)) : null,
     },
+  };
+}
+
+// ------------------------------------------------------------------ comparación de escenarios (§7.3)
+export interface LadoComparacion {
+  escenario: EscenarioPrecio;
+  costosDirectos: string;
+  gastosIndirectos: string;
+  /** INFORMATIVO (no integran el precio) o INCORPORADO (el precio los recupera). */
+  tratamientoIndirectos: 'INFORMATIVO' | 'INCORPORADO';
+  /** Precio requerido para el objetivo (null si no existe uno que lo alcance). */
+  precioNetoRequerido: string | null;
+  precioBrutoRequerido: string | null;
+  /** Indicadores al precio del análisis (el requerido en «utilidad deseada»; el presupuesto en «presupuesto»). */
+  precioNeto: string;
+  precioBruto: string;
+  margenContribucion: string;
+  resultadoDespuesIndirectos: string;
+  utilidadNeta: string;
+  utilidadNetaPct: string | null;
+  efectivoDisponible: string;
+}
+
+export interface ComparacionEscenarios {
+  directo: LadoComparacion;
+  integral: LadoComparacion;
+  /** Precio bruto requerido integral − directo (cuánto cambia el precio al incorporar los indirectos). */
+  diferenciaPrecioBruto: string | null;
+  diferenciaPrecioNeto: string | null;
+  diferenciaPrecioPct: string | null;
+}
+
+/** Calcula el mismo análisis en ambos escenarios (misma configuración, mismos costos) y los compara. */
+export function compararEscenarios(e: EntradaAnalisis, m: EntradaModo): ComparacionEscenarios {
+  const lado = (esc: EscenarioPrecio): LadoComparacion => {
+    const ee: EntradaAnalisis = { ...e, parametros: { ...e.parametros, escenarioPrecio: esc } };
+    const r = calcularAnalisis(ee, m);
+    const requerido = m.modo === 'UTILIDAD_DESEADA' ? r.precio.bruto : r.negociacion.precioObjetivo;
+    const tasa = new D(1).add(new D(r.precio.tasaIva).div(CIEN));
+    return {
+      escenario: esc,
+      costosDirectos: r.costos.costoProyecto,
+      gastosIndirectos: r.costos.gastosIndirectos,
+      tratamientoIndirectos: esc === 'INTEGRAL' ? 'INCORPORADO' : 'INFORMATIVO',
+      precioBrutoRequerido: requerido,
+      precioNetoRequerido: requerido === null ? null : s4(r4(new D(requerido).div(tasa))),
+      precioNeto: r.precio.neto,
+      precioBruto: r.precio.bruto,
+      margenContribucion: r.cascada.margenContribucion,
+      resultadoDespuesIndirectos: r.cascada.resultadoDespuesIndirectos,
+      utilidadNeta: r.resultados.utilidadNeta,
+      utilidadNetaPct: r.cascada.utilidadNetaPct,
+      efectivoDisponible: r.flujo.flujoCaja,
+    };
+  };
+  const directo = lado('DIRECTO');
+  const integral = lado('INTEGRAL');
+  const dif = (a: string | null, b: string | null) => (a === null || b === null ? null : s4(new D(a).sub(b)));
+  const difBruto = dif(integral.precioBrutoRequerido, directo.precioBrutoRequerido);
+  return {
+    directo,
+    integral,
+    diferenciaPrecioBruto: difBruto,
+    diferenciaPrecioNeto: dif(integral.precioNetoRequerido, directo.precioNetoRequerido),
+    diferenciaPrecioPct:
+      difBruto === null || directo.precioBrutoRequerido === null || new D(directo.precioBrutoRequerido).isZero()
+        ? null
+        : s4(new D(difBruto).div(directo.precioBrutoRequerido).mul(CIEN)),
   };
 }
 
