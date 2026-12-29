@@ -60,6 +60,17 @@ export const PERMISOS: DefinicionPermiso[] = [
   p('finanzas.analisis.editar', 'Crear y editar análisis financieros, pólizas y escenarios', false),
   p('finanzas.analisis.aprobar', 'Aprobar y anular análisis financieros', false),
   p('finanzas.configuracion.administrar', 'Administrar la configuración financiera predeterminada, parámetros fiscales y tipos de póliza'),
+  // Gastos indirectos por proyecto
+  p('indirectos.ver', 'Consultar los gastos indirectos del proyecto (estimados, reales y comparación)', false),
+  p('indirectos.registrar.administracion', 'Registrar gastos indirectos de administración del proyecto', false),
+  p('indirectos.registrar.legal', 'Registrar gastos indirectos legales', false),
+  p('indirectos.registrar.preventa', 'Registrar gastos indirectos de preventa e ingeniería', false),
+  p('indirectos.registrar.estructura', 'Registrar gastos indirectos de estructura y soporte corporativo', false),
+  p('indirectos.cerrar', 'Revisar duplicaciones, cerrar y reabrir los gastos indirectos de un proyecto', false),
+  p('indirectos.configurar', 'Administrar categorías, conceptos, departamentos y recursos internos'),
+  p('indirectos.politica.aprobar', 'Crear y aprobar políticas de distribución de gastos generales'),
+  p('indirectos.costo_laboral.ver', 'Ver y registrar el costo laboral de los recursos internos (dato sensible)'),
+  p('indirectos.reporte.ver', 'Consultar el consolidado de gastos indirectos de todos los proyectos'),
   // Transversales
   p('dashboard.ver', 'Ver el dashboard general', false),
   p('auditoria.ver', 'Consultar auditoría'),
@@ -92,6 +103,7 @@ const LECTURA = [
   'costeo.planilla.ver',
   'costeo.planilla.exportar',
   'finanzas.analisis.ver',
+  'indirectos.ver',
   'dashboard.ver',
 ];
 
@@ -120,6 +132,11 @@ export const ROLES_INICIALES: DefinicionRol[] = [
       'finanzas.analisis.editar',
       'finanzas.analisis.aprobar',
       'finanzas.configuracion.administrar',
+      'indirectos.cerrar',
+      'indirectos.configurar',
+      'indirectos.politica.aprobar',
+      'indirectos.costo_laboral.ver',
+      'indirectos.reporte.ver',
       'auditoria.ver',
     ],
   },
@@ -147,6 +164,11 @@ export const ROLES_INICIALES: DefinicionRol[] = [
       'costeo.planilla.aprobar',
       'finanzas.analisis.editar',
       'finanzas.analisis.aprobar',
+      'indirectos.registrar.administracion',
+      'indirectos.registrar.legal',
+      'indirectos.registrar.preventa',
+      'indirectos.registrar.estructura',
+      'indirectos.cerrar',
     ],
   },
   {
@@ -164,6 +186,7 @@ export const ROLES_INICIALES: DefinicionRol[] = [
       'costeo.planilla.modificar_costo',
       'costeo.planilla.enviar_revision',
       'finanzas.analisis.editar',
+      'indirectos.registrar.preventa',
     ],
   },
   {
@@ -181,4 +204,24 @@ export const ROLES_INICIALES: DefinicionRol[] = [
       'finanzas.analisis.editar',
     ],
   },
+  {
+    codigo: 'ADMINISTRACION',
+    nombre: 'Administración',
+    descripcion: 'Registra los gastos indirectos de administración y de estructura de los proyectos.',
+    permisos: [...LECTURA, 'indirectos.registrar.administracion', 'indirectos.registrar.estructura'],
+  },
+  {
+    codigo: 'LEGAL',
+    nombre: 'Legal',
+    descripcion: 'Registra los gastos indirectos legales de los proyectos.',
+    permisos: [...LECTURA, 'indirectos.registrar.legal'],
+  },
 ];
+
+/** Permiso de registro de gastos indirectos por área. */
+export const PERMISO_REGISTRO_INDIRECTO: Record<'ADMINISTRACION' | 'LEGAL' | 'PREVENTA_INGENIERIA' | 'ESTRUCTURA', string> = {
+  ADMINISTRACION: 'indirectos.registrar.administracion',
+  LEGAL: 'indirectos.registrar.legal',
+  PREVENTA_INGENIERIA: 'indirectos.registrar.preventa',
+  ESTRUCTURA: 'indirectos.registrar.estructura',
+};
