@@ -116,8 +116,8 @@ Migración `20261229120000_gastos_indirectos`, **no destructiva** (solo agrega t
 | Motor compartido (vitest) | 135/135 (27 nuevas: casos 1–8, tributario, crédito por criterio, bases de distribución, desviaciones, exclusión, conversión) |
 | Integración API + PostgreSQL (jest) | 159/159 (22 nuevas en `test/integration/indirectos.spec.ts`) |
 | E2E gastos indirectos (nuevo) | 8/8 pasos, 8 capturas en `e2e/capturas-indirectos/` |
-| E2E aceptación / adquisición / mejoras | ver §7.1 |
-| Auditoría de regresión | ver §7.1 |
+| E2E aceptación / adquisición / mejoras | 23/23, 7/7 y 8/8 pasos |
+| Auditoría de regresión | 240/241 aprobados, 0 defectos (X07, despliegue en Windows, no ejecutado) |
 
 Casos de la especificación (§13), verificados por el motor, la API y la interfaz:
 
@@ -134,7 +134,16 @@ Casos de la especificación (§13), verificados por el motor, la API y la interf
 
 ### 7.1 Regresión
 
-(completado al final de la etapa E8)
+Sin indirectos cargados, el análisis da los mismos importes que antes: las suites existentes pasaron sin cambiar valores esperados.
+
+| Suite | Resultado |
+|---|---|
+| Motor compartido | 135/135 (las 108 anteriores sin cambios) |
+| Integración API | 159/159. Solo se actualizó la prueba de roles sembrados (ahora 7, con Administración y Legal). En una de cuatro corridas completas fallaron 2 pruebas que no se reprodujeron en las otras tres; no se identificó la causa. |
+| E2E aceptación | 23/23 |
+| E2E adquisición | 7/7 |
+| E2E mejoras | 8/8 |
+| Auditoría | funcional 151/151, técnica 39/39, rendimiento 8/8, adversarial 18/18, UI 18/18, extra 6/7 (X07 no ejecutado: no hay un equipo Windows en el entorno) |
 
 ### 7.2 Problemas encontrados durante la implementación
 
