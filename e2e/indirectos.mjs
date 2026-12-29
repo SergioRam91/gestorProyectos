@@ -162,6 +162,7 @@ try {
       porcentajeAdminInterno: '0', porcentajeAdminExterno: '0', criterioUtilidad: 'NETO_SOBRE_PRECIO_NETO', porcentajeUtilidadDeseada: '20', tasaIva: '10',
       tratamientoCredito: 'SIN_CREDITO', metodoImprevistos: 'PORCENTAJE', porcentajeImprevistos: '3', retencionIvaAplica: false, porcentajeRetencionIva: '30', baseRetencionIva: 'IVA_DEBITO', rentaAplica: false, tasaRenta: '10',
       retencionDncpAplica: false, porcentajeRetencionDncp: '0.5', baseRetencionDncp: 'PRECIO_VENTA_NETO', tratamientoDncp: 'RETENCION_RECUPERABLE',
+      escenarioPrecio: 'INTEGRAL',
     });
     const r = (await api('GET', `/analisis/${a.id}`)).resultado.detalle.resultado;
     afirmar(cerca(r.costos.costoBase, 108000000) && cerca(r.costos.costoAjustado, 111000000), `base ${r.costos.costoBase} · ajustado ${r.costos.costoAjustado}`);
@@ -175,6 +176,21 @@ try {
     await page.getByText('Costo económico base').first().waitFor();
     await page.getByTestId('indicadores-indirectos').getByText(/8 ?% del costo directo/).waitFor();
     await foto('analisis-indirectos-separados', page, { fullPage: true });
+  });
+
+  await paso('Escenarios de precio: directo 141.625.000 frente a integral 152.625.000 (diferencia 11.000.000)', async () => {
+    const c = await api('GET', `/analisis/${ids.analisis}/escenarios`);
+    afirmar(cerca(c.directo.precioBrutoRequerido, 141625000) && cerca(c.integral.precioBrutoRequerido, 152625000), `directo ${c.directo.precioBrutoRequerido} · integral ${c.integral.precioBrutoRequerido}`);
+    afirmar(cerca(c.diferenciaPrecioBruto, 11000000), `diferencia ${c.diferenciaPrecioBruto}`);
+    await page.goto(`${BASE}/finanzas/${ids.analisis}`);
+    await page.getByRole('tab', { name: 'Escenarios de precio' }).click();
+    const t = page.getByTestId('comparacion-escenarios');
+    await t.getByText('Margen de contribución', { exact: true }).waitFor();
+    await t.getByText('escenario del análisis').waitFor();
+    await t.getByText(/11\.000\.000/).first().waitFor();
+    await foto('analisis-escenarios-precio', page, { fullPage: true });
+    await page.getByRole('tab', { name: 'Rentabilidad' }).click();
+    await page.getByTestId('cascada').getByText('Resultado después de gastos indirectos').waitFor();
   });
 
   await paso('Etapa real: proyecto en ejecución, real 1.700.000 por la interfaz, no ejecutado y comparación', async () => {
