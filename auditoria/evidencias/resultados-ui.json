@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-12-29T14:59:50.267Z",
+  "fecha": "2026-12-29T19:21:46.606Z",
   "casos": [
     {
       "id": "E2E-1",
@@ -11,7 +11,7 @@
       "estado": "APROBADO",
       "evidencia": "auditoria/evidencias/ui/E2E-1-equipo.png",
       "defectos": [],
-      "ms": 4818,
+      "ms": 4214,
       "verificaciones": [
         {
           "ok": true,
@@ -33,7 +33,7 @@
       "estado": "APROBADO",
       "evidencia": "auditoria/evidencias/ui/E2E-2-ficha-licitacion.png",
       "defectos": [],
-      "ms": 2713,
+      "ms": 2648,
       "verificaciones": [
         {
           "ok": true,
@@ -51,15 +51,15 @@
       "requisito": "RF 16 flujo 3",
       "descripcion": "Flujo 3: costeo completo por la UI (catálogo, planilla, bienes, servicio con recursos, RO, total, Excel y PDF) y análisis financiero con póliza",
       "esperado": "Total de la UI = API = BD; exportaciones válidas",
-      "obtenido": "planilla UI 3341.88 / API 3341.8776 / BD 3341.8776; RO PARCIAL; descargas PK\u0003\u0004, %PDF; análisis 5: PVB 62454500, AI 936817.5, AE 11355363.6364, póliza 74945.4, utilidad 19871886.6082",
+      "obtenido": "planilla UI 3437.12 / API 3437.1157 / BD 3437.1157; RO PARCIAL; descargas PK\u0003\u0004, %PDF; análisis 5: PVB 64234352, AI 963515.28, AE 11678973.0909, póliza 77081.2224, utilidad 20438203.1296",
       "estado": "APROBADO",
       "evidencia": "auditoria/evidencias/ui/E2E-3-planilla.png, ui/E2E-3-analisis.png",
       "defectos": [],
-      "ms": 7737,
+      "ms": 7183,
       "verificaciones": [
         {
           "ok": true,
-          "msg": "UI 3341.88 / API 3341.8776 / BD 3341.8776"
+          "msg": "UI 3437.12 / API 3437.1157 / BD 3437.1157"
         },
         {
           "ok": true,
@@ -71,11 +71,11 @@
         },
         {
           "ok": true,
-          "msg": "AI 936817.5 / AE 11355363.6364 / póliza 74945.4 sobre PVB 62454500, PVN 56776818.1818"
+          "msg": "AI 963515.28 / AE 11678973.0909 / póliza 77081.2224 sobre PVB 64234352, PVN 58394865.4545"
         },
         {
           "ok": true,
-          "msg": "utilidad 19871886.6082 (UI 19871887) ≥ 35 % de 56776818.1818"
+          "msg": "utilidad 20438203.1296 (UI 20438203) ≥ 35 % de 58394865.4545"
         }
       ]
     },
@@ -89,7 +89,7 @@
       "estado": "APROBADO",
       "evidencia": "auditoria/evidencias/ui/E2E-4-preventa.png",
       "defectos": [],
-      "ms": 3793,
+      "ms": 3476,
       "verificaciones": [
         {
           "ok": true,
@@ -107,15 +107,15 @@
       "requisito": "RF 16 flujo 5",
       "descripcion": "Flujo 5: aprobada → nueva versión → modificar componente → nuevo costo → consultar v1 intacta",
       "esperado": "v2 con nuevo total; v1 idéntica",
-      "obtenido": "v1 3341.8776 intacta; v2 5994.8776",
+      "obtenido": "v1 3437.1157 intacta; v2 6090.1157",
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1654,
+      "ms": 1610,
       "verificaciones": [
         {
           "ok": true,
-          "msg": "v1 3341.8776|2.0000,2.0000,3.0000,1.0000 → 3341.8776|2.0000,2.0000,3.0000,1.0000; v2 5994.8776 (UI 5994.88); v1 en UI 3341.88"
+          "msg": "v1 3437.1157|2.0000,2.0000,3.0000,1.0000 → 3437.1157|2.0000,2.0000,3.0000,1.0000; v2 6090.1157 (UI 6090.12); v1 en UI 3437.12"
         }
       ]
     },
@@ -129,7 +129,7 @@
       "estado": "APROBADO",
       "evidencia": "ui/UI-CALC-tc1.png, ui/UI-CALC-tc7350.png",
       "defectos": [],
-      "ms": 1039,
+      "ms": 911,
       "verificaciones": [
         {
           "ok": true,
@@ -155,7 +155,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1332,
+      "ms": 1296,
       "verificaciones": [
         {
           "ok": true,
@@ -173,7 +173,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1314,
+      "ms": 1305,
       "verificaciones": [
         {
           "ok": true,
@@ -191,7 +191,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 610,
+      "ms": 550,
       "verificaciones": [
         {
           "ok": true,
@@ -209,7 +209,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1757,
+      "ms": 1719,
       "verificaciones": [
         {
           "ok": true,
@@ -227,7 +227,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1848,
+      "ms": 1823,
       "verificaciones": [
         {
           "ok": true,
@@ -245,7 +245,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 927,
+      "ms": 892,
       "verificaciones": [
         {
           "ok": true,
@@ -263,7 +263,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1678,
+      "ms": 1591,
       "verificaciones": [
         {
           "ok": true,
@@ -281,7 +281,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 3339,
+      "ms": 3247,
       "verificaciones": [
         {
           "ok": true,
@@ -295,11 +295,11 @@
       "requisito": "Estados vacíos y carga",
       "descripcion": "Usuario sin proyectos ve estados vacíos claros (no errores)",
       "esperado": "Mensaje \"No hay proyectos\"; sin errores JS",
-      "obtenido": "dashboard: \"Buenas tardes, Sin  Estado comercial y de costeo de los proyectos que usted pued\"; proyectos: \"Proyectos  Núcleo del sistema: cada proyecto pertenece a una empresa y puede estar asociado a una venta o licitación.  E\"",
+      "obtenido": "dashboard: \"Buenas noches, Sin  Estado comercial y de costeo de los proyectos que usted pued\"; proyectos: \"Proyectos  Núcleo del sistema: cada proyecto pertenece a una empresa y puede estar asociado a una venta o licitación.  E\"",
       "estado": "APROBADO",
       "evidencia": "ui/UI-VACIO-sin-roles.png (usuario sin roles: la API responde 403; la UI muestra notificación de permiso)",
       "defectos": [],
-      "ms": 2312,
+      "ms": 2226,
       "verificaciones": [
         {
           "ok": true,
@@ -317,7 +317,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1226,
+      "ms": 1201,
       "verificaciones": [
         {
           "ok": true,
@@ -335,7 +335,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 778,
+      "ms": 661,
       "verificaciones": [
         {
           "ok": true,

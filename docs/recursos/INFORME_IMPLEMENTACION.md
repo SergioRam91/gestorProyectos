@@ -57,8 +57,9 @@ Las migraciones no ejecutan ningún `DELETE` ni modifican importes históricos. 
 | Integración API + PostgreSQL (jest) | 171/171: 11 nuevas en `recursos.spec.ts` y 1 nueva de escenarios en `indirectos.spec.ts` |
 | E2E recursos (nuevo) | 7/7 pasos, 4 capturas en `e2e/capturas-recursos/` |
 | E2E indirectos | 9/9 pasos (se agregó la comparación de escenarios) |
-| E2E aceptación / adquisición / mejoras | ver §4.1 |
-| Auditoría de regresión | ver §4.1 |
+| E2E aceptación / adquisición / mejoras | 23/23, 7/7 y 8/8 pasos |
+| Auditoría de regresión | 240/241 aprobados, 0 defectos: funcional 151/151, técnica 39/39, rendimiento 8/8, adversarial 18/18, UI 18/18, extra 6/7 (X07, despliegue en Windows, no ejecutado: no hay un equipo Windows en el entorno) |
+| Esquema frente a migraciones (`prisma migrate diff`) | sin diferencias |
 
 ### 4.1 Regresión y ajustes de pruebas existentes
 
@@ -67,6 +68,7 @@ Ningún valor esperado de cálculo cambió. Solo se ajustó cómo se arman los d
 - **Caso 8 de indirectos** (API y E2E). Ahora fija `escenarioPrecio: 'INTEGRAL'`, porque el análisis nuevo nace en directo (D5). Con integral, el precio sigue siendo 152.625.000.
 - **E2E de aceptación y auditoría H01–H11.** Los servicios por recursos se arman con recursos del catálogo de recursos, con el mismo costo: 28.800.000 / 160 = 180.000 por hora. Ya no se arman con componentes. El costo esperado no cambia (US$ 284,90 / 284,8980).
 - **Auditoría H08–H09 (anti-ciclos).** Un servicio ya no puede componerse de otro servicio ni de un componente del catálogo maestro (`RECURSO_NO_CATALOGO`), así que los ciclos dejaron de ser posibles. Se sigue verificando el rechazo y que la estructura queda intacta.
+- **Auditoría BD06 (relaciones duplicadas).** La consulta agrupaba por el componente usado como recurso. En las filas nuevas ese campo es nulo, porque el destino es el recurso del catálogo, así que dos recursos distintos de un mismo servicio contaban como duplicado. Ahora agrupa por ambos destinos. La base ya garantiza la unicidad con un índice único para cada destino.
 
 ## 5. Permisos
 
