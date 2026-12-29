@@ -125,12 +125,13 @@ Servicios: `db` (PostgreSQL), `migrar` (migraciones + seed, se ejecuta una vez),
 
 | Suite | Comando | Qué verifica |
 |---|---|---|
-| Motores de cálculo (135) | `pnpm --filter @erp/shared test` | Pruebas matemáticas obligatorias 1–10 con valores calculados a mano, solver inverso, escenario imposible, IVA, retenciones, redondeo |
-| Integración API + PostgreSQL (159) | `pnpm --filter @erp/api test` | Integridad de BD, flujo completo, análisis financiero (prueba 11 de versionado, persistencia de bases y resultados) y regresión de cada hallazgo de la auditoría QA |
+| Motores de cálculo (145) | `pnpm --filter @erp/shared test` | Pruebas matemáticas obligatorias 1–10 con valores calculados a mano, solver inverso, escenario imposible, IVA, retenciones, redondeo |
+| Integración API + PostgreSQL (171) | `pnpm --filter @erp/api test` | Integridad de BD, flujo completo, análisis financiero (prueba 11 de versionado, persistencia de bases y resultados) y regresión de cada hallazgo de la auditoría QA |
 | Aceptación por la interfaz (23 pasos) | `./e2e/ejecutar.sh` | Los criterios de aceptación en un navegador real, incluido el análisis financiero, con capturas |
 | Adquisición y análisis por proyecto (E2E) | `E2E_SCRIPT=adquisicion ./e2e/ejecutar.sh` | Formulario de 8 secciones, elección de alternativa en la planilla, calidad del costo, escenario desactualizado y proyección con la versión vigente |
 | Mejoras del costeo (E2E) | `E2E_SCRIPT=mejoras ./e2e/ejecutar.sh` | Visualización de moneda, consolidación en Gs, arrastrar y soltar, presentación contractual por perfil, crédito personalizado, matriz de riesgos y resumen ejecutivo |
-| Gastos indirectos (E2E) | `E2E_SCRIPT=indirectos ./e2e/ejecutar.sh` | Catálogo, recursos y políticas, estimación por horas desde la interfaz, integración con el análisis (caso 8), etapa real, comparación y consolidado |
+| Gastos indirectos (E2E) | `E2E_SCRIPT=indirectos ./e2e/ejecutar.sh` | Catálogo, recursos y políticas, estimación por horas desde la interfaz, integración con el análisis (caso 8), etapa real, comparación de escenarios, comparación y consolidado |
+| Recursos y planilla flexible (E2E) | `E2E_SCRIPT=recursos ./e2e/ejecutar.sh` | Catálogo de recursos y costos desde la interfaz, servicio por recursos, línea de recurso directo (caso A), composición editable en la planilla y avisos de duplicación |
 | Regresión de la auditoría (237 casos) | `auditoria/pruebas/ejecutar-todo.sh` | Repite los escenarios que detectaron cada defecto (base aislada `erp_auditoria`) |
 
 Las pruebas de integración usan la base `erp_test` (`apps/api/.env.test`); la prueba E2E recrea su propia base `erp_e2e`. Ninguna toca la base de desarrollo.
@@ -201,6 +202,14 @@ Una empresa tiene N proyectos. Un proyecto puede no tener venta (etapa de análi
 - La estimación confirmada nunca se sobrescribe. Desviación = real − estimado. Las posibles duplicaciones exigen revisión antes de confirmar, cerrar o aprobar el análisis.
 - El costo laboral es confidencial (`indirectos.costo_laboral.ver`). Roles nuevos: Administración y Legal.
 - Detalle: [`docs/indirectos/DIAGNOSTICO_Y_DISENO.md`](docs/indirectos/DIAGNOSTICO_Y_DISENO.md) e [`docs/indirectos/INFORME_IMPLEMENTACION.md`](docs/indirectos/INFORME_IMPLEMENTACION.md).
+
+### Catálogo de recursos, servicios y escenarios de precio
+- *Catálogo › Recursos*: recursos humanos (costo laboral mensual ÷ horas productivas = costo por hora), operativos, técnicos/herramientas y materiales (costo unitario por su unidad, o referencia a un componente sin copiar su costo). Costos con vigencias inmutables.
+- Los servicios por recursos se componen con recursos del catálogo: costo = Σ cantidad × costo unitario, recalculado ante un nuevo costo vigente. Las composiciones anteriores se conservan y se convierten a mano.
+- La planilla admite **líneas de recurso directo** y personalizar la composición copiada de un servicio (cantidades, agregar, quitar y restaurar) sin tocar el catálogo. Avisos de posibles duplicaciones (recurso directo y dentro de un servicio, servicio repetido, mismas horas directas e indirectas).
+- **Escenarios de precio**: *precio directo* (predeterminado de los análisis nuevos: el precio se forma sin los indirectos, que luego reducen el resultado) e *integral* (el precio también cubre los indirectos; los análisis existentes quedan así). Cascada: margen de contribución → resultado antes de indirectos → resultado después de indirectos → utilidad neta. Pestaña *Escenarios de precio* con la comparación.
+- Deducibilidad para la renta por concepto y por gasto indirecto: un gasto no deducible se suma a la base imponible.
+- Detalle: [`docs/recursos/DIAGNOSTICO_Y_DISENO.md`](docs/recursos/DIAGNOSTICO_Y_DISENO.md) e [`docs/recursos/INFORME_IMPLEMENTACION.md`](docs/recursos/INFORME_IMPLEMENTACION.md).
 
 ### Trazabilidad histórica de costos
 Para cada componente (*Catálogo › componente › Costos históricos*, o *Trazabilidad de costos*):

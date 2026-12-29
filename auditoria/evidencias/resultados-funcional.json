@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-12-29T14:49:09.945Z",
+  "fecha": "2026-12-29T19:11:44.740Z",
   "casos": [
     {
       "id": "A01",
@@ -11,7 +11,7 @@
       "estado": "APROBADO",
       "evidencia": "SQL empresa: Auditoría Uno SA | 80100001-1 | a1@x.test | ACTIVO",
       "defectos": [],
-      "ms": 71,
+      "ms": 69,
       "verificaciones": [
         {
           "ok": true,
@@ -33,7 +33,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 19,
+      "ms": 20,
       "verificaciones": [
         {
           "ok": true,
@@ -51,7 +51,7 @@
       "estado": "APROBADO",
       "evidencia": "auditoría: Auditoría Uno SA -> Auditoría Uno SAE",
       "defectos": [],
-      "ms": 104,
+      "ms": 117,
       "verificaciones": [
         {
           "ok": true,
@@ -77,7 +77,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 60,
+      "ms": 61,
       "verificaciones": [
         {
           "ok": true,
@@ -121,7 +121,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 31,
+      "ms": 27,
       "verificaciones": [
         {
           "ok": true,
@@ -139,7 +139,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 118,
+      "ms": 128,
       "verificaciones": [
         {
           "ok": true,
@@ -165,7 +165,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 204,
+      "ms": 192,
       "verificaciones": []
     },
     {
@@ -178,7 +178,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 30,
+      "ms": 21,
       "verificaciones": [
         {
           "ok": true,
@@ -200,7 +200,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 184,
+      "ms": 169,
       "verificaciones": [
         {
           "ok": true,
@@ -222,7 +222,7 @@
       "estado": "APROBADO",
       "evidencia": "SQL: 1 | PRY-2026-0002 | 1",
       "defectos": [],
-      "ms": 70,
+      "ms": 60,
       "verificaciones": [
         {
           "ok": true,
@@ -244,7 +244,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 103,
+      "ms": 89,
       "verificaciones": [
         {
           "ok": true,
@@ -262,7 +262,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 113,
+      "ms": 114,
       "verificaciones": [
         {
           "ok": true,
@@ -288,7 +288,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 50,
+      "ms": 46,
       "verificaciones": [
         {
           "ok": true,
@@ -306,7 +306,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 103,
+      "ms": 82,
       "verificaciones": [
         {
           "ok": true,
@@ -324,7 +324,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 82,
+      "ms": 76,
       "verificaciones": [
         {
           "ok": true,
@@ -346,7 +346,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 86,
+      "ms": 78,
       "verificaciones": [
         {
           "ok": true,
@@ -368,7 +368,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 97,
+      "ms": 78,
       "verificaciones": [
         {
           "ok": true,
@@ -386,7 +386,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 78,
+      "ms": 70,
       "verificaciones": [
         {
           "ok": true,
@@ -404,7 +404,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 61,
+      "ms": 50,
       "verificaciones": [
         {
           "ok": true,
@@ -426,7 +426,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 66,
+      "ms": 70,
       "verificaciones": [
         {
           "ok": true,
@@ -448,7 +448,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 71,
+      "ms": 88,
       "verificaciones": [
         {
           "ok": true,
@@ -466,7 +466,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 29,
+      "ms": 24,
       "verificaciones": [
         {
           "ok": true,
@@ -484,7 +484,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 34,
+      "ms": 31,
       "verificaciones": [
         {
           "ok": true,
@@ -506,7 +506,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 68,
+      "ms": 63,
       "verificaciones": [
         {
           "ok": true,
@@ -524,7 +524,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 75,
+      "ms": 61,
       "verificaciones": [
         {
           "ok": true,
@@ -542,7 +542,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 81,
+      "ms": 68,
       "verificaciones": [
         {
           "ok": true,
@@ -560,7 +560,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 78,
+      "ms": 66,
       "verificaciones": [
         {
           "ok": true,
@@ -578,7 +578,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 66,
+      "ms": 65,
       "verificaciones": [
         {
           "ok": true,
@@ -596,7 +596,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 72,
+      "ms": 67,
       "verificaciones": [
         {
           "ok": true,
@@ -632,7 +632,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 64,
+      "ms": 65,
       "verificaciones": [
         {
           "ok": true,
@@ -650,7 +650,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 124,
+      "ms": 117,
       "verificaciones": [
         {
           "ok": true,
@@ -672,7 +672,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 22,
+      "ms": 21,
       "verificaciones": [
         {
           "ok": true,
@@ -690,7 +690,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 79,
+      "ms": 85,
       "verificaciones": [
         {
           "ok": true,
@@ -712,7 +712,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 110,
+      "ms": 101,
       "verificaciones": [
         {
           "ok": true,
@@ -730,7 +730,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 57,
+      "ms": 66,
       "verificaciones": [
         {
           "ok": true,
@@ -748,7 +748,7 @@
       "estado": "APROBADO",
       "evidencia": "admin@auditoria.test ACTIVO $argon2id$ t ; pre@auditoria.test ACTIVO $argon2id$ t ; ase@auditoria.test ACTIVO $argon2id$ t ; coo@auditoria.test ACTIVO $argon2id$ t ; ger@auditoria.test ACTIVO $argon2id$ t ; adm2@auditoria.test ACTIVO $argon2id$ t ; sin@auditoria.test ACTIVO $argon2id$ t",
       "defectos": [],
-      "ms": 69,
+      "ms": 63,
       "verificaciones": [
         {
           "ok": true,
@@ -774,7 +774,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 84,
+      "ms": 70,
       "verificaciones": [
         {
           "ok": true,
@@ -792,7 +792,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 55,
+      "ms": 54,
       "verificaciones": [
         {
           "ok": true,
@@ -810,7 +810,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 498,
+      "ms": 558,
       "verificaciones": [
         {
           "ok": true,
@@ -828,7 +828,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 75,
+      "ms": 79,
       "verificaciones": [
         {
           "ok": true,
@@ -850,7 +850,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 28,
+      "ms": 27,
       "verificaciones": [
         {
           "ok": true,
@@ -868,7 +868,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 118,
+      "ms": 134,
       "verificaciones": [
         {
           "ok": true,
@@ -890,7 +890,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 210,
+      "ms": 233,
       "verificaciones": [
         {
           "ok": true,
@@ -904,15 +904,15 @@
       "requisito": "RF 6 administrador",
       "descripcion": "El administrador tiene acceso total",
       "esperado": "Todos los permisos y acceso a proyectos sin ser miembro",
-      "obtenido": "48 de 48 permisos",
+      "obtenido": "49 de 49 permisos",
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 87,
+      "ms": 83,
       "verificaciones": [
         {
           "ok": true,
-          "msg": "48/48 permisos; proyecto 200"
+          "msg": "49/49 permisos; proyecto 200"
         }
       ]
     },
@@ -926,7 +926,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 287,
+      "ms": 275,
       "verificaciones": [
         {
           "ok": true,
@@ -948,7 +948,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 116,
+      "ms": 108,
       "verificaciones": [
         {
           "ok": true,
@@ -974,7 +974,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 48,
+      "ms": 49,
       "verificaciones": [
         {
           "ok": true,
@@ -992,7 +992,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 164,
+      "ms": 154,
       "verificaciones": [
         {
           "ok": true,
@@ -1014,7 +1014,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 89,
+      "ms": 63,
       "verificaciones": [
         {
           "ok": true,
@@ -1032,7 +1032,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 264,
+      "ms": 235,
       "verificaciones": [
         {
           "ok": true,
@@ -1054,7 +1054,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 78,
+      "ms": 75,
       "verificaciones": [
         {
           "ok": true,
@@ -1072,7 +1072,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 781,
+      "ms": 735,
       "verificaciones": [
         {
           "ok": true,
@@ -1090,7 +1090,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 84,
+      "ms": 79,
       "verificaciones": [
         {
           "ok": true,
@@ -1108,7 +1108,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 85,
+      "ms": 91,
       "verificaciones": [
         {
           "ok": true,
@@ -1124,9 +1124,9 @@
       "esperado": "Sesión vencida en BD o token vencido → 401",
       "obtenido": "sesión vencida: me 401, refresh 401",
       "estado": "APROBADO",
-      "evidencia": "sesión 7075729e-9f19-4dd5-a09b-ecd0d709f312 con expira_en en el pasado",
+      "evidencia": "sesión bdf524f5-8dda-4400-8e2d-b9be897ea9ee con expira_en en el pasado",
       "defectos": [],
-      "ms": 110,
+      "ms": 104,
       "verificaciones": [
         {
           "ok": true,
@@ -1144,7 +1144,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 144,
+      "ms": 150,
       "verificaciones": [
         {
           "ok": true,
@@ -1162,7 +1162,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 637,
+      "ms": 609,
       "verificaciones": [
         {
           "ok": true,
@@ -1180,7 +1180,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1295,
+      "ms": 1292,
       "verificaciones": [
         {
           "ok": true,
@@ -1198,11 +1198,11 @@
       "requisito": "RF 6 secretos",
       "descripcion": "Secretos MFA no se almacenan en texto plano",
       "esperado": "Cifrado AES-GCM; códigos con hash",
-      "obtenido": "secreto v1:AS0NtUYw3P3HqjE…; 10 hashes",
+      "obtenido": "secreto v1:z1MwiLlgYl1f1MU…; 10 hashes",
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 142,
+      "ms": 166,
       "verificaciones": [
         {
           "ok": true,
@@ -1228,7 +1228,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 83,
+      "ms": 98,
       "verificaciones": [
         {
           "ok": true,
@@ -1246,7 +1246,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 116,
+      "ms": 115,
       "verificaciones": [
         {
           "ok": true,
@@ -1264,7 +1264,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 132,
+      "ms": 115,
       "verificaciones": [
         {
           "ok": true,
@@ -1282,7 +1282,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 32,
+      "ms": 30,
       "verificaciones": [
         {
           "ok": true,
@@ -1318,7 +1318,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 29,
+      "ms": 30,
       "verificaciones": [
         {
           "ok": true,
@@ -1336,7 +1336,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 82,
+      "ms": 78,
       "verificaciones": [
         {
           "ok": true,
@@ -1354,7 +1354,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 33,
+      "ms": 38,
       "verificaciones": [
         {
           "ok": true,
@@ -1372,7 +1372,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 134,
+      "ms": 139,
       "verificaciones": [
         {
           "ok": true,
@@ -1390,7 +1390,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 66,
+      "ms": 76,
       "verificaciones": [
         {
           "ok": true,
@@ -1408,7 +1408,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 86,
+      "ms": 79,
       "verificaciones": [
         {
           "ok": true,
@@ -1426,7 +1426,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 69,
+      "ms": 72,
       "verificaciones": [
         {
           "ok": true,
@@ -1444,7 +1444,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 82,
+      "ms": 81,
       "verificaciones": [
         {
           "ok": true,
@@ -1462,7 +1462,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 125,
+      "ms": 136,
       "verificaciones": [
         {
           "ok": true,
@@ -1480,7 +1480,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 94,
+      "ms": 91,
       "verificaciones": [
         {
           "ok": true,
@@ -1498,7 +1498,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 65,
+      "ms": 74,
       "verificaciones": [
         {
           "ok": true,
@@ -1516,7 +1516,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 17,
+      "ms": 19,
       "verificaciones": [
         {
           "ok": true,
@@ -1534,7 +1534,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 78,
+      "ms": 66,
       "verificaciones": [
         {
           "ok": true,
@@ -1552,7 +1552,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 74,
+      "ms": 69,
       "verificaciones": [
         {
           "ok": true,
@@ -1570,7 +1570,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 189,
+      "ms": 210,
       "verificaciones": [
         {
           "ok": true,
@@ -1592,7 +1592,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 123,
+      "ms": 146,
       "verificaciones": [
         {
           "ok": true,
@@ -1610,7 +1610,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 308,
+      "ms": 342,
       "verificaciones": [
         {
           "ok": true,
@@ -1640,7 +1640,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 136,
+      "ms": 157,
       "verificaciones": [
         {
           "ok": true,
@@ -1658,7 +1658,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 73,
+      "ms": 101,
       "verificaciones": [
         {
           "ok": true,
@@ -1676,7 +1676,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 33,
+      "ms": 40,
       "verificaciones": [
         {
           "ok": true,
@@ -1694,7 +1694,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 6,
+      "ms": 7,
       "verificaciones": [
         {
           "ok": true,
@@ -1712,7 +1712,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 48,
+      "ms": 46,
       "verificaciones": [
         {
           "ok": true,
@@ -1730,7 +1730,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 47,
+      "ms": 68,
       "verificaciones": [
         {
           "ok": true,
@@ -1748,7 +1748,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 100,
+      "ms": 115,
       "verificaciones": [
         {
           "ok": true,
@@ -1766,7 +1766,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 144,
+      "ms": 164,
       "verificaciones": [
         {
           "ok": true,
@@ -1784,7 +1784,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 59,
+      "ms": 54,
       "verificaciones": [
         {
           "ok": true,
@@ -1802,7 +1802,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 53,
+      "ms": 60,
       "verificaciones": [
         {
           "ok": true,
@@ -1820,7 +1820,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 109,
+      "ms": 132,
       "verificaciones": [
         {
           "ok": true,
@@ -1838,7 +1838,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 57,
+      "ms": 65,
       "verificaciones": [
         {
           "ok": true,
@@ -1856,7 +1856,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 204,
+      "ms": 205,
       "verificaciones": [
         {
           "ok": true,
@@ -1874,7 +1874,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 60,
+      "ms": 72,
       "verificaciones": [
         {
           "ok": true,
@@ -1892,7 +1892,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 161,
+      "ms": 191,
       "verificaciones": [
         {
           "ok": true,
@@ -1910,7 +1910,7 @@
       "estado": "APROBADO",
       "evidencia": "{\"componentesCalc\":\"2460.0000\",\"componentesBD\":\"2460.0000\",\"totalCalc\":\"2460.0000\",\"totalBD\":\"2460.0000\",\"localCalc\":\"18081000\",\"lineasLocalMal\":0,\"localBD\":\"18081000\",\"lineasMal\":0,\"itemsMal\":0,\"ivaCalc\":\"223.6364\",\"ivaBD\":\"223.6364\",\"creditoCalc\":\"0.0000\",\"creditoBD\":\"0.0000\",\"ivaConsistente\":true,\"consistente\":true}",
       "defectos": [],
-      "ms": 185,
+      "ms": 235,
       "verificaciones": [
         {
           "ok": true,
@@ -1928,7 +1928,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 530,
+      "ms": 611,
       "verificaciones": [
         {
           "ok": true,
@@ -1946,7 +1946,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 183,
+      "ms": 186,
       "verificaciones": [
         {
           "ok": true,
@@ -1964,7 +1964,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 188,
+      "ms": 190,
       "verificaciones": [
         {
           "ok": true,
@@ -1986,7 +1986,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 216,
+      "ms": 185,
       "verificaciones": [
         {
           "ok": true,
@@ -2004,7 +2004,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 256,
+      "ms": 239,
       "verificaciones": [
         {
           "ok": true,
@@ -2026,7 +2026,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 137,
+      "ms": 124,
       "verificaciones": [
         {
           "ok": true,
@@ -2044,7 +2044,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 66,
+      "ms": 70,
       "verificaciones": [
         {
           "ok": true,
@@ -2062,7 +2062,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 317,
+      "ms": 333,
       "verificaciones": [
         {
           "ok": true,
@@ -2080,7 +2080,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 2179,
+      "ms": 2278,
       "verificaciones": [
         {
           "ok": true,
@@ -2091,14 +2091,14 @@
     {
       "id": "H01-H03",
       "modulo": "H. Servicios y recursos",
-      "requisito": "RF 8.4",
-      "descripcion": "Crear servicio por recursos y asociar varios recursos",
-      "esperado": "servicio_recurso con 3 filas",
-      "obtenido": "servicio 10",
+      "requisito": "RF 8.4 / §2",
+      "descripcion": "Crear servicio por recursos y asociar varios recursos del catálogo de recursos",
+      "esperado": "servicio_recurso con 3 filas que referencian recursos",
+      "obtenido": "servicio 8",
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 145,
+      "ms": 266,
       "verificaciones": [
         {
           "ok": true,
@@ -2116,7 +2116,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 45,
+      "ms": 51,
       "verificaciones": [
         {
           "ok": true,
@@ -2134,7 +2134,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 123,
+      "ms": 162,
       "verificaciones": [
         {
           "ok": true,
@@ -2146,13 +2146,13 @@
       "id": "H06",
       "modulo": "H. Servicios y recursos",
       "requisito": "RF 8.4 propagación",
-      "descripcion": "Modificar el costo de un recurso propaga al servicio",
+      "descripcion": "Nueva vigencia de costo de un recurso propaga al servicio",
       "esperado": "Servicio recalculado",
       "obtenido": "343.877600",
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 77,
+      "ms": 122,
       "verificaciones": [
         {
           "ok": true,
@@ -2170,7 +2170,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 12,
+      "ms": 13,
       "verificaciones": [
         {
           "ok": true,
@@ -2184,15 +2184,15 @@
       "requisito": "RF 8.4 anti-ciclos",
       "descripcion": "Servicio asociado consigo mismo",
       "esperado": "422 (API) y rechazo en BD",
-      "obtenido": "422; ERROR:  Referencia circular: el componente 10 ya depende del servicio 10",
+      "obtenido": "422; ERROR:  Referencia circular: el componente 8 ya depende del servicio 8",
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 104,
+      "ms": 111,
       "verificaciones": [
         {
           "ok": true,
-          "msg": "422; SQL ERROR:  Referencia circular: el componente 10 ya depende del servicio 10"
+          "msg": "422; SQL ERROR:  Referencia circular: el componente 8 ya depende del servicio 8"
         },
         {
           "ok": true,
@@ -2203,18 +2203,18 @@
     {
       "id": "H09",
       "modulo": "H. Servicios y recursos",
-      "requisito": "RF 8.4 anti-ciclos",
-      "descripcion": "Referencias circulares entre servicios (A→B→A, A→B→C→A)",
-      "esperado": "422 y estructura intacta",
-      "obtenido": "Referencia circular: SRV-B ya depende de SRV-INST / 422",
+      "requisito": "RF 8.4 / §2 anti-ciclos",
+      "descripcion": "Un servicio no se compone de otros servicios ni de componentes del catálogo maestro (sin ciclos posibles)",
+      "esperado": "422 RECURSO_NO_CATALOGO y estructura intacta",
+      "obtenido": "Los recursos de un servicio se eligen del catálogo de recursos: no se agregan componentes del catálogo maestro / 422",
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 180,
+      "ms": 104,
       "verificaciones": [
         {
           "ok": true,
-          "msg": "422/422"
+          "msg": "422/422 RECURSO_NO_CATALOGO"
         },
         {
           "ok": true,
@@ -2232,7 +2232,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 131,
+      "ms": 175,
       "verificaciones": [
         {
           "ok": true,
@@ -2250,7 +2250,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 91,
+      "ms": 97,
       "verificaciones": [
         {
           "ok": true,
@@ -2268,7 +2268,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 180,
+      "ms": 156,
       "verificaciones": [
         {
           "ok": true,
@@ -2282,15 +2282,15 @@
       "requisito": "RF 8.4 coherencia",
       "descripcion": "Costo de servicio del catálogo tras registrar un nuevo tipo de cambio",
       "esperado": "Costo de referencia coherente con el TC vigente (o advertencia)",
-      "obtenido": "catálogo 338 / desglose 338.000000",
+      "obtenido": "catálogo 431.3333 / desglose 431.333300",
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 109,
+      "ms": 149,
       "verificaciones": [
         {
           "ok": true,
-          "msg": "catálogo 338 vs desglose con TC vigente 338.000000"
+          "msg": "catálogo 431.3333 vs desglose con TC vigente 431.333300"
         }
       ]
     },
@@ -2304,7 +2304,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 179,
+      "ms": 257,
       "verificaciones": [
         {
           "ok": true,
@@ -2326,7 +2326,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 215,
+      "ms": 240,
       "verificaciones": [
         {
           "ok": true,
@@ -2348,7 +2348,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 177,
+      "ms": 205,
       "verificaciones": [
         {
           "ok": true,
@@ -2366,7 +2366,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 106,
+      "ms": 130,
       "verificaciones": [
         {
           "ok": true,
@@ -2384,7 +2384,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 94,
+      "ms": 107,
       "verificaciones": [
         {
           "ok": true,
@@ -2402,7 +2402,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 130,
+      "ms": 134,
       "verificaciones": [
         {
           "ok": true,
@@ -2420,7 +2420,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 267,
+      "ms": 338,
       "verificaciones": [
         {
           "ok": true,
@@ -2438,7 +2438,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 274,
+      "ms": 318,
       "verificaciones": [
         {
           "ok": true,
@@ -2456,7 +2456,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 196,
+      "ms": 222,
       "verificaciones": [
         {
           "ok": true,
@@ -2474,7 +2474,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 277,
+      "ms": 320,
       "verificaciones": [
         {
           "ok": true,
@@ -2492,7 +2492,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 618,
+      "ms": 697,
       "verificaciones": [
         {
           "ok": true,
@@ -2510,7 +2510,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 349,
+      "ms": 427,
       "verificaciones": [
         {
           "ok": true,
@@ -2528,7 +2528,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 229,
+      "ms": 277,
       "verificaciones": [
         {
           "ok": true,
@@ -2546,7 +2546,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 319,
+      "ms": 381,
       "verificaciones": [
         {
           "ok": true,
@@ -2564,7 +2564,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 590,
+      "ms": 655,
       "verificaciones": [
         {
           "ok": true,
@@ -2582,7 +2582,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 206,
+      "ms": 223,
       "verificaciones": [
         {
           "ok": true,
@@ -2600,7 +2600,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 207,
+      "ms": 220,
       "verificaciones": [
         {
           "ok": true,
@@ -2618,7 +2618,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 392,
+      "ms": 493,
       "verificaciones": [
         {
           "ok": true,
@@ -2636,7 +2636,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 120,
+      "ms": 126,
       "verificaciones": [
         {
           "ok": true,
@@ -2654,7 +2654,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 106,
+      "ms": 115,
       "verificaciones": [
         {
           "ok": true,
@@ -2672,7 +2672,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 61,
+      "ms": 76,
       "verificaciones": [
         {
           "ok": true,
@@ -2690,7 +2690,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 118,
+      "ms": 125,
       "verificaciones": [
         {
           "ok": true,
@@ -2708,7 +2708,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 64,
+      "ms": 74,
       "verificaciones": [
         {
           "ok": true,
@@ -2726,7 +2726,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 279,
+      "ms": 310,
       "verificaciones": [
         {
           "ok": true,
@@ -2744,7 +2744,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 46,
+      "ms": 60,
       "verificaciones": [
         {
           "ok": true,
@@ -2762,7 +2762,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 53,
+      "ms": 64,
       "verificaciones": [
         {
           "ok": true,
@@ -2780,7 +2780,7 @@
       "estado": "APROBADO",
       "evidencia": "auditoria/evidencias/K01-planilla.xlsx",
       "defectos": [],
-      "ms": 37,
+      "ms": 53,
       "verificaciones": [
         {
           "ok": true,
@@ -2794,15 +2794,15 @@
       "requisito": "RF 10 exportar",
       "descripcion": "Exportar planilla a PDF",
       "esperado": "PDF válido legible",
-      "obtenido": "4464 bytes",
+      "obtenido": "4469 bytes",
       "estado": "APROBADO",
       "evidencia": "auditoria/evidencias/K02-planilla.pdf",
       "defectos": [],
-      "ms": 181,
+      "ms": 143,
       "verificaciones": [
         {
           "ok": true,
-          "msg": "4464 bytes"
+          "msg": "4469 bytes"
         }
       ]
     },
@@ -2816,7 +2816,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 45,
+      "ms": 52,
       "verificaciones": [
         {
           "ok": true,
@@ -2870,7 +2870,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 45,
+      "ms": 56,
       "verificaciones": [
         {
           "ok": true,

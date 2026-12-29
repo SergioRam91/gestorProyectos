@@ -212,6 +212,15 @@ export default function EditorPlanilla({ params }: { params: Promise<{ id: strin
         </Aviso>
       )}
 
+      {!!p.advertenciasDuplicacion?.length && (
+        <Aviso tono="warning" className="mb-4">
+          <p className="font-medium">Posibles duplicaciones de costo</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-4">
+            {p.advertenciasDuplicacion.map((a, i) => <li key={i}>{a.mensaje}</li>)}
+          </ul>
+        </Aviso>
+      )}
+
       <div className="grid gap-5 2xl:grid-cols-[1fr_300px]">
         <Tabs defaultValue="items" className="min-w-0">
           <TabsList className="mb-4">

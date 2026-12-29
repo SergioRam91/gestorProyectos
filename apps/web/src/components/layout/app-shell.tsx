@@ -2,6 +2,7 @@
 import {
   BarChart3,
   Boxes,
+  HardHat,
   Building2,
   Calculator,
   ChevronsUpDown,
@@ -61,6 +62,7 @@ const NAV: { grupo: string; items: Item[] }[] = [
     grupo: 'Catálogo',
     items: [
       { href: '/catalogo/componentes', label: 'Componentes', icono: Boxes, permiso: 'catalogo.componente.ver' },
+      { href: '/catalogo/recursos', label: 'Recursos', icono: HardHat, permiso: 'catalogo.componente.ver' },
       { href: '/trazabilidad', label: 'Trazabilidad de costos', icono: BarChart3, permiso: 'catalogo.historial.ver' },
       { href: '/catalogo/maestros', label: 'Maestros', icono: Tags, permiso: 'catalogo.componente.ver' },
       { href: '/catalogo/indirectos', label: 'Gastos indirectos', icono: Receipt, permiso: 'indirectos.ver' },

@@ -31,6 +31,8 @@ import {
   ModalidadPoliza,
   ModoAnalisis,
   RubroCosto,
+  TipoRecurso,
+  EscenarioPrecio,
   TipoEscenario,
   TratamientoCredito,
   TratamientoDncp,
@@ -382,9 +384,18 @@ export const incotermSchema = z.object({
   estado: z.enum(EstadoRegistro).default('ACTIVO'),
 });
 
+/**
+ * Composición estándar de un servicio por recursos. `idRecurso` es un recurso del catálogo de recursos.
+ * `idComponente` solo se admite para conservar (o ajustar) una línea de la composición anterior a la reingeniería:
+ * no se pueden agregar componentes nuevos como recursos.
+ */
 export const recursosServicioSchema = z.object({
   recursos: z
-    .array(z.object({ idRecurso: id, cantidad: decimalStr({ positivo: true, max: MAXIMOS.cantidad, escala: 4 }) }))
+    .array(
+      z
+        .object({ idRecurso: idOpt, idComponente: idOpt, cantidad: decimalStr({ positivo: true, max: MAXIMOS.cantidad, escala: 4 }) })
+        .refine((r) => !!r.idRecurso !== !!r.idComponente, 'Indique un recurso del catálogo de recursos'),
+    )
     .max(200),
 });
 export const componenteFiltroSchema = paginacionSchema.extend({
@@ -464,7 +475,15 @@ export const itemComponenteEditarSchema = z.object({
   tasaIva: decimalStr({ min: 0, max: 100, escala: 2 }).optional(),
   porcentajeCreditoFiscal: pct100Opt().optional(),
 });
-export const recursoSnapshotEditarSchema = z.object({ cantidad: decimalStr({ positivo: true, max: MAXIMOS.cantidad, escala: 4 }) });
+/** Recurso de la copia de trabajo de un servicio en la planilla: nueva cantidad o restaurar uno quitado. */
+export const recursoSnapshotEditarSchema = z
+  .object({ cantidad: decimalStr({ positivo: true, max: MAXIMOS.cantidad, escala: 4 }).optional(), eliminado: z.literal(false).optional() })
+  .refine((d) => d.cantidad !== undefined || d.eliminado !== undefined, 'Indique la cantidad o restaure el recurso');
+/** Recurso del catálogo de recursos: línea directa de la planilla o agregado a la copia de un servicio. */
+export const recursoPlanillaSchema = z.object({
+  idRecurso: id,
+  cantidad: decimalStr({ positivo: true, max: MAXIMOS.cantidad, escala: 4 }).default('1'),
+});
 
 export const costoAdminSchema = z
   .object({
@@ -561,6 +580,8 @@ export const configuracionFinancieraSchema = z
     baseRetencionRenta: z.enum(BaseRetencionDncp).default('PRECIO_VENTA_NETO'),
     montoBaseRetencionRenta: importeFinOpt(),
     deduccionesRenta: importeFin().default('0'),
+    /** DIRECTO: los indirectos no integran la base del precio (se descuentan después). INTEGRAL: el precio los recupera. */
+    escenarioPrecio: z.enum(EscenarioPrecio).default('DIRECTO'),
     observaciones: txtOpt(2000),
   })
   .superRefine((v, ctx) => {
@@ -787,13 +808,21 @@ export const indConceptoSchema = z.object({
   tipoGasto: z.enum(TipoGastoIndirecto).default('ESPECIFICO'),
   condicionDefecto: z.enum(CondicionTributariaIndirecto).default('IVA_INCLUIDO'),
   tasaIvaDefecto: pct100Opt(),
+  /** Deducible para el impuesto a la renta (sujeto a validación contable; no depende de directo/indirecto). */
+  deducibleRenta: z.boolean().default(true),
   descripcion: txtOpt(1000),
   orden: z.coerce.number().int().min(1).max(999).default(1),
   estado: z.enum(EstadoRegistro).default('ACTIVO'),
 });
 export const departamentoSchema = z.object({ codigo: codigoInd, nombre: txt(150), estado: z.enum(EstadoRegistro).default('ACTIVO') });
 export const recursoInternoSchema = z.object({
+  codigo: z.string().trim().regex(/^[A-Z0-9][A-Z0-9-]{1,19}$/, 'Código: mayúsculas, dígitos y guiones (2 a 20)').optional(),
+  tipo: z.enum(TipoRecurso).default('HUMANO'),
   nombre: txt(200),
+  idUnidadMedida: idOpt,
+  rubroCosto: z.enum(RubroCosto).optional(),
+  condicionIva: z.enum(CondicionIva).optional(),
+  tasaIva: decimalStr({ min: 0, max: 100, escala: 2 }).optional(),
   puesto: txtOpt(150),
   idDepartamento: idOpt,
   idCategoria: idOpt,
@@ -802,12 +831,17 @@ export const recursoInternoSchema = z.object({
   estado: z.enum(EstadoRegistro).default('ACTIVO'),
 });
 /** Costo laboral del recurso (sensible). Costo por hora = costo laboral mensual total / horas productivas. */
+/**
+ * Costo de un recurso con su vigencia. Recurso humano: costo laboral mensual total y horas productivas (costo por
+ * hora = costo laboral ÷ horas productivas). Otros recursos: costo unitario por su unidad.
+ */
 export const recursoCostoSchema = z.object({
   vigenteDesde: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha inválida (AAAA-MM-DD)'),
   moneda: moneda.default('PYG'),
-  costoLaboralMensual: importeFin(true),
+  costoLaboralMensual: importeFin(true).optional(),
   desglose: z.array(z.object({ concepto: txt(100), importe: importeFin() })).max(20).optional().nullable(),
-  horasProductivas: horasMes,
+  horasProductivas: horasMes.optional(),
+  costoUnitario: importeFin().optional(),
   observaciones: txtOpt(1000),
 });
 export const politicaDistribucionSchema = z
@@ -850,6 +884,8 @@ export const gastoIndirectoSchema = z
     condicionTributaria: z.enum(CondicionTributariaIndirecto).optional(),
     tasaIva: pct100Opt(),
     porcentajeAcreditable: pct100Opt(),
+    /** Sin valor: el del concepto. */
+    deducibleRenta: z.boolean().optional(),
     cantidad: decimalOpt({ min: 0, max: MAXIMOS.cantidad, escala: 4 }),
     precioUnitario: importeFinOpt(),
     monto: importeFinOpt(),

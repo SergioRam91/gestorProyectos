@@ -57,7 +57,7 @@ export function AgregarComponente({ planilla, item, onCerrar }: { planilla: Plan
     <Dialog open onOpenChange={(v) => !v && onCerrar()}>
       <DialogContent title={`Agregar componente al ítem ${item.codigoItem}`} description={item.descripcion} className="max-w-2xl">
         {!elegido || !c ? (
-          <BuscadorComponentes onElegir={(x) => { setElegido(x.id); setAlt(null); }} excluir={item.componentes.map((x) => x.idComponente)} />
+          <BuscadorComponentes onElegir={(x) => { setElegido(x.id); setAlt(null); }} excluir={item.componentes.map((x) => x.idComponente).filter((x): x is number => x !== null)} />
         ) : (
           <div className="space-y-5 px-5 py-5">
             <button onClick={() => setElegido(null)} className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"><ArrowLeft className="size-3.5" /> Elegir otro</button>

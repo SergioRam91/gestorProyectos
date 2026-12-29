@@ -34,7 +34,7 @@ const consolidadoQuery = z.object({
   idDepartamento: z.coerce.number().int().positive().optional(),
   idTipoVenta: z.coerce.number().int().positive().optional(),
 });
-const todosQuery = z.object({ todos: z.enum(['true', 'false']).optional() });
+const todosQuery = z.object({ todos: z.enum(['true', 'false']).optional(), tipo: z.enum(['HUMANO', 'OPERATIVO', 'TECNICO', 'MATERIAL']).optional() });
 
 @ApiTags('Gastos indirectos')
 @Controller()
@@ -105,7 +105,7 @@ export class IndirectosController {
   @RequierePermiso('indirectos.ver')
   async recursos(@Query(zod(todosQuery)) q: z.infer<typeof todosQuery>, @UsuarioActual() u: UsuarioSesion) {
     const verCosto = this.permisos.tiene(await this.permisos.globales(u.id), 'indirectos.costo_laboral.ver');
-    return this.cat.recursos(verCosto, q.todos !== 'true');
+    return this.cat.recursos(verCosto, q.todos !== 'true', q.tipo);
   }
 
   @Post('indirectos/recursos')

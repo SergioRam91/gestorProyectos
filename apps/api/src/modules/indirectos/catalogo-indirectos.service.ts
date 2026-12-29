@@ -1,9 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, TipoRecurso } from '@prisma/client';
 import { costoPorHora, ErrorIndirectos } from '@erp/shared';
 import { Conflicto, NoEncontrado, ReglaNegocio } from '../../common/errores';
 import { PrismaService, Tx } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
+import { RecursosService } from '../recursos/recursos.service';
 
 type Datos = Record<string, any>;
 const fecha = (s: string) => new Date(`${s}T00:00:00Z`);
@@ -19,6 +20,7 @@ export class CatalogoIndirectosService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: AuditService,
+    private readonly recursosSvc: RecursosService,
   ) {}
 
   // ------------------------------------------------------------------ categorías y conceptos
@@ -108,127 +110,23 @@ export class CatalogoIndirectosService {
   }
 
   // ------------------------------------------------------------------ recursos internos
-  /** Lista de recursos. Sin el permiso de costo laboral solo se informa si tienen costo vigente (no los importes). */
-  async recursos(verCosto: boolean, soloActivos = false) {
-    const hoy = new Date();
-    const filas = await this.prisma.recursoInterno.findMany({
-      where: soloActivos ? { estado: 'ACTIVO' } : {},
-      orderBy: { nombre: 'asc' },
-      include: {
-        departamento: { select: { id: true, nombre: true } },
-        categoria: { select: { id: true, nombre: true, area: true } },
-        componente: { select: { id: true, codigoComponente: true, descripcion: true } },
-        costos: { orderBy: { vigenteDesde: 'desc' } },
-      },
-    });
-    return filas.map(({ costos, ...r }) => {
-      const vigente = costos.find((c) => c.vigenteDesde <= hoy && (!c.vigenteHasta || c.vigenteHasta >= hoy)) ?? null;
-      return {
-        ...r,
-        tieneCostoVigente: !!vigente,
-        costoVigente: verCosto && vigente ? this.costoPublico(vigente) : null,
-        historialCostos: verCosto ? costos.map((c) => this.costoPublico(c)) : null,
-      };
-    });
+  // El catálogo de recursos es único (módulo de recursos); estas rutas se conservan por compatibilidad.
+  recursos(verCosto: boolean, soloActivos = false, tipo?: TipoRecurso) {
+    return this.recursosSvc.listar({ soloActivos, tipo }, { costoLaboral: verCosto });
   }
-
-  private costoPublico(c: Prisma.RecursoCostoGetPayload<object>) {
-    return {
-      id: c.id,
-      vigenteDesde: iso(c.vigenteDesde),
-      vigenteHasta: iso(c.vigenteHasta),
-      moneda: c.moneda,
-      costoLaboralMensual: c.costoLaboralMensual.toString(),
-      desglose: c.desglose,
-      horasProductivas: c.horasProductivas.toString(),
-      costoHora: c.costoHora.toString(),
-      observaciones: c.observaciones,
-      fechaRegistro: c.fechaRegistro,
-    };
+  crearRecurso(d: Datos, idUsuario: number) {
+    return this.recursosSvc.crear(d, idUsuario);
   }
-
-  private async validarComponente(tx: Tx, idComponente: number | null | undefined) {
-    if (!idComponente) return;
-    const c = await tx.componente.findUnique({ where: { id: idComponente }, select: { tipoComponente: true } });
-    if (!c) throw new NoEncontrado('Componente', idComponente);
-    if (c.tipoComponente !== 'SERVICIO') throw new ReglaNegocio('Solo se puede vincular un componente de tipo servicio (mano de obra)', 'COMPONENTE_NO_SERVICIO');
+  editarRecurso(id: number, d: Datos) {
+    return this.recursosSvc.editar(id, d);
   }
-
-  async crearRecurso(d: Datos, idUsuario: number) {
-    return this.prisma.tx(async (tx) => {
-      await this.validarComponente(tx, d.idComponente);
-      const r = await tx.recursoInterno.create({ data: { ...(d as Prisma.RecursoInternoUncheckedCreateInput), creadoPor: idUsuario } });
-      await this.audit.registrar(tx, { entidad: 'RECURSO_INTERNO', idRegistro: r.id, accion: 'CREAR', despues: r });
-      return r;
-    });
+  /** Costo laboral desde la configuración de indirectos (requiere indirectos.costo_laboral.ver en la ruta). */
+  registrarCosto(idRecurso: number, d: Datos, idUsuario: number) {
+    return this.recursosSvc.registrarCosto(idRecurso, d, idUsuario, { costoLaboral: true, administrar: true });
   }
-
-  async editarRecurso(id: number, d: Datos) {
-    return this.prisma.tx(async (tx) => {
-      const antes = await tx.recursoInterno.findUnique({ where: { id } });
-      if (!antes) throw new NoEncontrado('Recurso interno', id);
-      await this.validarComponente(tx, d.idComponente);
-      const r = await tx.recursoInterno.update({ where: { id }, data: d });
-      await this.audit.registrar(tx, { entidad: 'RECURSO_INTERNO', idRegistro: id, accion: 'EDITAR', antes, despues: r });
-      return r;
-    });
-  }
-
-  /**
-   * Nuevo costo laboral (solo inserción). Cierra la vigencia del costo anterior el día previo. Las estimaciones ya
-   * registradas conservan el costo por hora que usaron (snapshot): no se recalculan.
-   */
-  async registrarCosto(idRecurso: number, d: Datos, idUsuario: number) {
-    let costoHora: string;
-    try {
-      costoHora = costoPorHora(d.costoLaboralMensual, d.horasProductivas);
-    } catch (e) {
-      if (e instanceof ErrorIndirectos) throw new ReglaNegocio(e.message, e.codigo);
-      throw e;
-    }
-    return this.prisma.tx(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('recurso-costo:' || ${idRecurso}::text))`;
-      if (!(await tx.recursoInterno.findUnique({ where: { id: idRecurso } }))) throw new NoEncontrado('Recurso interno', idRecurso);
-      const desde = fecha(d.vigenteDesde);
-      const posterior = await tx.recursoCosto.findFirst({ where: { idRecurso, vigenteDesde: { gte: desde } } });
-      if (posterior) throw new ReglaNegocio(`Ya existe un costo con vigencia desde ${iso(posterior.vigenteDesde)}; la nueva vigencia debe ser posterior`, 'VIGENCIA_SUPERPUESTA');
-      const abierto = await tx.recursoCosto.findFirst({ where: { idRecurso, vigenteHasta: null } });
-      if (abierto) await tx.recursoCosto.update({ where: { id: abierto.id }, data: { vigenteHasta: diaAnterior(d.vigenteDesde) } });
-      const c = await tx.recursoCosto.create({
-        data: {
-          idRecurso,
-          vigenteDesde: desde,
-          moneda: d.moneda,
-          costoLaboralMensual: d.costoLaboralMensual,
-          desglose: d.desglose ?? Prisma.JsonNull,
-          horasProductivas: d.horasProductivas,
-          costoHora,
-          observaciones: d.observaciones,
-          registradoPor: idUsuario,
-        },
-      });
-      // Auditoría sin importes (dato sensible): solo vigencia, horas y quién lo registró
-      await this.audit.registrar(tx, {
-        entidad: 'RECURSO_COSTO',
-        idRegistro: c.id,
-        accion: 'CREAR',
-        despues: { idRecurso, vigenteDesde: d.vigenteDesde, horasProductivas: d.horasProductivas, moneda: d.moneda, cierraVigencia: abierto?.id ?? null },
-      });
-      return this.costoPublico(c);
-    });
-  }
-
-  /** Costo vigente de un recurso en una fecha (snapshot para las horas). */
-  async costoVigente(tx: Tx | PrismaService, idRecurso: number, en: Date) {
-    const c = await tx.recursoCosto.findFirst({
-      where: { idRecurso, vigenteDesde: { lte: en }, OR: [{ vigenteHasta: null }, { vigenteHasta: { gte: en } }] },
-      orderBy: { vigenteDesde: 'desc' },
-    });
-    if (!c) {
-      const r = await tx.recursoInterno.findUnique({ where: { id: idRecurso }, select: { nombre: true } });
-      throw new ReglaNegocio(`El recurso ${r?.nombre ?? idRecurso} no tiene un costo laboral vigente al ${iso(en)}`, 'SIN_COSTO_VIGENTE');
-    }
-    return c;
+  /** Costo laboral vigente de un recurso humano en una fecha (snapshot para las horas). */
+  costoVigente(tx: Tx | PrismaService, idRecurso: number, en: Date) {
+    return this.recursosSvc.costoVigente(tx, idRecurso, en);
   }
 
   // ------------------------------------------------------------------ políticas de distribución

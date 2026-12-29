@@ -32,12 +32,38 @@ const pct = (v: string | null) => (v === null ? '—' : formatPorcentaje(Number(
 
 export function Objetivo({ r, moneda }: { r: ResultadoCompleto; moneda: string }) {
   const o = r.objetivo;
+  const antes = o.base === 'ANTES_DE_INDIRECTOS';
   return (
     <Aviso tono={o.cumple ? 'success' : 'warning'} icono={o.cumple ? CheckCircle2 : AlertTriangle}>
-      Utilidad deseada: <b>{etiqueta(o.criterio)}</b>
+      Utilidad deseada{antes ? ' (margen comercial, antes de gastos indirectos)' : ''}: <b>{etiqueta(o.criterio)}</b>
       {o.porcentaje ? <> {formatPorcentaje(o.porcentaje)}</> : null} = <Monto valor={o.utilidadObjetivo} moneda={moneda} />.{' '}
       {o.cumple ? 'Se alcanza' : 'NO se alcanza'} (diferencia <Monto valor={o.diferencia} moneda={moneda} />).
+      {antes && <> Después de los gastos indirectos la utilidad neta es <Monto valor={r.resultados.utilidadNeta} moneda={moneda} />.</>}
     </Aviso>
+  );
+}
+
+/** Cascada de resultado (§7.1): margen de contribución → resultado después de indirectos → utilidad neta. */
+export function CascadaResultado({ r, moneda }: { r: ResultadoCompleto; moneda: string }) {
+  const k = r.cascada;
+  const formula = (concepto: string) => r.pasos.find((p) => p.concepto === concepto)?.formula;
+  return (
+    <Card>
+      <CardHeader title="Margen de contribución y resultado" description={r.escenario.tipo === 'DIRECTO' ? 'Precio sobre costos directos: los gastos indirectos se descuentan después del margen.' : 'Precio integral: el precio recupera los gastos indirectos, que se descuentan una sola vez.'} />
+      <table className="w-full text-[13px]" data-testid="cascada">
+        <tbody>
+          <Fila concepto="Precio de venta neto" valor={k.precioNeto} moneda={moneda} grupo="PRECIO" />
+          <Fila signo="−" concepto="Costos directos económicos" formula="Costo directo de la planilla − su crédito fiscal proyectado" valor={k.costosDirectosEconomicos} moneda={moneda} grupo="COSTO" />
+          <Fila signo="=" concepto="Margen de contribución" formula={k.margenContribucionPct ? `${pct(k.margenContribucionPct)} del precio neto` : undefined} valor={k.margenContribucion} moneda={moneda} grupo="UTILIDAD" fuerte />
+          <Fila signo="−" concepto="Imprevistos, administración, pólizas y otros cargos" valor={k.otrosCargos} moneda={moneda} grupo="ADMINISTRACION" />
+          <Fila signo="=" concepto="Resultado antes de gastos indirectos" valor={k.resultadoAntesIndirectos} moneda={moneda} grupo="UTILIDAD" />
+          <Fila signo="−" concepto="Gastos indirectos económicos" formula={formula('Gastos indirectos económicos')} valor={k.gastosIndirectosEconomicos} moneda={moneda} grupo="COSTO" />
+          <Fila signo="=" concepto="Resultado después de gastos indirectos" formula="= utilidad antes de impuestos" valor={k.resultadoDespuesIndirectos} moneda={moneda} grupo="UTILIDAD" fuerte />
+          <Fila signo="−" concepto="Impuestos y retenciones definitivas" valor={(Number(k.resultadoDespuesIndirectos) - Number(k.utilidadNeta)).toFixed(4)} moneda={moneda} grupo="IMPUESTO" />
+          <Fila signo="=" concepto="Utilidad neta proyectada" formula={k.utilidadNetaPct ? `${pct(k.utilidadNetaPct)} del precio neto` : undefined} valor={k.utilidadNeta} moneda={moneda} grupo="UTILIDAD" fuerte />
+        </tbody>
+      </table>
+    </Card>
   );
 }
 
@@ -66,6 +92,7 @@ export function AnalisisRentabilidad({ r, moneda }: { r: ResultadoCompleto; mone
   return (
     <div className="space-y-4">
       <Leyenda />
+      <CascadaResultado r={r} moneda={moneda} />
       <div className="grid gap-5 xl:grid-cols-2">
         <Card>
           <CardHeader title="Estado de resultados proyectado" description="Ingresos netos de IVA. Las retenciones recuperables no se restan." />
@@ -105,6 +132,8 @@ export function AnalisisRentabilidad({ r, moneda }: { r: ResultadoCompleto; mone
               {f.retenciones.otras !== '0.0000' && <Fila signo="−" concepto="Otras retenciones" valor={f.retenciones.otras} moneda={moneda} grupo="RETENCION" />}
               <Fila signo="=" concepto="Importe efectivamente cobrado" valor={f.importeCobrado} moneda={moneda} grupo="FLUJO" fuerte />
               <Fila signo="−" concepto="Pagos a proveedores (con IVA)" valor={f.egresos.proveedores} moneda={moneda} grupo="COSTO" />
+              {f.egresos.indirectos !== '0.0000' && <Fila signo="−" concepto="Gastos indirectos" valor={f.egresos.indirectos} moneda={moneda} grupo="COSTO" />}
+              {f.egresos.imprevistos !== '0.0000' && <Fila signo="−" concepto="Reserva de imprevistos" valor={f.egresos.imprevistos} moneda={moneda} grupo="COSTO" />}
               <Fila signo="−" concepto="Administración" valor={f.egresos.administracion} moneda={moneda} grupo="ADMINISTRACION" />
               <Fila signo="−" concepto="Pólizas" valor={f.egresos.polizas} moneda={moneda} grupo="POLIZA" />
               {f.egresos.conceptos !== '0.0000' && <Fila signo="−" concepto="Otros conceptos" valor={f.egresos.conceptos} moneda={moneda} grupo="COSTO" />}

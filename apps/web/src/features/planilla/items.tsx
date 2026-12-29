@@ -10,6 +10,7 @@ import {
   GripVertical,
   MoreHorizontal,
   Ruler,
+  HardHat,
   TriangleAlert,
   PencilLine,
   Plus,
@@ -30,6 +31,7 @@ import { del, get, patch, post } from '@/lib/api';
 import type { Alternativa, ItemPlanilla, LineaPlanilla, Planilla, Presentacion } from '@/lib/tipos';
 import { cn } from '@/lib/utils';
 import { AgregarComponente } from './agregar-componente';
+import { AgregarRecurso } from './agregar-recurso';
 import { useMutacionPlanilla } from './comun';
 import { Importe, SelectorMoneda, tituloSubtotal, tituloUnitario } from './moneda';
 
@@ -96,6 +98,18 @@ function DatosFiscales({ planilla, linea, editable }: { planilla: Planilla; line
  */
 function Adquisicion({ planilla, linea, editable }: { planilla: Planilla; linea: LineaPlanilla; editable: boolean }) {
   const [abierto, setAbierto] = useState(false);
+  if (linea.tipoLinea === 'RECURSO') {
+    return (
+      <span className="block px-1 text-left">
+        <span className="block truncate">Catálogo de recursos</span>
+        <span className="mt-0.5 block text-xs text-muted-foreground">Costo vigente copiado al agregarlo</span>
+      </span>
+    );
+  }
+  return <AdquisicionComponente planilla={planilla} linea={linea} editable={editable} abierto={abierto} setAbierto={setAbierto} />;
+}
+
+function AdquisicionComponente({ planilla, linea, editable, abierto, setAbierto }: { planilla: Planilla; linea: LineaPlanilla; editable: boolean; abierto: boolean; setAbierto: (v: boolean) => void }) {
   const comp = linea.composicionSnapshot;
   const { data: alternativas } = useQuery({
     queryKey: ['alternativas', linea.idComponente],
@@ -241,7 +255,9 @@ function FilaComponente({ planilla, linea, editable, puedeCosto }: { planilla: P
   const [quitar, setQuitar] = useState(false);
   const m = useMutacionPlanilla(planilla.id, (b: object, h) => patch<Planilla>(`/item-componentes/${linea.id}`, b, h));
   const borrar = useMutacionPlanilla(planilla.id, (_: void, h) => del<Planilla>(`/item-componentes/${linea.id}`, h), 'Componente quitado');
-  const rec = useMutacionPlanilla(planilla.id, ({ id, cantidad }: { id: number; cantidad: string }, h) => patch<Planilla>(`/item-componente-recursos/${id}`, { cantidad }, h));
+  const rec = useMutacionPlanilla(planilla.id, ({ id, ...b }: { id: number; cantidad?: string; eliminado?: false }, h) => patch<Planilla>(`/item-componente-recursos/${id}`, b, h));
+  const quitarRec = useMutacionPlanilla(planilla.id, (id: number, h) => del<Planilla>(`/item-componente-recursos/${id}`, h), 'Recurso quitado del servicio');
+  const [agregarRec, setAgregarRec] = useState(false);
   useEffect(() => setCant(linea.cantidad), [linea.cantidad]);
   let preliminar = linea.costoTotal;
   let esPreliminar = false;
@@ -269,12 +285,16 @@ function FilaComponente({ planilla, linea, editable, puedeCosto }: { planilla: P
             )}
             <div className="min-w-0">
               <p className="text-[13px] leading-snug">
-                <Link href={`/catalogo/componentes/${linea.idComponente}`} className="num mr-2 text-xs font-medium text-muted-foreground hover:text-primary">{linea.codigoSnapshot}</Link>
+                <Link href={linea.tipoLinea === 'RECURSO' ? '/catalogo/recursos' : `/catalogo/componentes/${linea.idComponente}`} className="num mr-2 text-xs font-medium text-muted-foreground hover:text-primary">{linea.codigoSnapshot}</Link>
                 {linea.descripcionSnapshot}
               </p>
               <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                 {[linea.marcaSnapshot, linea.modeloSnapshot].filter(Boolean).join(' ')}
-                {linea.tipoSnapshot === 'SERVICIO' && <Badge tone="info" className="py-0"><Wrench />{servicio ? `${linea.recursos.length} recursos` : 'Servicio'}</Badge>}
+                {linea.tipoLinea === 'RECURSO' ? (
+                  <Badge tone="primary" className="py-0"><HardHat />{etiqueta(linea.tipoRecursoSnapshot)} · costo directo</Badge>
+                ) : (
+                  linea.tipoSnapshot === 'SERVICIO' && <Badge tone="info" className="py-0"><Wrench />{servicio ? `${linea.recursos.filter((r) => !r.eliminado).length} recursos${linea.recursos.some((r) => r.origen === 'AGREGADO' || r.eliminado || (r.cantidadOriginal !== null && Number(r.cantidadOriginal) !== Number(r.cantidad))) ? ' · personalizado' : ''}` : 'Servicio'}</Badge>
+                )}
                 <DatosFiscales planilla={planilla} linea={linea} editable={editable} />
               </p>
             </div>
@@ -321,29 +341,64 @@ function FilaComponente({ planilla, linea, editable, puedeCosto }: { planilla: P
         </td>
       </tr>
       {abierto &&
-        linea.recursos.map((r) => (
-          <tr key={r.id} className="border-b border-border/40 bg-subtle/50 text-xs text-muted-foreground">
-            <td />
-            <td className="py-1.5 pl-9 pr-2">
-              <span className="num mr-2">{r.codigoSnapshot}</span>
-              {r.descripcionSnapshot}
-            </td>
-            <td className="px-2">{r.monedaOriginal !== 'USD' && <span className="num">{formatMonto(r.costoUnitarioOriginal, r.monedaOriginal)}</span>}</td>
-            <td className="px-2">
-              <div className="flex items-center justify-end gap-1">
-                {editable && puedeCosto ? (
-                  <CampoEnLinea valor={r.cantidad} onGuardar={(v) => rec.mutate({ id: r.id, cantidad: v })} className="h-6 w-16 num text-right text-xs" ariaLabel={`Cantidad de ${r.codigoSnapshot}`} />
+        linea.recursos.map((r) => {
+          const cambio = r.cantidadOriginal !== null && Number(r.cantidadOriginal) !== Number(r.cantidad);
+          return (
+            <tr key={r.id} className={cn('border-b border-border/40 bg-subtle/50 text-xs text-muted-foreground', r.eliminado && 'opacity-60')}>
+              <td />
+              <td className="py-1.5 pl-9 pr-2">
+                <span className={cn(r.eliminado && 'line-through')}>
+                  <span className="num mr-2">{r.codigoSnapshot}</span>
+                  {r.descripcionSnapshot}
+                </span>
+                {r.origen === 'AGREGADO' && <Badge tone="primary" className="ml-2 py-0">Agregado</Badge>}
+                {r.eliminado && <Badge tone="outline" className="ml-2 py-0">Quitado</Badge>}
+                {cambio && !r.eliminado && <span className="ml-2 text-[11px]">estándar {formatCantidad(r.cantidadOriginal!)}</span>}
+              </td>
+              <td className="px-2">{r.monedaOriginal !== 'USD' && <span className="num">{formatMonto(r.costoUnitarioOriginal, r.monedaOriginal)}</span>}</td>
+              <td className="px-2">
+                <div className="flex items-center justify-end gap-1">
+                  {editable && puedeCosto && !r.eliminado ? (
+                    <CampoEnLinea valor={r.cantidad} onGuardar={(v) => rec.mutate({ id: r.id, cantidad: v })} className="h-6 w-16 num text-right text-xs" ariaLabel={`Cantidad de ${r.codigoSnapshot}`} />
+                  ) : (
+                    <span className="num">{formatCantidad(r.cantidad)}</span>
+                  )}
+                  <span className="w-7">{r.unidadMedidaSnapshot}</span>
+                </div>
+              </td>
+              <td className="num px-2 text-right">{formatMonto(r.costoUnitarioUsd)}</td>
+              <td className={cn('num px-2 text-right', r.eliminado && 'line-through')}>{formatMonto(r.costoTotalUsd)}</td>
+              <td className="px-2 text-[11px]">por unidad</td>
+              <td className="pr-2 text-right">
+                {editable && puedeCosto && (r.eliminado ? (
+                  <Button variant="ghost" size="icon-sm" onClick={() => rec.mutate({ id: r.id, eliminado: false })} aria-label={`Restaurar ${r.codigoSnapshot}`}><RotateCcw /></Button>
                 ) : (
-                  <span className="num">{formatCantidad(r.cantidad)}</span>
-                )}
-                <span className="w-7">{r.unidadMedidaSnapshot}</span>
-              </div>
-            </td>
-            <td className="num px-2 text-right">{formatMonto(r.costoUnitarioUsd)}</td>
-            <td className="num px-2 text-right">{formatMonto(r.costoTotalUsd)}</td>
-            <td colSpan={2} className="px-2 text-[11px]">por unidad</td>
-          </tr>
-        ))}
+                  <Button variant="ghost" size="icon-sm" onClick={() => quitarRec.mutate(r.id)} aria-label={`Quitar ${r.codigoSnapshot} del servicio`}><Trash2 /></Button>
+                ))}
+              </td>
+            </tr>
+          );
+        })}
+      {abierto && editable && puedeCosto && (
+        <tr className="border-b border-border/40 bg-subtle/50">
+          <td />
+          <td colSpan={7} className="py-1 pl-9">
+            <button onClick={() => setAgregarRec(true)} className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-primary hover:bg-primary-soft">
+              <Plus className="size-3.5" /> Agregar recurso al servicio
+            </button>
+          </td>
+        </tr>
+      )}
+      {agregarRec && (
+        <AgregarRecurso
+          planilla={planilla}
+          url={`/item-componentes/${linea.id}/recursos`}
+          titulo={`Agregar recurso a ${linea.codigoSnapshot}`}
+          descripcion="Se suma solo a esta planilla: la composición estándar del servicio en el catálogo no cambia."
+          excluir={linea.recursos.map((r) => r.idRecursoInterno).filter((x): x is number => x !== null)}
+          onCerrar={() => setAgregarRec(false)}
+        />
+      )}
       <Confirmar
         abierto={quitar}
         onAbierto={setQuitar}
@@ -459,6 +514,7 @@ function FilaItem({
   moviendo: boolean;
 }) {
   const [agregar, setAgregar] = useState(false);
+  const [agregarRecurso, setAgregarRecurso] = useState(false);
   const [eliminar, setEliminar] = useState(false);
   const editar = useMutacionPlanilla(planilla.id, (b: object, h) => patch<Planilla>(`/items/${item.id}`, b, h));
   const borrar = useMutacionPlanilla(planilla.id, (_: void, h) => del<Planilla>(`/items/${item.id}`, h), 'Ítem eliminado');
@@ -543,6 +599,7 @@ function FilaItem({
               </MenuTrigger>
               <MenuContent>
                 <MenuItem onSelect={() => setAgregar(true)}><Plus /> Agregar componente</MenuItem>
+                <MenuItem onSelect={() => setAgregarRecurso(true)}><HardHat /> Agregar recurso directo</MenuItem>
                 <MenuItem disabled={idx === 0} onSelect={() => mover.mutate(-1)}><ArrowUp /> Subir</MenuItem>
                 <MenuItem disabled={idx === total - 1} onSelect={() => mover.mutate(1)}><ArrowDown /> Bajar</MenuItem>
                 <MenuItem onSelect={() => editar.mutate({ estado: excluido ? 'ACTIVO' : 'EXCLUIDO' })}>
@@ -565,6 +622,9 @@ function FilaItem({
             <button onClick={() => setAgregar(true)} className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-primary hover:bg-primary-soft">
               <Plus className="size-3.5" /> Agregar componente
             </button>
+            <button onClick={() => setAgregarRecurso(true)} className="ml-1 inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-primary hover:bg-primary-soft">
+              <HardHat className="size-3.5" /> Agregar recurso
+            </button>
           </td>
         </tr>
       )}
@@ -573,6 +633,15 @@ function FilaItem({
       )}
       {destino && !destino.antes && <tr aria-hidden><td colSpan={8} className="h-0.5 bg-primary p-0" /></tr>}
       {agregar && <AgregarComponente planilla={planilla} item={item} onCerrar={() => setAgregar(false)} />}
+      {agregarRecurso && (
+        <AgregarRecurso
+          planilla={planilla}
+          url={`/items/${item.id}/recursos`}
+          titulo={`Agregar recurso al ítem ${item.codigoItem}`}
+          descripcion="Línea de costo directo con un recurso del catálogo (horas, viáticos, transporte, materiales…), junto a los bienes y servicios del ítem."
+          onCerrar={() => setAgregarRecurso(false)}
+        />
+      )}
       <Confirmar
         abierto={eliminar}
         onAbierto={setEliminar}

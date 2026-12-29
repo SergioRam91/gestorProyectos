@@ -83,6 +83,22 @@ export function FormConfiguracion({
         </div>
       </Card>
       <Card>
+        <CardHeader title="Formación del precio" description="Define si el precio recupera los gastos indirectos del proyecto. En ambos casos los indirectos se descuentan una sola vez del resultado." />
+        <div className={cn(grid, 'p-4')}>
+          <Field label="Escenario de precio" error={errores.escenarioPrecio}>
+            <Select value={txt('escenarioPrecio') || 'DIRECTO'} disabled={soloLectura} onChange={(e) => set('escenarioPrecio', e.target.value)}>
+              <option value="DIRECTO">Precio sobre costos directos</option>
+              <option value="INTEGRAL">Precio integral (recupera los indirectos)</option>
+            </Select>
+          </Field>
+          <p className={cn('text-xs text-muted-foreground', compacto ? 'sm:col-span-1' : 'sm:col-span-3', 'self-center')}>
+            {(txt('escenarioPrecio') || 'DIRECTO') === 'DIRECTO'
+              ? 'La utilidad deseada se aplica sobre los costos directos (margen comercial). Los gastos indirectos no integran el precio: se restan del margen de contribución y reducen la utilidad neta.'
+              : 'PV neto = costos directos + gastos indirectos + reserva + administración + pólizas + utilidad deseada, resuelto matemáticamente cuando hay porcentajes sobre el precio.'}
+          </p>
+        </div>
+      </Card>
+      <Card>
         <CardHeader title="Utilidad deseada" />
         <div className={cn(grid, 'p-4')}>
           {select('criterioUtilidad', 'Criterio de rentabilidad', CriterioUtilidad)}

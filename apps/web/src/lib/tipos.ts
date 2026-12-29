@@ -133,13 +133,21 @@ export interface Componente {
   paisProcedencia: { id: number; nombre: string; codigo: string } | null;
   _count?: { precios: number; recursos: number; usosEnPlanillas: number };
   precios?: Precio[];
-  recursos?: { id: number; idRecurso: number; cantidad: Dec; recurso: Componente }[];
+  /** Composición de un servicio por recursos: recurso del catálogo (idRecursoInterno) o componente heredado (idRecurso). */
+  recursos?: {
+    id: number;
+    idRecurso: number | null;
+    idRecursoInterno: number | null;
+    cantidad: Dec;
+    recurso: Componente | null;
+    recursoInterno: { id: number; codigo: string; nombre: string; tipo: string; estado: string; unidadMedida: { abreviatura: string } | null } | null;
+  }[];
   usadoComoRecursoEn?: { servicio: { id: number; codigoComponente: string; descripcion: string } }[];
   desglose?: {
     error?: string;
     costoUnitarioUsd?: Dec;
     tipoCambio?: { valor: Dec; fecha: string } | null;
-    hojas?: { id: number; codigo: string; descripcion: string; unidad: string; cantidad: Dec; moneda: string; costoOriginal: Dec; costoUsd: Dec; subtotalUsd: Dec }[];
+    hojas?: { clase: 'RECURSO' | 'COMPONENTE'; tipoRecurso: string | null; id: number; codigo: string; descripcion: string; unidad: string; cantidad: Dec; moneda: string; costoOriginal: Dec; costoUsd: Dec; subtotalUsd: Dec }[];
   } | null;
 }
 
@@ -245,7 +253,11 @@ export interface ResultadoAdquisicionApi {
 export interface LineaPlanilla {
   id: number;
   idItem: number;
-  idComponente: number;
+  /** COMPONENTE: bien o servicio del catálogo maestro; RECURSO: recurso del catálogo de recursos (costo directo). */
+  tipoLinea: 'COMPONENTE' | 'RECURSO';
+  idComponente: number | null;
+  idRecursoInterno: number | null;
+  tipoRecursoSnapshot: string | null;
   orden: number;
   cantidad: Dec;
   codigoSnapshot: string;
@@ -293,6 +305,12 @@ export interface LineaPlanilla {
   composicionSnapshot: (Record<string, unknown> & { nombre?: string | null; proveedor?: string; conceptos?: { descripcion: string; categoria: string; total: string; iva: string; credito: string; computado: boolean; estado: string }[] }) | null;
   recursos: {
     id: number;
+    idRecursoInterno: number | null;
+    tipoRecursoSnapshot: string | null;
+    /** ESTANDAR: copiado de la composición del servicio; AGREGADO: incorporado en la planilla. */
+    origen: 'ESTANDAR' | 'AGREGADO';
+    cantidadOriginal: Dec | null;
+    eliminado: boolean;
     codigoSnapshot: string;
     descripcionSnapshot: string;
     unidadMedidaSnapshot: string;
@@ -374,6 +392,8 @@ export interface CostoAdmin {
 export interface Planilla {
   id: number;
   idProyecto: number;
+  /** Controles de duplicación (§11): servicios repetidos, recurso directo y en servicio, horas directas e indirectas. */
+  advertenciasDuplicacion?: { codigo: string; idItem: number | null; mensaje: string }[];
   codigoPlanilla: string;
   nombre: string;
   version: number;

@@ -222,6 +222,10 @@ export interface FilaComparacion {
   utilidadNeta: Dec | null;
   margenNeto: Dec | null;
   rentabilidadSobreCosto: Dec | null;
+  gastosIndirectos: Dec | null;
+  escenarioPrecio: 'DIRECTO' | 'INTEGRAL' | null;
+  margenContribucion: Dec | null;
+  resultadoDespuesIndirectos: Dec | null;
   flujoCaja: Dec | null;
   pendienteRecuperar: Dec | null;
   precioMinimoAceptable: Dec | null;
@@ -235,7 +239,7 @@ export const CAMPOS_CONFIG = [
   'porcentajeCreditoUniforme', 'excepcionesCredito', 'metodoImprevistos', 'porcentajeImprevistos', 'reservaAjustada', 'motivoAjusteReserva', 'retencionIvaAplica', 'porcentajeRetencionIva', 'baseRetencionIva', 'montoBaseRetencionIva',
   'condicionRetencionIva', 'rentaAplica', 'tasaRenta', 'baseRenta', 'montoBaseRenta', 'ajusteFiscalRenta',
   'retencionDncpAplica', 'porcentajeRetencionDncp', 'baseRetencionDncp', 'montoBaseRetencionDncp', 'tratamientoDncp',
-  'retencionRentaAplica', 'porcentajeRetencionRenta', 'baseRetencionRenta', 'montoBaseRetencionRenta', 'deduccionesRenta', 'observaciones',
+  'retencionRentaAplica', 'porcentajeRetencionRenta', 'baseRetencionRenta', 'montoBaseRetencionRenta', 'deduccionesRenta', 'escenarioPrecio', 'observaciones',
 ] as const;
 
 export function soloParametros(c: Partial<ConfiguracionFin>) {

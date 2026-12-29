@@ -170,10 +170,15 @@ try {
     await C('HK-NVR-16', { descripcion: 'NVR 16 canales 4K, 2 bahías HDD', tipoComponente: 'BIEN', costoUnitarioReferencia: '420', idUnidadMedida: un.u, idMarca: ids.m_Hikvision, modelo: 'DS-7616NI-K2', idDistribuidor: ids.d_sec, idPaisProcedencia: pais.CN });
     await C('UB-USW-24P', { descripcion: 'Switch gestionable 24 puertos PoE+ 250 W', tipoComponente: 'BIEN', costoUnitarioReferencia: '379', idUnidadMedida: un.u, idMarca: ids.m_Ubiquiti, modelo: 'USW-24-POE', idDistribuidor: ids.d_may, idPaisProcedencia: pais.US });
     await C('UPS-3KVA', { descripcion: 'UPS online 3 kVA rack 2U', tipoComponente: 'BIEN', costoUnitarioReferencia: '1480', idUnidadMedida: un.u, idMarca: ids.m_APC, modelo: 'SRT3KRMXLI', idDistribuidor: ids.d_may, idPaisProcedencia: pais.US });
-    await C('HH-ING', { descripcion: 'Hora de ingeniero especialista', tipoComponente: 'SERVICIO', modoCosto: 'DIRECTO', costoUnitarioReferencia: '180000', monedaReferencia: 'PYG', idUnidadMedida: un.h });
-    await C('HH-TEC', { descripcion: 'Hora de técnico instalador', tipoComponente: 'SERVICIO', modoCosto: 'DIRECTO', costoUnitarioReferencia: '90000', monedaReferencia: 'PYG', idUnidadMedida: un.h });
-    await C('VIAT', { descripcion: 'Viáticos por persona y día', tipoComponente: 'SERVICIO', modoCosto: 'DIRECTO', costoUnitarioReferencia: '40', idUnidadMedida: un['día'] });
-    await C('TRANSP', { descripcion: 'Transporte de equipos y personal', tipoComponente: 'SERVICIO', modoCosto: 'DIRECTO', costoUnitarioReferencia: '650000', monedaReferencia: 'PYG', idUnidadMedida: un.gl });
+    // Recursos (catálogo propio, separado de los bienes y servicios que se venden): costo laboral ÷ horas productivas
+    const R = async (cod, d, costo) => {
+      ids[cod] = (await api('POST', '/recursos', { codigo: cod, ...d })).id;
+      await api('POST', `/recursos/${ids[cod]}/costos`, { vigenteDesde: '2026-01-01', ...costo });
+    };
+    await R('HH-ING', { tipo: 'HUMANO', nombre: 'Hora de ingeniero especialista' }, { moneda: 'PYG', costoLaboralMensual: '28800000', horasProductivas: '160' });
+    await R('HH-TEC', { tipo: 'HUMANO', nombre: 'Hora de técnico instalador' }, { moneda: 'PYG', costoLaboralMensual: '14400000', horasProductivas: '160' });
+    await R('VIAT', { tipo: 'OPERATIVO', nombre: 'Viáticos por persona y día', idUnidadMedida: un['día'], rubroCosto: 'VIATICOS', condicionIva: 'NO_GRAVADO' }, { moneda: 'USD', costoUnitario: '40' });
+    await R('TRANSP', { tipo: 'OPERATIVO', nombre: 'Transporte de equipos y personal', idUnidadMedida: un.gl, rubroCosto: 'TRANSPORTE' }, { moneda: 'PYG', costoUnitario: '650000' });
     await C('SRV-INST-FW', { descripcion: 'Instalación y configuración de firewall', tipoComponente: 'SERVICIO', modoCosto: 'POR_RECURSOS', idUnidadMedida: un.gl });
     await C('SRV-INST-CCTV', { descripcion: 'Instalación de sistema CCTV (por cámara)', tipoComponente: 'SERVICIO', modoCosto: 'POR_RECURSOS', idUnidadMedida: un.u });
     await api('PUT', `/componentes/${ids.FG50}/precios`, { idDistribuidor: ids.d_tech, costoAdquisicion: '620', moneda: 'USD', codigoProveedor: 'FG-50G-BDL' });
@@ -186,12 +191,12 @@ try {
     await page.goto(`${BASE}/catalogo/componentes/${ids['SRV-INST-FW']}`);
     for (const [cod, cant] of [['HH-ING', '8'], ['HH-TEC', '4'], ['VIAT', '1']]) {
       await page.getByRole('button', { name: 'Agregar recurso' }).first().click();
-      await page.getByLabel('Buscar componente').fill(cod);
-      await page.getByRole('option').filter({ hasText: cod }).first().click();
+      await page.getByRole('dialog').getByLabel('Buscar recurso').fill(cod);
+      await page.getByRole('dialog').getByRole('button').filter({ hasText: cod }).first().click();
       await page.getByLabel(`Cantidad de ${cod}`).first().fill(cant);
     }
     await page.getByRole('button', { name: 'Guardar' }).first().click();
-    await page.getByText('Recursos guardados').waitFor();
+    await page.getByText('Composición guardada').waitFor();
     // 8 × 180.000/7.350 + 4 × 90.000/7.350 + 40 = 195,918368 + 48,979592 + 40
     await page.getByText('US$ 284,90').first().waitFor();
     await foto('catalogo-servicio-por-recursos');

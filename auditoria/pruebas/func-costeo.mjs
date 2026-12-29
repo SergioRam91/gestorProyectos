@@ -471,13 +471,22 @@ async function moduloH(ctx) {
   let srv;
   let tec;
   let viat;
-  await caso('H01-H03', M, 'RF 8.4', 'Crear servicio por recursos y asociar varios recursos', 'servicio_recurso con 3 filas', async (v) => {
-    tec = (await A.post('/componentes', { codigoComponente: 'HH-TEC', descripcion: 'Hora técnico', tipoComponente: 'SERVICIO', modoCosto: 'DIRECTO', costoUnitarioReferencia: '90000', monedaReferencia: 'PYG', idUnidadMedida: ctx.un.h })).body.id;
-    viat = (await A.post('/componentes', { codigoComponente: 'VIAT', descripcion: 'Viático', tipoComponente: 'SERVICIO', modoCosto: 'DIRECTO', costoUnitarioReferencia: '40', idUnidadMedida: ctx.un['día'] })).body.id;
+  // Catálogo de recursos (separado de los componentes que se venden): ingeniero 28.800.000 / 160 h = 180.000 por hora
+  const hoy = new Date().toISOString().slice(0, 10);
+  let ing;
+  const recurso = async (d, costo) => {
+    const id = (await A.post('/recursos', d)).body.id;
+    await A.post(`/recursos/${id}/costos`, { vigenteDesde: '2026-01-01', ...costo });
+    return id;
+  };
+  await caso('H01-H03', M, 'RF 8.4 / §2', 'Crear servicio por recursos y asociar varios recursos del catálogo de recursos', 'servicio_recurso con 3 filas que referencian recursos', async (v) => {
+    ing = await recurso({ codigo: 'AUD-ING', tipo: 'HUMANO', nombre: 'Hora ingeniero' }, { moneda: 'PYG', costoLaboralMensual: '28800000', horasProductivas: '160' });
+    tec = await recurso({ codigo: 'AUD-TEC', tipo: 'HUMANO', nombre: 'Hora técnico' }, { moneda: 'PYG', costoLaboralMensual: '14400000', horasProductivas: '160' });
+    viat = await recurso({ codigo: 'AUD-VIAT', tipo: 'OPERATIVO', nombre: 'Viático', idUnidadMedida: ctx.un['día'], condicionIva: 'NO_GRAVADO' }, { moneda: 'USD', costoUnitario: '40' });
     srv = (await A.post('/componentes', { codigoComponente: 'SRV-INST', descripcion: 'Instalación', tipoComponente: 'SERVICIO', modoCosto: 'POR_RECURSOS', idUnidadMedida: ctx.un.gl })).body.id;
     ctx.srv = srv;
-    const r = await A.put(`/componentes/${srv}/recursos`, { recursos: [{ idRecurso: ctx.hhIng, cantidad: '8' }, { idRecurso: tec, cantidad: '4' }, { idRecurso: viat, cantidad: '1' }] });
-    v(r.status === 200 && sql1(`SELECT count(*) FROM servicio_recurso WHERE id_servicio=:'p1'`, srv) === '3', `${r.status}`);
+    const r = await A.put(`/componentes/${srv}/recursos`, { recursos: [{ idRecurso: ing, cantidad: '8' }, { idRecurso: tec, cantidad: '4' }, { idRecurso: viat, cantidad: '1' }] });
+    v(r.status === 200 && sql1(`SELECT count(*) FROM servicio_recurso WHERE id_servicio=:'p1' AND id_recurso_interno IS NOT NULL`, srv) === '3', `${r.status}`);
     return { obtenido: `servicio ${srv}` };
   });
   // DEF-020: regla única (catálogo = planilla): cada recurso se redondea como una línea a 4 decimales y luego se suma
@@ -489,15 +498,15 @@ async function moduloH(ctx) {
     return { obtenido: `BD ${c}; esperado ${esperado.toFixed(6)}` };
   });
   await caso('H05', M, 'RF 8.4', 'Modificar cantidad de un recurso', 'Costo recalculado y en historial (RECALCULO_RECURSOS)', async (v) => {
-    await A.put(`/componentes/${srv}/recursos`, { recursos: [{ idRecurso: ctx.hhIng, cantidad: '10' }, { idRecurso: tec, cantidad: '4' }, { idRecurso: viat, cantidad: '1' }] });
+    await A.put(`/componentes/${srv}/recursos`, { recursos: [{ idRecurso: ing, cantidad: '10' }, { idRecurso: tec, cantidad: '4' }, { idRecurso: viat, cantidad: '1' }] });
     const esperado = linea(10, 180000).add(linea(4, 90000)).add(40);
     const c = sql1(`SELECT costo_unitario_referencia FROM componente WHERE id_componente=:'p1'`, srv);
     const h = sql1(`SELECT count(*) FROM historial_precio WHERE id_componente=:'p1' AND origen='RECALCULO_RECURSOS'`, srv);
     v(igual(c, esperado) && Number(h) >= 2, `BD ${c}/${esperado}; historial ${h}`);
     return { obtenido: `${c}` };
   });
-  await caso('H06', M, 'RF 8.4 propagación', 'Modificar el costo de un recurso propaga al servicio', 'Servicio recalculado', async (v) => {
-    await A.patch(`/componentes/${viat}`, { costoUnitarioReferencia: '50' });
+  await caso('H06', M, 'RF 8.4 propagación', 'Nueva vigencia de costo de un recurso propaga al servicio', 'Servicio recalculado', async (v) => {
+    await A.post(`/recursos/${viat}/costos`, { vigenteDesde: hoy, moneda: 'USD', costoUnitario: '50' });
     const esperado = linea(10, 180000).add(linea(4, 90000)).add(50);
     const c = sql1(`SELECT costo_unitario_referencia FROM componente WHERE id_componente=:'p1'`, srv);
     v(igual(c, esperado), `${c}/${esperado}`);
@@ -509,20 +518,17 @@ async function moduloH(ctx) {
     return { obtenido: resumen(r) };
   });
   await caso('H08', M, 'RF 8.4 anti-ciclos', 'Servicio asociado consigo mismo', '422 (API) y rechazo en BD', async (v) => {
-    const r = await A.put(`/componentes/${srv}/recursos`, { recursos: [{ idRecurso: srv, cantidad: '1' }] });
+    const r = await A.put(`/componentes/${srv}/recursos`, { recursos: [{ idComponente: srv, cantidad: '1' }] });
     const e = sqlError(`INSERT INTO servicio_recurso (id_servicio, id_recurso, cantidad) VALUES (${srv}, ${srv}, 1)`);
     v(r.status === 422 && e, `${r.status}; SQL ${e}`);
     v(sql1(`SELECT count(*) FROM servicio_recurso WHERE id_servicio=:'p1'`, srv) === '3', 'recursos previos conservados tras el rechazo (rollback)');
     return { obtenido: `${r.status}; ${e}` };
   });
-  await caso('H09', M, 'RF 8.4 anti-ciclos', 'Referencias circulares entre servicios (A→B→A, A→B→C→A)', '422 y estructura intacta', async (v) => {
+  await caso('H09', M, 'RF 8.4 / §2 anti-ciclos', 'Un servicio no se compone de otros servicios ni de componentes del catálogo maestro (sin ciclos posibles)', '422 RECURSO_NO_CATALOGO y estructura intacta', async (v) => {
     const b = (await A.post('/componentes', { codigoComponente: 'SRV-B', descripcion: 'B', tipoComponente: 'SERVICIO', modoCosto: 'POR_RECURSOS', idUnidadMedida: ctx.un.gl })).body.id;
-    const c = (await A.post('/componentes', { codigoComponente: 'SRV-C', descripcion: 'C', tipoComponente: 'SERVICIO', modoCosto: 'POR_RECURSOS', idUnidadMedida: ctx.un.gl })).body.id;
-    await A.put(`/componentes/${b}/recursos`, { recursos: [{ idRecurso: srv, cantidad: '1' }] });
-    await A.put(`/componentes/${c}/recursos`, { recursos: [{ idRecurso: b, cantidad: '1' }] });
-    const r1 = await A.put(`/componentes/${srv}/recursos`, { recursos: [{ idRecurso: ctx.hhIng, cantidad: '10' }, { idRecurso: tec, cantidad: '4' }, { idRecurso: viat, cantidad: '1' }, { idRecurso: b, cantidad: '1' }] });
-    const r2 = await A.put(`/componentes/${srv}/recursos`, { recursos: [{ idRecurso: c, cantidad: '1' }] });
-    v(r1.status === 422 && r2.status === 422, `${r1.status}/${r2.status}`);
+    const r1 = await A.put(`/componentes/${b}/recursos`, { recursos: [{ idComponente: srv, cantidad: '1' }] });
+    const r2 = await A.put(`/componentes/${srv}/recursos`, { recursos: [{ idRecurso: ing, cantidad: '10' }, { idRecurso: tec, cantidad: '4' }, { idRecurso: viat, cantidad: '1' }, { idComponente: b, cantidad: '1' }] });
+    v(r1.status === 422 && r2.status === 422 && r1.body.codigo === 'RECURSO_NO_CATALOGO', `${r1.status}/${r2.status} ${r1.body.codigo}`);
     v(sql1(`SELECT count(*) FROM servicio_recurso WHERE id_servicio=:'p1'`, srv) === '3', 'estructura intacta');
     return { obtenido: `${r1.body.message} / ${r2.status}` };
   });
@@ -560,9 +566,9 @@ async function moduloH(ctx) {
   });
   await caso('H11', M, 'RF 7 / 8.4 histórico', 'Costos de recursos se conservan en la planilla', 'Cambiar costo del recurso no altera la planilla', async (v) => {
     const antes = sql(`SELECT costo_unitario_usd FROM item_componente_recurso WHERE id_item_componente=:'p1' ORDER BY 1`, ctx.lineaSrv).join(',');
-    await A.patch(`/componentes/${ctx.hhIng}`, { costoUnitarioReferencia: '250000' });
+    // Nueva vigencia del costo laboral (40.000.000 / 160 = 250.000 por hora): la planilla conserva su snapshot
+    await A.post(`/recursos/${ing}/costos`, { vigenteDesde: hoy, moneda: 'PYG', costoLaboralMensual: '40000000', horasProductivas: '160' });
     const despues = sql(`SELECT costo_unitario_usd FROM item_componente_recurso WHERE id_item_componente=:'p1' ORDER BY 1`, ctx.lineaSrv).join(',');
-    await A.patch(`/componentes/${ctx.hhIng}`, { costoUnitarioReferencia: '180000' });
     v(antes === despues, `${antes} vs ${despues}`);
     return { obtenido: 'desglose intacto' };
   });

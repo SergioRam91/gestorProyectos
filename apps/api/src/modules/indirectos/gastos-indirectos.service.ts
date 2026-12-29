@@ -203,8 +203,9 @@ export class GastosIndirectosService {
       if (!d.horas?.length) throw new ReglaNegocio('Registre al menos un recurso con sus horas estimadas', 'HORAS_REQUERIDAS');
       condicion = 'NO_GRAVADO'; // las horas del personal propio no llevan IVA
       for (const [i, h] of (d.horas as Datos[]).entries()) {
-        const rec = await tx.recursoInterno.findUnique({ where: { id: h.idRecurso }, select: { estado: true, nombre: true } });
+        const rec = await tx.recursoInterno.findUnique({ where: { id: h.idRecurso }, select: { estado: true, nombre: true, tipo: true } });
         if (!rec) throw new NoEncontrado('Recurso interno', h.idRecurso);
+        if (rec.tipo !== 'HUMANO') throw new ReglaNegocio(`${rec.nombre} no es un recurso humano: las horas solo se asignan a personas`, 'RECURSO_NO_HUMANO');
         if (rec.estado !== 'ACTIVO') throw new ReglaNegocio(`El recurso ${rec.nombre} está inactivo`, 'RECURSO_INACTIVO');
         const c = await this.catalogo.costoVigente(tx, h.idRecurso, hoy());
         const costoHora = c.moneda === moneda ? c.costoHora.toString() : this.convertirTarifa(c.costoHora.toString(), c.moneda, moneda, tc);
@@ -260,6 +261,7 @@ export class GastosIndirectosService {
         condicionTributaria: condicion as Prisma.GastoIndirectoUncheckedCreateInput['condicionTributaria'],
         tasaIva: tasa,
         porcentajeAcreditable: d.porcentajeAcreditable ?? null,
+        deducibleRenta: d.deducibleRenta ?? concepto.deducibleRenta,
         idPlanilla: ref.idPlanilla,
         estCantidad: metodo === 'DIRECTO' ? (d.cantidad ?? null) : null,
         estPrecioUnitario: metodo === 'DIRECTO' ? (d.precioUnitario ?? null) : null,
@@ -343,6 +345,7 @@ export class GastosIndirectosService {
         condicionTributaria: g.condicionTributaria,
         tasaIva: s(g.tasaIva),
         porcentajeAcreditable: s(g.porcentajeAcreditable),
+        deducibleRenta: g.deducibleRenta,
         cantidad: s(g.estCantidad),
         precioUnitario: s(g.estPrecioUnitario),
         monto: g.metodo === 'DIRECTO' && g.estPrecioUnitario === null ? s(g.estMonto) : g.distBase === 'MANUAL' ? s(g.estMonto) : null,
@@ -477,6 +480,8 @@ export class GastosIndirectosService {
           vistos.add(l.id);
         } else {
           if (!h.idRecurso || !h.actividad) throw new ReglaNegocio('Las horas reales nuevas requieren recurso y actividad', 'DATOS_INCOMPLETOS');
+          const rec = await tx.recursoInterno.findUnique({ where: { id: h.idRecurso }, select: { tipo: true, nombre: true } });
+          if (rec && rec.tipo !== 'HUMANO') throw new ReglaNegocio(`${rec.nombre} no es un recurso humano: las horas solo se asignan a personas`, 'RECURSO_NO_HUMANO');
           const t = await tarifa(h.idRecurso);
           const nueva = await tx.gastoIndirectoHora.create({
             data: {
@@ -585,6 +590,7 @@ export class GastosIndirectosService {
           condicionTributaria: condicion,
           tasaIva: this.tasaDe(condicion, d.tasaIva, concepto),
           porcentajeAcreditable: d.porcentajeAcreditable ?? null,
+          deducibleRenta: d.deducibleRenta ?? concepto.deducibleRenta,
           idPlanilla: ref.idPlanilla,
           estTipoCambio: tc,
           justificacion: d.justificacion,
@@ -661,6 +667,14 @@ export class GastosIndirectosService {
    * Regla 9.1 / 1: el recurso está vinculado a un componente de mano de obra usado en una planilla del proyecto.
    * Una revisión ya registrada (REVISADA) se conserva.
    */
+  /** Revisión de duplicaciones disparada desde la planilla de costos (cambios en recursos y componentes directos). */
+  async revisarDuplicadosProyecto(tx: Tx, idProyecto: number) {
+    // Con los indirectos cerrados no se modifica nada (regla 9); la revisión se rehace al reabrir
+    const cierre = await tx.indirectosCierre.findUnique({ where: { idProyecto }, select: { estado: true } });
+    if (cierre?.estado === 'CERRADO') return;
+    return this.revisarDuplicados(tx, idProyecto);
+  }
+
   private async revisarDuplicados(tx: Tx, idProyecto: number) {
     const gastos = await tx.gastoIndirecto.findMany({
       where: { idProyecto, estado: { not: 'CANCELADO' } },
@@ -685,6 +699,27 @@ export class GastosIndirectosService {
         for (const h of g.horas) {
           const u = usados.find((x) => x.idComponente === h.recurso.idComponente);
           if (u) agregar(g.id, `${h.recurso.nombre} también es costo directo (componente ${u.codigoSnapshot} en ${u.item.planilla.codigoPlanilla} v${u.item.planilla.version})`);
+        }
+      }
+    }
+    // §6/§11: el mismo recurso humano tiene horas como costo directo (línea de recurso o recurso de un servicio)
+    const idsRecursos = [...new Set(gastos.flatMap((g) => g.horas.map((h) => h.idRecurso)))];
+    if (idsRecursos.length) {
+      const enPlanilla = { item: { estado: 'ACTIVO' as const, planilla: { idProyecto, estado: { not: 'ANULADA' as const } } } };
+      const lineas = await tx.itemComponente.findMany({
+        where: { idRecursoInterno: { in: idsRecursos }, ...enPlanilla },
+        select: { idRecursoInterno: true, item: { select: { codigoItem: true, planilla: { select: { codigoPlanilla: true, version: true } } } } },
+      });
+      const enServicios = await tx.itemComponenteRecurso.findMany({
+        where: { idRecursoInterno: { in: idsRecursos }, eliminado: false, itemComponente: enPlanilla },
+        select: { idRecursoInterno: true, itemComponente: { select: { codigoSnapshot: true, item: { select: { planilla: { select: { codigoPlanilla: true, version: true } } } } } } },
+      });
+      for (const g of gastos) {
+        for (const h of g.horas) {
+          const l = lineas.find((x) => x.idRecursoInterno === h.idRecurso);
+          if (l) agregar(g.id, `${h.recurso.nombre} también tiene horas directas (ítem ${l.item.codigoItem} de ${l.item.planilla.codigoPlanilla} v${l.item.planilla.version})`);
+          const sv = enServicios.find((x) => x.idRecursoInterno === h.idRecurso);
+          if (sv) agregar(g.id, `${h.recurso.nombre} también es recurso del servicio ${sv.itemComponente.codigoSnapshot} en ${sv.itemComponente.item.planilla.codigoPlanilla} v${sv.itemComponente.item.planilla.version}`);
         }
       }
     }
@@ -748,6 +783,7 @@ export class GastosIndirectosService {
       condicionTributaria: g.condicionTributaria,
       tasaIva: s(g.tasaIva),
       porcentajeAcreditable: s(g.porcentajeAcreditable),
+      deducibleRenta: g.deducibleRenta,
       estimado: {
         cantidad: s(g.estCantidad),
         precioUnitario: s(g.estPrecioUnitario),
@@ -904,6 +940,7 @@ export class GastosIndirectosService {
     let cg = new Decimal(0);
     let pctPvn = new Decimal(0);
     let excluido = new Decimal(0);
+    let noDeducible = new Decimal(0);
     const costoHoras = gastos.filter((g) => g.metodo === 'HORAS' && g.categoria.cobertura === 'NINGUNA').reduce((t, g) => t.add(conv(g.estImporte.toString(), g.moneda)), new Decimal(0));
     const detalle: { id: number; area: string; categoria: string; concepto: string; descripcion: string; metodo: string; importe: string | null; pctPrecioNeto: string | null; iva: string; excluido: boolean }[] = [];
     const advertencias: string[] = [];
@@ -949,6 +986,8 @@ export class GastosIndirectosService {
         cp = cp.add(cpG);
         cg = cg.add(cgG);
         if (pct) pctPvn = pctPvn.add(pct);
+        // Gasto no deducible: su importe sin el IVA recuperable se suma a la base de la renta (§9)
+        if (!g.deducibleRenta && imp !== null) noDeducible = noDeducible.add(new Decimal(imp).sub(cpG));
       }
       detalle.push({ id: g.id, area: g.categoria.area, categoria: g.categoria.nombre, concepto: g.concepto.nombre, descripcion: g.descripcion, metodo: g.metodo, importe: imp, pctPrecioNeto: pct, iva: r4(ivaG), excluido: excl });
     }
@@ -962,6 +1001,7 @@ export class GastosIndirectosService {
       creditoSegunGasto: r4(cg),
       pctPrecioNeto: pctPvn.isZero() ? null : pctPvn.toString(),
       excluidoPorAdministracion: r4(excluido),
+      noDeducibleRenta: noDeducible.isZero() ? null : r4(noDeducible),
     };
     return { indirectos, detalle, advertencias, pendientes };
   }

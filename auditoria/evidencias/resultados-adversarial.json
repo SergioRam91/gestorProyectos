@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-12-29T14:58:05.037Z",
+  "fecha": "2026-12-29T19:20:02.379Z",
   "casos": [
     {
       "id": "AD01",
@@ -7,15 +7,15 @@
       "requisito": "Concurrencia",
       "descripcion": "Dos usuarios modifican simultáneamente la misma línea de una planilla",
       "esperado": "Detección de conflicto (versión/ETag) o, al menos, aviso al segundo usuario",
-      "obtenido": "200/409; final 2.0000; cabecera con revisión vieja 409",
+      "obtenido": "409/200; final 5.0000; cabecera con revisión vieja 409",
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 366,
+      "ms": 284,
       "verificaciones": [
         {
           "ok": true,
-          "msg": "ambas respuestas 200/409; valor final 2.0000; ninguna detectó el conflicto"
+          "msg": "ambas respuestas 409/200; valor final 5.0000; ninguna detectó el conflicto"
         }
       ]
     },
@@ -29,7 +29,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1509,
+      "ms": 1151,
       "verificaciones": [
         {
           "ok": true,
@@ -47,7 +47,7 @@
       "estado": "APROBADO",
       "evidencia": "La UI mantiene en caché el perfil 60 s (los botones pueden verse hasta refrescar), pero el backend rechaza de inmediato.",
       "defectos": [],
-      "ms": 485,
+      "ms": 342,
       "verificaciones": [
         {
           "ok": true,
@@ -65,7 +65,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1746,
+      "ms": 1702,
       "verificaciones": [
         {
           "ok": true,
@@ -81,9 +81,9 @@
       "esperado": "Sin duplicados",
       "obtenido": "ítems duplicados: 1; componentes: 1; planillas: 1; códigos de serie únicos: t",
       "estado": "APROBADO",
-      "evidencia": "respuestas ítems 409/201. Mismo defecto de raíz que D-AD04 (sin idempotencia). La UI deshabilita botones mientras guarda (ver UI-DOBLE).",
+      "evidencia": "respuestas ítems 201/409. Mismo defecto de raíz que D-AD04 (sin idempotencia). La UI deshabilita botones mientras guarda (ver UI-DOBLE).",
       "defectos": [],
-      "ms": 496,
+      "ms": 419,
       "verificaciones": [
         {
           "ok": true,
@@ -101,7 +101,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 639,
+      "ms": 521,
       "verificaciones": [
         {
           "ok": true,
@@ -123,15 +123,15 @@
       "requisito": "Creación simultánea de versiones",
       "descripcion": "5 solicitudes simultáneas de nueva versión y aprobación/anulación cruzadas",
       "esperado": "Exactamente 1 nueva versión; estados válidos; sin errores 500",
-      "obtenido": "nueva versión ×5: 201,422,422,422,422; versiones 2; aprobar v2 / anular v1 simultáneo: 422/201 → 1:ANULADA, 2:EN_REVISION",
+      "obtenido": "nueva versión ×5: 422,201,422,422,422; versiones 2; aprobar v2 / anular v1 simultáneo: 422/201 → 1:ANULADA, 2:EN_REVISION",
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 513,
+      "ms": 437,
       "verificaciones": [
         {
           "ok": true,
-          "msg": "201,422,422,422,422; versiones 2"
+          "msg": "422,201,422,422,422; versiones 2"
         },
         {
           "ok": true,
@@ -149,7 +149,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 595,
+      "ms": 468,
       "verificaciones": [
         {
           "ok": true,
@@ -167,7 +167,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 698,
+      "ms": 532,
       "verificaciones": [
         {
           "ok": true,
@@ -189,7 +189,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 879,
+      "ms": 685,
       "verificaciones": [
         {
           "ok": true,
@@ -205,9 +205,9 @@
       "esperado": "Rechazo controlado (4xx) sin datos parciales; sin 500",
       "obtenido": "xlsx corrupto: 422; archivo vacío: 422; solo cabecera: 201; extensión no permitida: 422; sin columnas obligatorias: 422; 5001 filas: 422; punto y coma con comas en descripción: 422; tipo cambia de BIEN a SERVICIO: 422; inyección de fórmula: 422; servicio POR_RECURSOS con costo y moneda PYG: 422",
       "estado": "APROBADO",
-      "evidencia": "componentes 10024 → 10024",
+      "evidencia": "componentes 10021 → 10021",
       "defectos": [],
-      "ms": 2293,
+      "ms": 2188,
       "verificaciones": [
         {
           "ok": true,
@@ -237,7 +237,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 575,
+      "ms": 465,
       "verificaciones": [
         {
           "ok": true,
@@ -255,7 +255,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 239,
+      "ms": 201,
       "verificaciones": [
         {
           "ok": true,
@@ -273,7 +273,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 63016,
+      "ms": 62524,
       "verificaciones": [
         {
           "ok": true,
@@ -287,11 +287,11 @@
       "requisito": "Concurrencia de códigos",
       "descripcion": "Creación simultánea de 15 proyectos y de 5 componentes con el mismo código",
       "esperado": "Proyectos con códigos únicos sin errores; componentes: 1 creado, resto 409",
-      "obtenido": "proyectos: 201,201,201,201,201,201,201,201,201,201,201,201,201,201,201; componentes mismo código: 409,409,201,409,409",
+      "obtenido": "proyectos: 201,201,201,201,201,201,201,201,201,201,201,201,201,201,201; componentes mismo código: 409,409,409,409,201",
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 208,
+      "ms": 170,
       "verificaciones": [
         {
           "ok": true,
@@ -299,7 +299,7 @@
         },
         {
           "ok": true,
-          "msg": "componentes 409,409,201,409,409"
+          "msg": "componentes 409,409,409,409,201"
         }
       ]
     },
@@ -313,7 +313,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 480,
+      "ms": 363,
       "verificaciones": [
         {
           "ok": true,
@@ -331,7 +331,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 184,
+      "ms": 146,
       "verificaciones": [
         {
           "ok": true,
@@ -349,7 +349,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 79,
+      "ms": 62,
       "verificaciones": [
         {
           "ok": true,

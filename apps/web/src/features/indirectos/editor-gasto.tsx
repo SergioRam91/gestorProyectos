@@ -16,7 +16,7 @@ const vacio = (v: string) => (v.trim() === '' ? undefined : v.trim());
 const hoy = () => new Date().toISOString().slice(0, 10);
 
 export const useCatalogoIndirectos = () => useQuery({ queryKey: ['indirectos-catalogo'], queryFn: () => get<Categoria[]>('/indirectos/catalogo'), staleTime: 60_000 });
-export const useRecursosIndirectos = () => useQuery({ queryKey: ['indirectos-recursos'], queryFn: () => get<Recurso[]>('/indirectos/recursos'), staleTime: 60_000 });
+export const useRecursosIndirectos = () => useQuery({ queryKey: ['indirectos-recursos'], queryFn: () => get<Recurso[]>('/indirectos/recursos?tipo=HUMANO'), staleTime: 60_000 });
 
 interface FilaHoras {
   idRecurso: string;
@@ -43,6 +43,7 @@ export function EditorGasto({ vista, gasto, noPrevisto = false, onCerrar }: { vi
     condicionTributaria: gasto?.condicionTributaria ?? '',
     tasaIva: gasto?.tasaIva ?? '',
     porcentajeAcreditable: gasto?.porcentajeAcreditable ?? '',
+    deducibleRenta: gasto?.deducibleRenta === undefined ? '' : String(gasto.deducibleRenta),
     cantidad: gasto?.estimado.cantidad ?? '',
     precioUnitario: gasto?.estimado.precioUnitario ?? '',
     monto: gasto?.estimado.monto ?? '',
@@ -74,6 +75,7 @@ export function EditorGasto({ vista, gasto, noPrevisto = false, onCerrar }: { vi
         moneda: v.moneda,
         observaciones: vacio(v.observaciones),
         justificacion: vacio(v.justificacion),
+        deducibleRenta: v.deducibleRenta === '' ? undefined : v.deducibleRenta === 'true',
       };
       if (metodo === 'HORAS') {
         datos.horas = horas.map((h) => ({ idRecurso: Number(h.idRecurso), actividad: h.actividad, horas: h.horas }));
@@ -178,6 +180,13 @@ export function EditorGasto({ vista, gasto, noPrevisto = false, onCerrar }: { vi
               </Field>
               <Field label="% del IVA acreditable" hint="Se aplica solo con el criterio «según componentes» del análisis">
                 <Input className="num text-right" inputMode="decimal" value={v.porcentajeAcreditable} onChange={(e) => set('porcentajeAcreditable', e.target.value)} placeholder="100" />
+              </Field>
+              <Field label="Deducible para el impuesto a la renta" hint="Un gasto no deducible reduce la utilidad y se suma a la base imponible">
+                <Select value={v.deducibleRenta} onChange={(e) => set('deducibleRenta', e.target.value)}>
+                  <option value="">Predeterminado del concepto ({concepto?.deducibleRenta === false ? 'no' : 'sí'})</option>
+                  <option value="true">Sí</option>
+                  <option value="false">No</option>
+                </Select>
               </Field>
             </>
           )}
