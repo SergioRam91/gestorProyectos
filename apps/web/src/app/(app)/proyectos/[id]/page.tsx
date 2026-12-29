@@ -15,6 +15,7 @@ import {
   LayoutGrid,
   LibraryBig,
   Pencil,
+  Receipt,
   Ruler,
   ScrollText,
   Trash2,
@@ -34,6 +35,7 @@ import { Field, Input, Select, Textarea } from '@/components/ui/input';
 import { Codigo, Monto, PageHeader, Vacio } from '@/components/ui/misc';
 import { Dialog, DialogContent, DialogFooter, Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/overlay';
 import { useTcVigente, useUsuariosOpc } from '@/features/opciones';
+import { SeccionIndirectos } from '@/features/indirectos/seccion-proyecto';
 import { FormProyecto } from '@/features/proyectos/form-proyecto';
 import { del, get, post } from '@/lib/api';
 import { tiene } from '@/lib/sesion';
@@ -300,6 +302,7 @@ export default function FichaProyecto({ params }: { params: Promise<{ id: string
         <TabsList className="mb-5">
           <TabsTrigger value="resumen"><LayoutGrid /> Resumen</TabsTrigger>
           <TabsTrigger value="costeo"><Calculator /> Costeo</TabsTrigger>
+          {tiene(p.permisos, 'indirectos.ver') && <TabsTrigger value="indirectos"><Receipt /> Gastos indirectos</TabsTrigger>}
           <TabsTrigger value="equipo"><Users /> Equipo <span className="num text-xs text-muted-foreground">{p.miembros?.length}</span></TabsTrigger>
           <TabsTrigger value="actividad"><Activity /> Actividad</TabsTrigger>
         </TabsList>
@@ -361,6 +364,7 @@ export default function FichaProyecto({ params }: { params: Promise<{ id: string
           </div>
         </TabsContent>
         <TabsContent value="costeo"><TabCosteo p={p} /></TabsContent>
+        {tiene(p.permisos, 'indirectos.ver') && <TabsContent value="indirectos"><SeccionIndirectos idProyecto={p.id} permisos={p.permisos} /></TabsContent>}
         <TabsContent value="equipo"><TabEquipo p={p} /></TabsContent>
         <TabsContent value="actividad"><TabActividad id={p.id} /></TabsContent>
       </Tabs>

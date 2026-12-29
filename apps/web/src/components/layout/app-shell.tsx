@@ -21,6 +21,7 @@ import {
   ScrollText,
   ShieldCheck,
   Sun,
+  Receipt,
   Tags,
   Users,
   type LucideIcon,
@@ -62,6 +63,7 @@ const NAV: { grupo: string; items: Item[] }[] = [
       { href: '/catalogo/componentes', label: 'Componentes', icono: Boxes, permiso: 'catalogo.componente.ver' },
       { href: '/trazabilidad', label: 'Trazabilidad de costos', icono: BarChart3, permiso: 'catalogo.historial.ver' },
       { href: '/catalogo/maestros', label: 'Maestros', icono: Tags, permiso: 'catalogo.componente.ver' },
+      { href: '/catalogo/indirectos', label: 'Gastos indirectos', icono: Receipt, permiso: 'indirectos.ver' },
     ],
   },
   {
