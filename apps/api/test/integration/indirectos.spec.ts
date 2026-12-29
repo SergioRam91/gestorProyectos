@@ -210,6 +210,11 @@ describe('§13 casos 1 a 4 y 8: etapa de oferta e integración con el análisis'
     expect(x.indirectos).toMatchObject({ importe: '8000000.0000', porcentajeSobreCostoDirecto: '8.0000' });
     expect(a.resultado.gastosIndirectos).toBe('8000000');
     expect(a.resultado.detalle.indirectos).toHaveLength(4);
+    // El IVA de los indirectos no hace aparecer la planilla como modificada; sin % de administración no se advierte cobertura
+    expect(a.costosDesactualizados).toBe(false);
+    expect(a.indirectosDesactualizados).toBe(false);
+    expect(a.vinculoPlanilla.estado).toBe('VIGENTE');
+    expect(x.advertencias.join(' ')).not.toMatch(/administración interna/);
   });
 
   it('crédito fiscal de indirectos según el criterio del análisis (automático: 300.000)', async () => {

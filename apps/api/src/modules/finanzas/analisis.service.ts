@@ -280,7 +280,9 @@ export class AnalisisService {
   private costosDesactualizados(a: AnalisisCompleto) {
     if (!a.resultado) return false;
     const c = this.costosEnMoneda(a);
-    return c.costoBruto !== r4(a.resultado.costoProyecto.toString()) || c.ivaIncluido !== r4(a.resultado.ivaIncluidoCostos.toString());
+    // El IVA contenido persistido incluye el de los gastos indirectos: la planilla solo aporta el de los costos directos
+    const ivaDirecto = new Decimal(a.resultado.ivaIncluidoCostos.toString()).sub(a.resultado.ivaIndirectos.toString());
+    return c.costoBruto !== r4(a.resultado.costoProyecto.toString()) || c.ivaIncluido !== r4(ivaDirecto);
   }
 
   /**
@@ -421,7 +423,7 @@ export class AnalisisService {
     const adv = [...ind.advertencias];
     const incluidos = ind.detalle.filter((x) => !x.excluido);
     const areas = new Set(incluidos.map((x) => x.area));
-    if (e.parametros.adminInterno.activo && (areas.has('ADMINISTRACION') || areas.has('ESTRUCTURA'))) {
+    if (e.parametros.adminInterno.activo && Number(e.parametros.adminInterno.porcentaje) > 0 && (areas.has('ADMINISTRACION') || areas.has('ESTRUCTURA'))) {
       adv.push('La administración interna (% del precio bruto) está activa y el proyecto tiene gastos indirectos de administración o estructura: verifique que el porcentaje no los cubra ya. Si los cubre, marque la categoría como cubierta por la administración para excluirla.');
     }
     if ((e.conceptos ?? []).some((c) => c.activo !== false && c.clasificacion === 'COSTO_DEFINITIVO') && incluidos.length) {

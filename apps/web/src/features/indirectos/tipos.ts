@@ -116,7 +116,7 @@ export interface Gasto {
   horas: LineaHoras[];
   documentos: Documento[];
   justificacion: string | null;
-  revision: { estado: 'NO_REQUERIDA' | 'PENDIENTE' | 'REVISADA'; motivo: string | null; comentario: string | null; revisadoPor: Persona | null; fecha: string | null };
+  revision: { estado: 'NINGUNA' | 'PENDIENTE' | 'REVISADA'; motivo: string | null; comentario: string | null; revisadoPor: Persona | null; fecha: string | null };
   observaciones: string | null;
   version: number;
   auditoria: { creadoPor: Persona | null; fechaCreacion: string; actualizadoPor: Persona | null; fechaActualizacion: string; confirmadoPor: Persona | null; fechaConfirmacion: string | null };

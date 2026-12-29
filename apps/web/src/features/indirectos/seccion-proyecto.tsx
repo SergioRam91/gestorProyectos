@@ -182,7 +182,7 @@ function DetalleGasto({ g, acciones }: { g: Gasto; acciones?: React.ReactNode })
               {g.distribucion.politica ? ` · política v${g.distribucion.politica.version}: ${g.distribucion.politica.descripcion}${g.distribucion.politica.documentoSustento ? ` (${g.distribucion.politica.documentoSustento})` : ''}` : ' · importe manual'}
             </p>
           )}
-          {g.revision.estado !== 'NO_REQUERIDA' && (
+          {g.revision.estado !== 'NINGUNA' && (
             <Aviso tono={g.revision.estado === 'PENDIENTE' ? 'danger' : 'success'} icono={g.revision.estado === 'PENDIENTE' ? AlertTriangle : ShieldCheck}>
               {g.revision.motivo}
               {g.revision.estado === 'REVISADA' && <> — Revisado por {persona(g.revision.revisadoPor)}: {g.revision.comentario}</>}
