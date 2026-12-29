@@ -25,7 +25,8 @@ export async function limpiarDatosNegocio(prisma: PrismaClient) {
       servicio_recurso, componente_distribuidor, componente, marca, distribuidor, tipo_cambio,
       sesion, codigo_recuperacion, intento_autenticacion, analisis_financiero, analisis_poliza, analisis_concepto,
       administracion_financiera, resultado_financiero, resultado_fiscal, configuracion_financiera,
-      solicitud_idempotente, parametro_estimacion_importacion RESTART IDENTITY CASCADE`);
+      solicitud_idempotente, parametro_estimacion_importacion, gasto_indirecto_documento, gasto_indirecto_hora, gasto_indirecto,
+      indirectos_cierre, politica_distribucion, recurso_costo, recurso_interno RESTART IDENTITY CASCADE`);
   await prisma.$executeRawUnsafe(`DELETE FROM incoterm WHERE codigo NOT IN ('EXW','FCA','FOB','CPT','CIP','CFR','CIF','DAP','DPU','DDP')`);
   await prisma.$executeRawUnsafe(`
     INSERT INTO parametro_estimacion_importacion (descripcion, modalidad, porcentaje)

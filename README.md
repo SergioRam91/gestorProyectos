@@ -125,11 +125,12 @@ Servicios: `db` (PostgreSQL), `migrar` (migraciones + seed, se ejecuta una vez),
 
 | Suite | Comando | Qué verifica |
 |---|---|---|
-| Motores de cálculo (108) | `pnpm --filter @erp/shared test` | Pruebas matemáticas obligatorias 1–10 con valores calculados a mano, solver inverso, escenario imposible, IVA, retenciones, redondeo |
-| Integración API + PostgreSQL (137) | `pnpm --filter @erp/api test` | Integridad de BD, flujo completo, análisis financiero (prueba 11 de versionado, persistencia de bases y resultados) y regresión de cada hallazgo de la auditoría QA |
+| Motores de cálculo (135) | `pnpm --filter @erp/shared test` | Pruebas matemáticas obligatorias 1–10 con valores calculados a mano, solver inverso, escenario imposible, IVA, retenciones, redondeo |
+| Integración API + PostgreSQL (159) | `pnpm --filter @erp/api test` | Integridad de BD, flujo completo, análisis financiero (prueba 11 de versionado, persistencia de bases y resultados) y regresión de cada hallazgo de la auditoría QA |
 | Aceptación por la interfaz (23 pasos) | `./e2e/ejecutar.sh` | Los criterios de aceptación en un navegador real, incluido el análisis financiero, con capturas |
 | Adquisición y análisis por proyecto (E2E) | `E2E_SCRIPT=adquisicion ./e2e/ejecutar.sh` | Formulario de 8 secciones, elección de alternativa en la planilla, calidad del costo, escenario desactualizado y proyección con la versión vigente |
 | Mejoras del costeo (E2E) | `E2E_SCRIPT=mejoras ./e2e/ejecutar.sh` | Visualización de moneda, consolidación en Gs, arrastrar y soltar, presentación contractual por perfil, crédito personalizado, matriz de riesgos y resumen ejecutivo |
+| Gastos indirectos (E2E) | `E2E_SCRIPT=indirectos ./e2e/ejecutar.sh` | Catálogo, recursos y políticas, estimación por horas desde la interfaz, integración con el análisis (caso 8), etapa real, comparación y consolidado |
 | Regresión de la auditoría (237 casos) | `auditoria/pruebas/ejecutar-todo.sh` | Repite los escenarios que detectaron cada defecto (base aislada `erp_auditoria`) |
 
 Las pruebas de integración usan la base `erp_test` (`apps/api/.env.test`); la prueba E2E recrea su propia base `erp_e2e`. Ninguna toca la base de desarrollo.
@@ -191,6 +192,15 @@ Una empresa tiene N proyectos. Un proyecto puede no tener venta (etapa de análi
 - Modos: *utilidad deseada* (cálculo inverso con solver numérico: tramo lineal directo y bisección de respaldo, tolerancia y límite de iteraciones; detecta escenarios imposibles) y *presupuesto del cliente* (utilidad resultante, precio mínimo, margen de negociación).
 - Porcentajes configurables en tres niveles: predeterminado → proyecto → análisis (historial de cambios). Simulador y comparación de escenarios.
 - Fórmulas únicas en `packages/shared/src/finanzas/motor.ts` (decimal.js); el backend persiste resultados, bases y fórmulas utilizadas. Detalle: [`docs/financiero/`](docs/financiero/).
+
+### Gastos indirectos por proyecto
+- Sección *Gastos indirectos* del proyecto con cuatro subsecciones: configuración, estimación (oferta), registro real (cierre) y comparación. Configuración general en *Catálogo › Gastos indirectos*.
+- Cuatro áreas: administración, legal, preventa e ingeniería, y estructura. Tres métodos: **directo**, **horas** (horas × costo laboral mensual ÷ horas productivas, con snapshot del costo por hora) y **distribución** (cada concepto con su propia política versionada: nunca un único % para todo).
+- Desglose tributario por gasto (IVA incluido, discriminado, exento, no gravado, sin comprobante); el crédito reconocido lo decide el criterio del análisis.
+- En el análisis: **costo económico base = costo directo + indirectos**; costo ajustado = base + reserva (la reserva conserva su base). Las fórmulas de administración no cambian; una categoría cubierta por la administración se excluye.
+- La estimación confirmada nunca se sobrescribe. Desviación = real − estimado. Las posibles duplicaciones exigen revisión antes de confirmar, cerrar o aprobar el análisis.
+- El costo laboral es confidencial (`indirectos.costo_laboral.ver`). Roles nuevos: Administración y Legal.
+- Detalle: [`docs/indirectos/DIAGNOSTICO_Y_DISENO.md`](docs/indirectos/DIAGNOSTICO_Y_DISENO.md) e [`docs/indirectos/INFORME_IMPLEMENTACION.md`](docs/indirectos/INFORME_IMPLEMENTACION.md).
 
 ### Trazabilidad histórica de costos
 Para cada componente (*Catálogo › componente › Costos históricos*, o *Trazabilidad de costos*):

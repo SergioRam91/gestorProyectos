@@ -346,3 +346,53 @@ export function etiqueta(valor: string | null | undefined): string {
   if (!valor) return '';
   return ETIQUETAS[valor] ?? valor;
 }
+
+// --- Gastos indirectos por proyecto ---
+/** Área del gasto indirecto: agrupa los subtotales y define quién puede registrarlo. */
+export const AreaIndirecto = ['ADMINISTRACION', 'LEGAL', 'PREVENTA_INGENIERIA', 'ESTRUCTURA'] as const;
+export type AreaIndirecto = (typeof AreaIndirecto)[number];
+/** Política de exclusión: la categoría ya está cubierta por un cargo porcentual de administración del análisis. */
+export const CoberturaAdministracion = ['NINGUNA', 'INTERNA', 'EXTERNA'] as const;
+export type CoberturaAdministracion = (typeof CoberturaAdministracion)[number];
+export const MetodoAsignacionIndirecto = ['DIRECTO', 'HORAS', 'DISTRIBUCION'] as const;
+export type MetodoAsignacionIndirecto = (typeof MetodoAsignacionIndirecto)[number];
+/** ESPECIFICO: identificable con el proyecto; GENERAL: gasto de la empresa que se distribuye. */
+export const TipoGastoIndirecto = ['ESPECIFICO', 'GENERAL'] as const;
+export type TipoGastoIndirecto = (typeof TipoGastoIndirecto)[number];
+export const BaseDistribucionIndirecto = ['POOL_PERIODO', 'COSTO_DIRECTO', 'COSTO_HORAS', 'PRECIO_VENTA_NETO', 'VOLUMEN_PROYECTOS', 'IMPORTE_FIJO', 'MANUAL'] as const;
+export type BaseDistribucionIndirecto = (typeof BaseDistribucionIndirecto)[number];
+export const CondicionTributariaIndirecto = ['IVA_INCLUIDO', 'IVA_DISCRIMINADO', 'EXENTO', 'NO_GRAVADO', 'SIN_COMPROBANTE', 'OTRO'] as const;
+export type CondicionTributariaIndirecto = (typeof CondicionTributariaIndirecto)[number];
+export const OrigenGastoIndirecto = ['ESTIMADO', 'NO_PREVISTO'] as const;
+export type OrigenGastoIndirecto = (typeof OrigenGastoIndirecto)[number];
+export const EstadoGastoIndirecto = ['ESTIMADO', 'CONFIRMADO', 'EJECUTADO', 'NO_EJECUTADO', 'CANCELADO'] as const;
+export type EstadoGastoIndirecto = (typeof EstadoGastoIndirecto)[number];
+export const RevisionDuplicado = ['NINGUNA', 'PENDIENTE', 'REVISADA'] as const;
+export type RevisionDuplicado = (typeof RevisionDuplicado)[number];
+export const EstadoPoliticaDistribucion = ['BORRADOR', 'APROBADA', 'REEMPLAZADA'] as const;
+export type EstadoPoliticaDistribucion = (typeof EstadoPoliticaDistribucion)[number];
+export const EstadoCierreIndirectos = ['ABIERTO', 'CERRADO'] as const;
+export type EstadoCierreIndirectos = (typeof EstadoCierreIndirectos)[number];
+export const EtapaGastoIndirecto = ['ESTIMACION', 'REAL'] as const;
+export type EtapaGastoIndirecto = (typeof EtapaGastoIndirecto)[number];
+/** Estados del proyecto en que se habilita el registro de gastos reales (mientras los indirectos no estén cerrados). */
+export const ESTADOS_PROYECTO_REAL_INDIRECTOS: EstadoProyecto[] = ['EN_EJECUCION', 'CERRADO'];
+
+/** Etiquetas del módulo de gastos indirectos (separadas: ESTIMADO, MANUAL, etc. se repiten con otros enums). */
+export const ETIQUETAS_INDIRECTOS: Record<string, string> = {
+  ADMINISTRACION: 'Administración del proyecto', LEGAL: 'Gastos legales', PREVENTA_INGENIERIA: 'Preventa e ingeniería', ESTRUCTURA: 'Estructura y soporte corporativo',
+  NINGUNA: 'No cubierta', INTERNA: 'Cubierta por la administración interna', EXTERNA: 'Cubierta por la administración externa',
+  DIRECTO: 'Asignación directa', HORAS: 'Horas de trabajo', DISTRIBUCION: 'Distribución de gastos generales',
+  ESPECIFICO: 'Específico del proyecto', GENERAL: 'General de la empresa',
+  POOL_PERIODO: 'Gasto general del período × %', COSTO_DIRECTO: 'Costo directo del proyecto × %', COSTO_HORAS: 'Costo de las horas asignadas × %',
+  PRECIO_VENTA_NETO: 'Precio de venta neto × %', VOLUMEN_PROYECTOS: 'Participación en el volumen de proyectos', IMPORTE_FIJO: 'Importe fijo por proyecto', MANUAL: 'Distribución manual',
+  IVA_INCLUIDO: 'IVA incluido', IVA_DISCRIMINADO: 'IVA discriminado', EXENTO: 'Exento', NO_GRAVADO: 'No gravado', SIN_COMPROBANTE: 'Sin comprobante fiscal', OTRO: 'Otro tratamiento',
+  ESTIMADO: 'Estimado', NO_PREVISTO: 'No previsto', CONFIRMADO: 'Confirmado', EJECUTADO: 'Ejecutado', NO_EJECUTADO: 'No ejecutado', CANCELADO: 'Cancelado',
+  PENDIENTE: 'Revisión pendiente', REVISADA: 'Revisada',
+  BORRADOR: 'Borrador', APROBADA: 'Aprobada', REEMPLAZADA: 'Reemplazada', ABIERTO: 'Abierto', CERRADO: 'Cerrado',
+  ESTIMACION: 'Estimación', REAL: 'Real',
+};
+export function etiquetaIndirecto(valor: string | null | undefined): string {
+  if (!valor) return '';
+  return ETIQUETAS_INDIRECTOS[valor] ?? ETIQUETAS[valor] ?? valor;
+}

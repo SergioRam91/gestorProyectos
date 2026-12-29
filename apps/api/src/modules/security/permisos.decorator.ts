@@ -11,7 +11,9 @@ export type AlcanceProyecto =
   | 'analisis'
   | 'analisisPoliza'
   | 'analisisConcepto'
-  | 'analisisRiesgo';
+  | 'analisisRiesgo'
+  | 'gastoIndirecto'
+  | 'documentoIndirecto';
 
 export interface RequisitoPermiso {
   permiso: string;

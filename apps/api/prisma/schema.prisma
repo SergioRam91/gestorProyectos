@@ -467,6 +467,8 @@ model Proyecto {
   planillas          PlanillaCosto[]
   analisis           AnalisisFinanciero[]
   configuracionesFin ConfiguracionFinanciera[]
+  gastosIndirectos   GastoIndirecto[]
+  cierreIndirectos   IndirectosCierre?
 
   @@index([idEmpresa])
   @@index([idVenta])
@@ -518,6 +520,18 @@ model Usuario {
   analisisAnulados     AnalisisFinanciero[]      @relation("AnalisisAnulador")
   configuracionesFin   ConfiguracionFinanciera[]
   parametrosSistema    ParametroSistema[]
+  recursosInternos     RecursoInterno[]          @relation("RecursoInternoCreador")
+  costosRecurso        RecursoCosto[]            @relation("RecursoCostoRegistrador")
+  politicasCreadas     PoliticaDistribucion[]    @relation("PoliticaCreador")
+  politicasAprobadas   PoliticaDistribucion[]    @relation("PoliticaAprobador")
+  gastosIndCreados     GastoIndirecto[]          @relation("GastoIndCreador")
+  gastosIndEditados    GastoIndirecto[]          @relation("GastoIndEditor")
+  gastosIndConfirmados GastoIndirecto[]          @relation("GastoIndConfirmador")
+  gastosIndReales      GastoIndirecto[]          @relation("GastoIndRegistradorReal")
+  gastosIndRevisados   GastoIndirecto[]          @relation("GastoIndRevisor")
+  documentosIndirectos GastoIndirectoDocumento[] @relation("DocumentoIndSubidoPor")
+  cierresIndirectos    IndirectosCierre[]        @relation("CierreIndCerrador")
+  reaperturasInd       IndirectosCierre[]        @relation("CierreIndReabridor")
 
   @@map("usuario")
 }
@@ -668,6 +682,9 @@ model Moneda {
   conceptosAdquisicion  ConceptoCostoAdquisicion[]
   planillasConsolidadas PlanillaCosto[]
   riesgos               AnalisisRiesgo[]
+  costosRecurso         RecursoCosto[]
+  politicasDistribucion PoliticaDistribucion[]
+  gastosIndirectos      GastoIndirecto[]
 
   @@map("moneda")
 }
@@ -774,6 +791,7 @@ model Componente {
   usadoComoRecursoEn  ServicioRecurso[]        @relation("RecursoDeServicio")
   usosEnPlanillas     ItemComponente[]
   usosComoRecursoSnap ItemComponenteRecurso[]
+  recursosInternos    RecursoInterno[]
 
   @@index([tipoComponente, estado])
   @@index([idMarca])
@@ -1057,6 +1075,7 @@ model PlanillaCosto {
   items            CostoItem[]
   costosAdmin      CostoAdministrativo[] // solo histórico (LEGACY_V1)
   analisis         AnalisisFinanciero[]
+  gastosIndirectos GastoIndirecto[]
 
   @@unique([idProyecto, codigoPlanilla, version])
   // + trigger: una sola versión abierta (BORRADOR/EN_REVISION) y una sola APROBADA por serie
@@ -1514,6 +1533,9 @@ model ResultadoFinanciero {
   importeCobrado             Decimal  @map("importe_cobrado") @db.Decimal(20, 4)
   flujoCaja                  Decimal  @map("flujo_caja") @db.Decimal(20, 4)
   pendienteRecuperar         Decimal  @map("pendiente_recuperar") @db.Decimal(20, 4)
+  gastosIndirectos           Decimal  @default(0) @map("gastos_indirectos") @db.Decimal(20, 4)
+  ivaIndirectos              Decimal  @default(0) @map("iva_indirectos") @db.Decimal(20, 4)
+  creditoIndirectos          Decimal  @default(0) @map("credito_indirectos") @db.Decimal(20, 4)
   precioMinimoAceptable      Decimal? @map("precio_minimo_aceptable") @db.Decimal(20, 4)
   precioObjetivo             Decimal? @map("precio_objetivo") @db.Decimal(20, 4)
   metodoResolucion           String?  @map("metodo_resolucion") @db.VarChar(20)
@@ -1622,4 +1644,379 @@ model PerfilEntidadCombinacion {
 
   @@unique([idPerfil, idUnidad, idPresentacion], map: "uq_perfil_combinacion")
   @@map("perfil_entidad_combinacion")
+}
+
+// =============================================================================
+// GASTOS INDIRECTOS POR PROYECTO (2026-12)
+// Fórmulas: packages/shared/src/indirectos/motor.ts · docs/indirectos/DIAGNOSTICO_Y_DISENO.md
+// =============================================================================
+
+enum AreaIndirecto {
+  ADMINISTRACION
+  LEGAL
+  PREVENTA_INGENIERIA
+  ESTRUCTURA
+}
+
+enum CoberturaAdministracion {
+  NINGUNA
+  INTERNA
+  EXTERNA
+}
+
+enum MetodoAsignacionIndirecto {
+  DIRECTO
+  HORAS
+  DISTRIBUCION
+}
+
+enum TipoGastoIndirecto {
+  ESPECIFICO
+  GENERAL
+}
+
+enum BaseDistribucionIndirecto {
+  POOL_PERIODO
+  COSTO_DIRECTO
+  COSTO_HORAS
+  PRECIO_VENTA_NETO
+  VOLUMEN_PROYECTOS
+  IMPORTE_FIJO
+  MANUAL
+}
+
+enum CondicionTributariaIndirecto {
+  IVA_INCLUIDO
+  IVA_DISCRIMINADO
+  EXENTO
+  NO_GRAVADO
+  SIN_COMPROBANTE
+  OTRO
+}
+
+enum OrigenGastoIndirecto {
+  ESTIMADO
+  NO_PREVISTO
+}
+
+enum EstadoGastoIndirecto {
+  ESTIMADO
+  CONFIRMADO
+  EJECUTADO
+  NO_EJECUTADO
+  CANCELADO
+}
+
+enum RevisionDuplicado {
+  NINGUNA
+  PENDIENTE
+  REVISADA
+}
+
+enum EstadoPoliticaDistribucion {
+  BORRADOR
+  APROBADA
+  REEMPLAZADA
+}
+
+enum EstadoCierreIndirectos {
+  ABIERTO
+  CERRADO
+}
+
+enum EtapaGastoIndirecto {
+  ESTIMACION
+  REAL
+}
+
+model IndirectoCategoria {
+  id                 Int                     @id @default(autoincrement()) @map("id_categoria")
+  codigo             String                  @unique @db.VarChar(30)
+  nombre             String                  @db.VarChar(150)
+  area               AreaIndirecto
+  /// Política de exclusión: si la cubre un % de administración del análisis, sus gastos no suman al costo (sin doble cómputo).
+  cobertura          CoberturaAdministracion @default(NINGUNA)
+  descripcion        String?                 @db.VarChar(1000)
+  orden              Int                     @default(1)
+  estado             EstadoRegistro          @default(ACTIVO)
+  fechaCreacion      DateTime                @default(now()) @map("fecha_creacion") @db.Timestamptz(3)
+  fechaActualizacion DateTime                @updatedAt @map("fecha_actualizacion") @db.Timestamptz(3)
+
+  conceptos IndirectoConcepto[]
+  recursos  RecursoInterno[]
+  gastos    GastoIndirecto[]
+
+  @@map("indirecto_categoria")
+}
+
+model IndirectoConcepto {
+  id                 Int                          @id @default(autoincrement()) @map("id_concepto")
+  idCategoria        Int                          @map("id_categoria")
+  codigo             String                       @unique @db.VarChar(30)
+  nombre             String                       @db.VarChar(200)
+  metodo             MetodoAsignacionIndirecto
+  tipoGasto          TipoGastoIndirecto           @default(ESPECIFICO) @map("tipo_gasto")
+  condicionDefecto   CondicionTributariaIndirecto @default(IVA_INCLUIDO) @map("condicion_defecto")
+  tasaIvaDefecto     Decimal?                     @map("tasa_iva_defecto") @db.Decimal(9, 6)
+  descripcion        String?                      @db.VarChar(1000)
+  orden              Int                          @default(1)
+  estado             EstadoRegistro               @default(ACTIVO)
+  fechaCreacion      DateTime                     @default(now()) @map("fecha_creacion") @db.Timestamptz(3)
+  fechaActualizacion DateTime                     @updatedAt @map("fecha_actualizacion") @db.Timestamptz(3)
+
+  categoria IndirectoCategoria     @relation(fields: [idCategoria], references: [id])
+  politicas PoliticaDistribucion[]
+  gastos    GastoIndirecto[]
+
+  @@index([idCategoria])
+  @@map("indirecto_concepto")
+}
+
+model Departamento {
+  id                 Int            @id @default(autoincrement()) @map("id_departamento")
+  codigo             String         @unique @db.VarChar(30)
+  nombre             String         @db.VarChar(150)
+  estado             EstadoRegistro @default(ACTIVO)
+  fechaCreacion      DateTime       @default(now()) @map("fecha_creacion") @db.Timestamptz(3)
+  fechaActualizacion DateTime       @updatedAt @map("fecha_actualizacion") @db.Timestamptz(3)
+
+  recursos RecursoInterno[]
+
+  @@map("departamento")
+}
+
+/// Recurso interno (persona o puesto) cuyas horas se asignan a proyectos. El costo laboral es dato sensible.
+model RecursoInterno {
+  id                 Int            @id @default(autoincrement()) @map("id_recurso")
+  nombre             String         @db.VarChar(200)
+  puesto             String?        @db.VarChar(150)
+  idDepartamento     Int?           @map("id_departamento")
+  idCategoria        Int?           @map("id_categoria")
+  /// Componente de mano de obra del catálogo que representa al mismo recurso (control de duplicación 9.1).
+  idComponente       Int?           @map("id_componente")
+  estado             EstadoRegistro @default(ACTIVO)
+  observaciones      String?        @db.VarChar(1000)
+  creadoPor          Int            @map("creado_por")
+  fechaCreacion      DateTime       @default(now()) @map("fecha_creacion") @db.Timestamptz(3)
+  fechaActualizacion DateTime       @updatedAt @map("fecha_actualizacion") @db.Timestamptz(3)
+
+  departamento Departamento?        @relation(fields: [idDepartamento], references: [id])
+  categoria    IndirectoCategoria?  @relation(fields: [idCategoria], references: [id])
+  componente   Componente?          @relation(fields: [idComponente], references: [id])
+  creador      Usuario              @relation("RecursoInternoCreador", fields: [creadoPor], references: [id])
+  costos       RecursoCosto[]
+  horas        GastoIndirectoHora[]
+
+  @@index([idDepartamento])
+  @@index([idComponente])
+  @@map("recurso_interno")
+}
+
+/// Historial del costo laboral con vigencia (solo inserción; al registrar uno nuevo se cierra la vigencia del anterior).
+model RecursoCosto {
+  id                  Int       @id @default(autoincrement()) @map("id_recurso_costo")
+  idRecurso           Int       @map("id_recurso")
+  vigenteDesde        DateTime  @map("vigente_desde") @db.Date
+  vigenteHasta        DateTime? @map("vigente_hasta") @db.Date
+  moneda              String    @default("PYG") @db.Char(3)
+  costoLaboralMensual Decimal   @map("costo_laboral_mensual") @db.Decimal(20, 4)
+  /// Desglose opcional: salario, cargas sociales, aguinaldo, beneficios, etc.
+  desglose            Json?
+  horasProductivas    Decimal   @map("horas_productivas") @db.Decimal(9, 2)
+  costoHora           Decimal   @map("costo_hora") @db.Decimal(20, 6)
+  observaciones       String?   @db.VarChar(1000)
+  registradoPor       Int       @map("registrado_por")
+  fechaRegistro       DateTime  @default(now()) @map("fecha_registro") @db.Timestamptz(3)
+
+  recurso        RecursoInterno       @relation(fields: [idRecurso], references: [id])
+  monedaRef      Moneda               @relation(fields: [moneda], references: [codigo])
+  registrador    Usuario              @relation("RecursoCostoRegistrador", fields: [registradoPor], references: [id])
+  horasEstimadas GastoIndirectoHora[] @relation("HoraCostoEstimado")
+  horasReales    GastoIndirectoHora[] @relation("HoraCostoReal")
+
+  @@index([idRecurso, vigenteDesde])
+  @@map("recurso_costo")
+}
+
+/// Política de distribución de un gasto general: base, %, vigencia y sustento. Versionada; aprobada no se modifica.
+model PoliticaDistribucion {
+  id                Int                        @id @default(autoincrement()) @map("id_politica")
+  idConcepto        Int                        @map("id_concepto")
+  version           Int                        @default(1)
+  base              BaseDistribucionIndirecto
+  porcentaje        Decimal?                   @db.Decimal(9, 6)
+  montoPool         Decimal?                   @map("monto_pool") @db.Decimal(20, 4)
+  volumenTotal      Decimal?                   @map("volumen_total") @db.Decimal(20, 4)
+  importe           Decimal?                   @db.Decimal(20, 4)
+  moneda            String                     @default("PYG") @db.Char(3)
+  vigenteDesde      DateTime                   @map("vigente_desde") @db.Date
+  vigenteHasta      DateTime?                  @map("vigente_hasta") @db.Date
+  descripcion       String                     @db.VarChar(2000)
+  documentoSustento String?                    @map("documento_sustento") @db.VarChar(500)
+  estado            EstadoPoliticaDistribucion @default(BORRADOR)
+  idVersionAnterior Int?                       @unique @map("id_version_anterior")
+  creadoPor         Int                        @map("creado_por")
+  fechaCreacion     DateTime                   @default(now()) @map("fecha_creacion") @db.Timestamptz(3)
+  aprobadoPor       Int?                       @map("aprobado_por")
+  fechaAprobacion   DateTime?                  @map("fecha_aprobacion") @db.Timestamptz(3)
+
+  concepto         IndirectoConcepto     @relation(fields: [idConcepto], references: [id])
+  monedaRef        Moneda                @relation(fields: [moneda], references: [codigo])
+  versionAnterior  PoliticaDistribucion? @relation("VersionesPolitica", fields: [idVersionAnterior], references: [id])
+  versionSiguiente PoliticaDistribucion? @relation("VersionesPolitica")
+  creador          Usuario               @relation("PoliticaCreador", fields: [creadoPor], references: [id])
+  aprobador        Usuario?              @relation("PoliticaAprobador", fields: [aprobadoPor], references: [id])
+  gastos           GastoIndirecto[]
+
+  @@unique([idConcepto, version])
+  @@map("politica_distribucion")
+}
+
+/// Gasto indirecto de un proyecto: estimación (oferta) y registro real (cierre). La estimación nunca se sobrescribe
+/// una vez confirmada; la desviación se calcula (real − estimado), no se guarda salvo en el cierre.
+model GastoIndirecto {
+  id                    Int                          @id @default(autoincrement()) @map("id_gasto")
+  idProyecto            Int                          @map("id_proyecto")
+  idCategoria           Int                          @map("id_categoria")
+  idConcepto            Int                          @map("id_concepto")
+  metodo                MetodoAsignacionIndirecto
+  descripcion           String                       @db.VarChar(500)
+  proveedor             String?                      @db.VarChar(200)
+  responsable           String?                      @db.VarChar(200)
+  origen                OrigenGastoIndirecto         @default(ESTIMADO)
+  estado                EstadoGastoIndirecto         @default(ESTIMADO)
+  moneda                String                       @default("PYG") @db.Char(3)
+  condicionTributaria   CondicionTributariaIndirecto @map("condicion_tributaria")
+  tasaIva               Decimal?                     @map("tasa_iva") @db.Decimal(9, 6)
+  porcentajeAcreditable Decimal?                     @map("porcentaje_acreditable") @db.Decimal(9, 6)
+  // Estimación (oferta)
+  idPlanilla            Int?                         @map("id_planilla_costo") // origen del TC y del costo directo de referencia
+  estCantidad           Decimal?                     @map("est_cantidad") @db.Decimal(20, 4)
+  estPrecioUnitario     Decimal?                     @map("est_precio_unitario") @db.Decimal(20, 4)
+  estMonto              Decimal?                     @map("est_monto") @db.Decimal(20, 4) // ingresado (neto si IVA discriminado)
+  estImporte            Decimal                      @default(0) @map("est_importe") @db.Decimal(20, 4) // total con IVA
+  estBaseImponible      Decimal                      @default(0) @map("est_base_imponible") @db.Decimal(20, 4)
+  estIva                Decimal                      @default(0) @map("est_iva") @db.Decimal(20, 4)
+  estCreditoPotencial   Decimal                      @default(0) @map("est_credito_potencial") @db.Decimal(20, 4)
+  estCreditoGasto       Decimal                      @default(0) @map("est_credito_gasto") @db.Decimal(20, 4)
+  estTipoCambio         Decimal?                     @map("est_tipo_cambio") @db.Decimal(14, 4)
+  // Distribución (snapshot de la política aplicada)
+  idPolitica            Int?                         @map("id_politica")
+  distBase              BaseDistribucionIndirecto?   @map("dist_base")
+  distPorcentaje        Decimal?                     @map("dist_porcentaje") @db.Decimal(9, 6)
+  distMontoPool         Decimal?                     @map("dist_monto_pool") @db.Decimal(20, 4)
+  distVolumenTotal      Decimal?                     @map("dist_volumen_total") @db.Decimal(20, 4)
+  distMontoBase         Decimal?                     @map("dist_monto_base") @db.Decimal(20, 4)
+  // Real (cierre)
+  realCantidad          Decimal?                     @map("real_cantidad") @db.Decimal(20, 4)
+  realPrecioUnitario    Decimal?                     @map("real_precio_unitario") @db.Decimal(20, 4)
+  realMonto             Decimal?                     @map("real_monto") @db.Decimal(20, 4)
+  realImporte           Decimal?                     @map("real_importe") @db.Decimal(20, 4)
+  realBaseImponible     Decimal?                     @map("real_base_imponible") @db.Decimal(20, 4)
+  realIva               Decimal?                     @map("real_iva") @db.Decimal(20, 4)
+  realCreditoPotencial  Decimal?                     @map("real_credito_potencial") @db.Decimal(20, 4)
+  realTipoCambio        Decimal?                     @map("real_tipo_cambio") @db.Decimal(14, 4)
+  realFecha             DateTime?                    @map("real_fecha") @db.Date
+  realRegistradoPor     Int?                         @map("real_registrado_por")
+  realFechaRegistro     DateTime?                    @map("real_fecha_registro") @db.Timestamptz(3)
+  justificacion         String?                      @db.VarChar(2000)
+  // Control de duplicaciones
+  revisionDuplicado     RevisionDuplicado            @default(NINGUNA) @map("revision_duplicado")
+  motivoDuplicado       String?                      @map("motivo_duplicado") @db.VarChar(1000)
+  revisionComentario    String?                      @map("revision_comentario") @db.VarChar(2000)
+  revisadoPor           Int?                         @map("revisado_por")
+  fechaRevision         DateTime?                    @map("fecha_revision") @db.Timestamptz(3)
+  observaciones         String?                      @db.VarChar(2000)
+  orden                 Int                          @default(1)
+  version               Int                          @default(0) // bloqueo optimista
+  creadoPor             Int                          @map("creado_por")
+  fechaCreacion         DateTime                     @default(now()) @map("fecha_creacion") @db.Timestamptz(3)
+  actualizadoPor        Int?                         @map("actualizado_por")
+  fechaActualizacion    DateTime                     @updatedAt @map("fecha_actualizacion") @db.Timestamptz(3)
+  confirmadoPor         Int?                         @map("confirmado_por")
+  fechaConfirmacion     DateTime?                    @map("fecha_confirmacion") @db.Timestamptz(3)
+
+  proyecto    Proyecto                  @relation(fields: [idProyecto], references: [id])
+  categoria   IndirectoCategoria        @relation(fields: [idCategoria], references: [id])
+  concepto    IndirectoConcepto         @relation(fields: [idConcepto], references: [id])
+  monedaRef   Moneda                    @relation(fields: [moneda], references: [codigo])
+  planilla    PlanillaCosto?            @relation(fields: [idPlanilla], references: [id])
+  politica    PoliticaDistribucion?     @relation(fields: [idPolitica], references: [id])
+  creador     Usuario                   @relation("GastoIndCreador", fields: [creadoPor], references: [id])
+  editor      Usuario?                  @relation("GastoIndEditor", fields: [actualizadoPor], references: [id])
+  confirmador Usuario?                  @relation("GastoIndConfirmador", fields: [confirmadoPor], references: [id])
+  registrador Usuario?                  @relation("GastoIndRegistradorReal", fields: [realRegistradoPor], references: [id])
+  revisor     Usuario?                  @relation("GastoIndRevisor", fields: [revisadoPor], references: [id])
+  horas       GastoIndirectoHora[]
+  documentos  GastoIndirectoDocumento[]
+
+  @@index([idProyecto, estado])
+  @@index([idCategoria])
+  @@index([idConcepto])
+  @@map("gasto_indirecto")
+}
+
+model GastoIndirectoHora {
+  id                Int      @id @default(autoincrement()) @map("id_gasto_hora")
+  idGasto           Int      @map("id_gasto")
+  idRecurso         Int      @map("id_recurso")
+  actividad         String   @db.VarChar(300)
+  horasEstimadas    Decimal  @default(0) @map("horas_estimadas") @db.Decimal(12, 2)
+  costoHoraEstimado Decimal  @map("costo_hora_estimado") @db.Decimal(20, 6) // snapshot
+  idCostoEstimado   Int      @map("id_costo_estimado")
+  horasReales       Decimal? @map("horas_reales") @db.Decimal(12, 2)
+  costoHoraReal     Decimal? @map("costo_hora_real") @db.Decimal(20, 6) // snapshot del costo vigente en la fecha real
+  idCostoReal       Int?     @map("id_costo_real")
+  orden             Int      @default(1)
+
+  gasto         GastoIndirecto @relation(fields: [idGasto], references: [id], onDelete: Cascade)
+  recurso       RecursoInterno @relation(fields: [idRecurso], references: [id])
+  costoEstimado RecursoCosto   @relation("HoraCostoEstimado", fields: [idCostoEstimado], references: [id])
+  costoReal     RecursoCosto?  @relation("HoraCostoReal", fields: [idCostoReal], references: [id])
+
+  @@index([idGasto])
+  @@index([idRecurso])
+  @@map("gasto_indirecto_hora")
+}
+
+/// Comprobante del gasto (PDF o imagen, hasta 10 MB) guardado en la base de datos.
+model GastoIndirectoDocumento {
+  id            Int                 @id @default(autoincrement()) @map("id_documento")
+  idGasto       Int                 @map("id_gasto")
+  etapa         EtapaGastoIndirecto
+  tipo          String              @db.VarChar(60) // factura, recibo, contrato, ...
+  numero        String?             @db.VarChar(60)
+  fecha         DateTime?           @db.Date
+  nombreArchivo String              @map("nombre_archivo") @db.VarChar(255)
+  tipoMime      String              @map("tipo_mime") @db.VarChar(100)
+  tamano        Int
+  sha256        String              @db.Char(64)
+  contenido     Bytes
+  subidoPor     Int                 @map("subido_por")
+  fechaSubida   DateTime            @default(now()) @map("fecha_subida") @db.Timestamptz(3)
+
+  gasto   GastoIndirecto @relation(fields: [idGasto], references: [id])
+  usuario Usuario        @relation("DocumentoIndSubidoPor", fields: [subidoPor], references: [id])
+
+  @@index([idGasto])
+  @@map("gasto_indirecto_documento")
+}
+
+/// Cierre de los gastos indirectos de un proyecto: congela estimados, reales y desviaciones.
+model IndirectosCierre {
+  id               Int                    @id @default(autoincrement()) @map("id_cierre")
+  idProyecto       Int                    @unique @map("id_proyecto")
+  estado           EstadoCierreIndirectos @default(ABIERTO)
+  totales          Json?
+  cerradoPor       Int?                   @map("cerrado_por")
+  fechaCierre      DateTime?              @map("fecha_cierre") @db.Timestamptz(3)
+  reabiertoPor     Int?                   @map("reabierto_por")
+  fechaReapertura  DateTime?              @map("fecha_reapertura") @db.Timestamptz(3)
+  motivoReapertura String?                @map("motivo_reapertura") @db.VarChar(1000)
+
+  proyecto  Proyecto @relation(fields: [idProyecto], references: [id])
+  cerrador  Usuario? @relation("CierreIndCerrador", fields: [cerradoPor], references: [id])
+  reabridor Usuario? @relation("CierreIndReabridor", fields: [reabiertoPor], references: [id])
+
+  @@map("indirectos_cierre")
 }

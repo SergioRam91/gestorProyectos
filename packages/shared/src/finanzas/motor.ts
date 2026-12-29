@@ -229,6 +229,26 @@ export interface CostosDelAnalisis {
   reservaImprevistos?: string;
   /** Método con que se obtuvo la reserva (solo descriptivo, para los pasos). */
   metodoImprevistos?: MetodoImprevistos;
+  /** Gastos indirectos estimados del proyecto (módulo de indirectos), ya convertidos a la moneda del análisis. */
+  indirectos?: IndirectosDelAnalisis;
+}
+
+/**
+ * Gastos indirectos que integran el costo económico. Se suman al costo directo ANTES de la reserva de imprevistos
+ * (que conserva su propia base) y antes de la utilidad deseada. Su IVA se integra al cálculo general de IVA: el crédito
+ * se proyecta con el mismo criterio del análisis sobre el crédito POTENCIAL (solo gastos con comprobante fiscal).
+ */
+export interface IndirectosDelAnalisis {
+  /** Importe con IVA de los gastos cuyo monto no depende del precio. */
+  importe: string;
+  ivaIncluido: string;
+  creditoPotencial: string;
+  /** Crédito según el % acreditable de cada gasto (criterio SEGUN_COMPONENTES). */
+  creditoSegunGasto: string;
+  /** Σ % del precio de venta neto de las distribuciones con base PVN (se resuelven con el precio). */
+  pctPrecioNeto?: string | null;
+  /** Informativo: gastos excluidos por estar cubiertos por la administración porcentual. */
+  excluidoPorAdministracion?: string | null;
 }
 
 export interface ParametrosFinancieros {
@@ -310,16 +330,33 @@ export interface ResultadoAnalisis {
   costos: {
     /** Costo directo consolidado de la planilla (= costoProyecto). */
     costoProyecto: string;
+    /** Gastos indirectos del proyecto (incluidos los distribuidos sobre el precio neto). */
+    gastosIndirectos: string;
+    /** Costo económico base = costo directo + gastos indirectos. */
+    costoBase: string;
     reservaImprevistos: string;
     metodoImprevistos: MetodoImprevistos;
-    /** Costo directo + reserva de imprevistos: base de la formación del precio. */
+    /** Costo base + reserva de imprevistos: base de la formación del precio. */
     costoAjustado: string;
+    /** IVA contenido en costos directos e indirectos. */
     ivaIncluido: string;
+    ivaIndirectos: string;
+    /** Crédito fiscal proyectado total (directos + indirectos). */
     creditoFiscal: string;
+    creditoIndirectos: string;
     ivaNoRecuperable: string;
     costoEconomico: string;
     tratamientoCredito: TratamientoCredito;
   };
+  /** Indicadores informativos de gastos indirectos (null si el análisis no los incluye). */
+  indirectos: {
+    importe: string;
+    sobrePrecioNeto: string;
+    excluidoPorAdministracion: string;
+    porcentajeSobreCostoDirecto: string | null;
+    porcentajeSobreCostoEconomico: string | null;
+    porcentajeSobrePrecioNeto: string | null;
+  } | null;
   administracion: {
     interna: { activo: boolean; porcentaje: string; base: typeof BASE_ADMIN_INTERNO; baseUtilizada: string; importe: string };
     externa: { activo: boolean; porcentaje: string; base: typeof BASE_ADMIN_EXTERNO; baseUtilizada: string; importe: string };
@@ -367,7 +404,7 @@ export interface ResultadoAnalisis {
     importeACobrar: string;
     importeCobrado: string;
     retenciones: { iva: string; renta: string; dncp: string; otras: string; total: string };
-    egresos: { proveedores: string; imprevistos: string; administracion: string; polizas: string; conceptos: string; ivaAPagar: string; impuestoRenta: string };
+    egresos: { proveedores: string; indirectos: string; imprevistos: string; administracion: string; polizas: string; conceptos: string; ivaAPagar: string; impuestoRenta: string };
     totalEgresos: string;
     /** Impuestos y pagos tributarios del período: IVA a pagar + renta a pagar + otros impuestos definitivos. */
     impuestosYPagos: string;
@@ -385,7 +422,7 @@ export interface ResultadoAnalisis {
    */
   resumen: {
     costoTotal: string;
-    desglose: { costoDirecto: string; reserva: string; administracion: string; polizas: string; otrosCostos: string };
+    desglose: { costoDirecto: string; gastosIndirectos: string; reserva: string; administracion: string; polizas: string; otrosCostos: string };
     /** Egresos sin impuestos: proveedores, imprevistos, administración, pólizas y otros conceptos. */
     egresosOperativos: string;
   };
@@ -403,9 +440,17 @@ interface ParametrosValidados {
   credito: Dec;
   tratamientoCredito: TratamientoCredito;
   costoBruto: Dec;
+  /** Gastos indirectos (sin los de base PVN). */
+  indirectos: Dec;
+  /** % del PVN de los indirectos distribuidos sobre el precio. */
+  pctIndPvn: Dec;
+  /** Costo económico base = costo directo + gastos indirectos. */
+  costoBase: Dec;
   reserva: Dec;
   costoAjustado: Dec;
   iva: Dec;
+  ivaIndirectos: Dec;
+  creditoIndirectos: Dec;
   costoEconomico: Dec;
   ri: Dec;
   rd: Dec;
@@ -446,6 +491,33 @@ function creditoProyectado(e: EntradaAnalisis, iva: Dec): Dec {
   }
 }
 
+/**
+ * Crédito fiscal proyectado de los gastos indirectos: el mismo criterio del análisis aplicado a su crédito POTENCIAL
+ * (los gastos sin comprobante fiscal no tienen). En el criterio personalizado se usa la excepción del rubro OTRO si
+ * existe; si no, el % general.
+ */
+function creditoIndirectos(e: EntradaAnalisis): Dec {
+  const ind = e.costos.indirectos;
+  if (!ind) return new D(0);
+  const potencial = noNeg(ind.creditoPotencial, 'crédito potencial de indirectos');
+  const c = e.parametros.credito;
+  switch (c.tratamiento) {
+    case 'SEGUN_COMPONENTES':
+      return D.min(noNeg(ind.creditoSegunGasto, 'crédito de indirectos'), potencial);
+    case 'AUTOMATICO':
+      return r4(potencial);
+    case 'PORCENTAJE_UNIFORME':
+      return aplicarPct(potencial, pct(c.porcentajeUniforme, 'porcentaje de crédito fiscal'));
+    case 'PERSONALIZADO': {
+      const exc = (c.excepciones ?? []).find((x) => x.rubro === 'OTRO');
+      const general = c.porcentajeUniforme === null || c.porcentajeUniforme === undefined || c.porcentajeUniforme === '' ? CIEN : pct(c.porcentajeUniforme, 'porcentaje general de crédito fiscal');
+      return aplicarPct(potencial, exc ? pct(exc.porcentaje, 'porcentaje de crédito (OTRO)') : general);
+    }
+    default:
+      return new D(0);
+  }
+}
+
 const DESCRIPCION_CREDITO: Record<TratamientoCredito, (p: ParametrosFinancieros['credito']) => string> = {
   AUTOMATICO: () => 'IVA contenido en las adquisiciones × 100 % (criterio automático; proyección sujeta a validación tributaria)',
   PORCENTAJE_UNIFORME: (p) => `IVA contenido en las adquisiciones × ${p.porcentajeUniforme} % (criterio conservador)`,
@@ -464,7 +536,15 @@ function validar(e: EntradaAnalisis): ParametrosValidados {
   const credito = creditoProyectado(e, iva);
   if (credito.gt(iva)) throw new ErrorFinanciero('El crédito fiscal no puede superar el IVA incluido en los costos', 'CREDITO_INCONSISTENTE');
   const reserva = e.costos.reservaImprevistos ? noNeg(e.costos.reservaImprevistos, 'reserva de imprevistos') : new D(0);
-  const costoAjustado = costoBruto.add(reserva);
+  const ind = e.costos.indirectos;
+  const indirectos = ind ? noNeg(ind.importe, 'gastos indirectos') : new D(0);
+  const ivaIndirectos = ind ? noNeg(ind.ivaIncluido, 'IVA de gastos indirectos') : new D(0);
+  if (ivaIndirectos.gt(indirectos)) throw new ErrorFinanciero('El IVA de los gastos indirectos no puede superar su importe', 'IVA_INCONSISTENTE');
+  const pctIndPvn = ind?.pctPrecioNeto ? pct(ind.pctPrecioNeto, 'Gastos indirectos sobre el precio neto') : new D(0);
+  const credInd = creditoIndirectos(e);
+  // Costo económico base = costo directo + gastos indirectos; la reserva de imprevistos se suma aparte (su propia base)
+  const costoBase = costoBruto.add(indirectos);
+  const costoAjustado = costoBase.add(reserva);
   return {
     tasa: pct(p.tasaIva, 'Tasa de IVA'),
     ai: pct(p.adminInterno.porcentaje, 'Administración interna'),
@@ -474,11 +554,16 @@ function validar(e: EntradaAnalisis): ParametrosValidados {
     credito,
     tratamientoCredito: p.credito.tratamiento,
     costoBruto,
+    indirectos,
+    pctIndPvn,
+    costoBase,
     reserva,
     costoAjustado,
     iva,
-    // Costo económico = costo ajustado (directo + imprevistos) − crédito fiscal proyectado
-    costoEconomico: costoAjustado.sub(credito),
+    ivaIndirectos,
+    creditoIndirectos: credInd,
+    // Costo económico = costo ajustado (directo + indirectos + imprevistos) − crédito fiscal proyectado (directo + indirectos)
+    costoEconomico: costoAjustado.sub(credito).sub(credInd),
     ri: pct(p.retencionIva.porcentaje, 'Retención de IVA'),
     rd: pct(p.retencionDncp.porcentaje, 'Retención DNCP'),
     rr: p.retencionRenta?.aplica ? pct(p.retencionRenta.porcentaje, 'Retención de renta') : new D(0),
@@ -578,16 +663,30 @@ function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): Resulta
 
   // Costos
   const C = v.costoEconomico;
+  const hayInd = !!e.costos.indirectos;
+  const IVA = v.iva.add(v.ivaIndirectos);
+  const CRED = v.credito.add(v.creditoIndirectos);
   paso('COSTO', 'Costo directo del proyecto (con IVA incluido)', 'Σ costos de ejecución de la planilla (versión seleccionada)', v.costoBruto);
+  if (hayInd) {
+    paso('COSTO', 'Gastos indirectos estimados', 'Σ gastos directos + horas × costo por hora + distribuciones (estimados, con IVA si corresponde)', v.indirectos);
+    paso('COSTO', 'Costo económico base', 'Costo directo + gastos indirectos', v.costoBase);
+  }
   const metodo = e.costos.metodoImprevistos ?? (v.reserva.isZero() ? 'NINGUNO' : 'PORCENTAJE');
   if (!v.reserva.isZero() || metodo !== 'NINGUNO') {
     paso('COSTO', 'Reserva de imprevistos', metodo === 'MATRIZ_RIESGOS' ? 'Σ probabilidad × impacto de los riesgos activos' : 'Costo directo × % de imprevistos', v.reserva);
-    paso('COSTO', 'Costo ajustado', 'Costo directo + reserva de imprevistos', v.costoAjustado);
+    paso('COSTO', 'Costo ajustado', hayInd ? 'Costo económico base + reserva de imprevistos' : 'Costo directo + reserva de imprevistos', v.costoAjustado);
   }
   paso('IVA', 'IVA contenido en los costos', 'Σ (costo − costo / (1 + tasa)) de cada adquisición', v.iva);
   paso('IVA', 'Crédito fiscal proyectado', DESCRIPCION_CREDITO[v.tratamientoCredito](p.credito), v.credito);
-  paso('IVA', 'IVA no acreditable estimado', 'IVA contenido − crédito fiscal proyectado', v.iva.sub(v.credito));
+  if (hayInd) {
+    paso('IVA', 'IVA contenido en los gastos indirectos', 'Solo gastos con comprobante fiscal', v.ivaIndirectos);
+    paso('IVA', 'Crédito fiscal proyectado de indirectos', 'Mismo criterio del análisis sobre el crédito potencial de los indirectos', v.creditoIndirectos);
+  }
+  paso('IVA', 'IVA no acreditable estimado', 'IVA contenido − crédito fiscal proyectado', IVA.sub(CRED));
   paso('COSTO', 'Costo económico', 'Costo ajustado − crédito fiscal proyectado', C);
+  const IPVN = aplicarPct(pvn, v.pctIndPvn);
+  if (!v.pctIndPvn.isZero()) paso('COSTO', 'Gastos indirectos sobre el precio neto', `PV neto ${s4(pvn)} × ${v.pctIndPvn} %`, IPVN);
+  const indirectosTotal = v.indirectos.add(IPVN);
   if (v.tratamientoCredito === 'SEGUN_COMPONENTES' && (e.costos.lineasSinCreditoConfigurado ?? 0) > 0) {
     adv.push(`${e.costos.lineasSinCreditoConfigurado} línea(s) de costo no tienen acreditabilidad registrada: su crédito proyectado es 0 (no se asume que el IVA contenido sea acreditable). Defina en la configuración del escenario el % del IVA contenido que se proyecta acreditar.`);
   }
@@ -646,8 +745,8 @@ function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): Resulta
   const dncpRecuperable = RD.sub(dncpGasto);
 
   // Resultado económico
-  const RAI = pvn.sub(C).sub(AI).sub(AE).sub(POL).sub(costosAd).sub(dncpGasto);
-  paso('UTILIDAD', 'Utilidad antes de impuestos', 'PV neto − costo económico (incluye imprevistos) − adm. interna − adm. externa − pólizas − costos definitivos', RAI);
+  const RAI = pvn.sub(C).sub(AI).sub(AE).sub(POL).sub(costosAd).sub(dncpGasto).sub(IPVN);
+  paso('UTILIDAD', 'Utilidad antes de impuestos', `PV neto − costo económico (incluye ${hayInd ? 'indirectos e ' : ''}imprevistos) − adm. interna − adm. externa − pólizas − costos definitivos${IPVN.isZero() ? '' : ' − indirectos sobre el precio'}`, RAI);
   let BIR = new D(0);
   let IR = new D(0);
   let DED = new D(0);
@@ -665,7 +764,7 @@ function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): Resulta
   const ratio = (a: Dec, b: Dec) => (b.isZero() ? null : s4(a.div(b).mul(CIEN)));
 
   // Fiscal y flujo
-  const ivaNeto = ivaD.sub(v.credito);
+  const ivaNeto = ivaD.sub(CRED);
   const posicion = ivaNeto.sub(RI);
   const ivaAPagar = D.max(posicion, 0);
   const saldoFavor = D.max(posicion.neg(), 0);
@@ -674,14 +773,14 @@ function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): Resulta
   const saldoRentaFavor = D.max(RR.sub(IR), 0);
   const totalRet = RI.add(RD).add(RR).add(retOtrasRec).add(retOtrasDef);
   const cobrado = pvb.sub(totalRet);
-  const egresos = { proveedores: v.costoBruto, imprevistos: v.reserva, administracion: AI.add(AE), polizas: POL, conceptos: costosAd.add(impuestosAd), ivaAPagar, impuestoRenta: rentaAPagar };
+  const egresos = { proveedores: v.costoBruto, indirectos: indirectosTotal, imprevistos: v.reserva, administracion: AI.add(AE), polizas: POL, conceptos: costosAd.add(impuestosAd), ivaAPagar, impuestoRenta: rentaAPagar };
   const totalEgresos = Object.values(egresos).reduce((s, x) => s.add(x), new D(0));
   const flujoCaja = cobrado.sub(totalEgresos);
   const pendiente = saldoFavor.add(dncpRecuperable).add(saldoRentaFavor).add(retOtrasRec);
   paso('FLUJO', 'Importe efectivamente cobrado', 'PV bruto − retenciones (IVA, renta, DNCP y otras)', cobrado);
   paso('FLUJO', 'IVA a pagar', 'max(0, IVA débito − crédito fiscal proyectado − retención de IVA)', ivaAPagar);
   if (RR.gt(0)) paso('FLUJO', 'Impuesto a la renta a pagar', 'max(0, impuesto a la renta − retención de renta)', rentaAPagar);
-  paso('FLUJO', 'Efectivo disponible proyectado', `Cobrado − (proveedores con IVA${v.reserva.isZero() ? '' : ' + imprevistos'} + administración + pólizas + otros + IVA a pagar + renta a pagar)`, flujoCaja);
+  paso('FLUJO', 'Efectivo disponible proyectado', `Cobrado − (proveedores con IVA${indirectosTotal.isZero() ? '' : ' + gastos indirectos'}${v.reserva.isZero() ? '' : ' + imprevistos'} + administración + pólizas + otros + IVA a pagar + renta a pagar)`, flujoCaja);
   paso('FLUJO', 'Pendiente de recuperar', 'Saldo de IVA a favor + saldo de renta a favor + retenciones recuperables (DNCP y otras)', pendiente);
   const flujoMasPendiente = flujoCaja.add(pendiente);
 
@@ -690,13 +789,37 @@ function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): Resulta
   if (UN.lt(0)) adv.push('El escenario produce pérdida.');
 
   const otrosCostos = costosAd.add(dncpGasto);
-  const costoTotal = v.costoAjustado.add(AI).add(AE).add(POL).add(otrosCostos);
-  const egresosOperativos = egresos.proveedores.add(egresos.imprevistos).add(egresos.administracion).add(egresos.polizas).add(costosAd);
+  const costoTotal = v.costoAjustado.add(IPVN).add(AI).add(AE).add(POL).add(otrosCostos);
+  const egresosOperativos = egresos.proveedores.add(egresos.indirectos).add(egresos.imprevistos).add(egresos.administracion).add(egresos.polizas).add(costosAd);
 
   return {
     moneda: e.moneda,
     precio: { bruto: s4(pvb), neto: s4(pvn), ivaDebito: s4(ivaD), tasaIva: s4(v.tasa) },
-    costos: { costoProyecto: s4(v.costoBruto), reservaImprevistos: s4(v.reserva), metodoImprevistos: metodo, costoAjustado: s4(v.costoAjustado), ivaIncluido: s4(v.iva), creditoFiscal: s4(v.credito), ivaNoRecuperable: s4(v.iva.sub(v.credito)), costoEconomico: s4(C), tratamientoCredito: v.tratamientoCredito },
+    costos: {
+      costoProyecto: s4(v.costoBruto),
+      gastosIndirectos: s4(indirectosTotal),
+      costoBase: s4(v.costoBase.add(IPVN)),
+      reservaImprevistos: s4(v.reserva),
+      metodoImprevistos: metodo,
+      costoAjustado: s4(v.costoAjustado.add(IPVN)),
+      ivaIncluido: s4(IVA),
+      ivaIndirectos: s4(v.ivaIndirectos),
+      creditoFiscal: s4(CRED),
+      creditoIndirectos: s4(v.creditoIndirectos),
+      ivaNoRecuperable: s4(IVA.sub(CRED)),
+      costoEconomico: s4(C.add(IPVN)),
+      tratamientoCredito: v.tratamientoCredito,
+    },
+    indirectos: hayInd
+      ? {
+          importe: s4(indirectosTotal),
+          sobrePrecioNeto: s4(IPVN),
+          excluidoPorAdministracion: s4(new D(e.costos.indirectos?.excluidoPorAdministracion || 0)),
+          porcentajeSobreCostoDirecto: ratio(indirectosTotal, v.costoBruto),
+          porcentajeSobreCostoEconomico: ratio(indirectosTotal, C.add(IPVN)),
+          porcentajeSobrePrecioNeto: ratio(indirectosTotal, pvn),
+        }
+      : null,
     administracion: {
       interna: { activo: v.aiActivo, porcentaje: v.ai.toString(), base: BASE_ADMIN_INTERNO, baseUtilizada: s4(pvb), importe: s4(AI) },
       externa: { activo: v.aeActivo, porcentaje: v.ae.toString(), base: BASE_ADMIN_EXTERNO, baseUtilizada: s4(pvn), importe: s4(AE) },
@@ -722,7 +845,7 @@ function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): Resulta
     },
     fiscal: {
       ivaDebito: s4(ivaD),
-      ivaCredito: s4(v.credito),
+      ivaCredito: s4(CRED),
       ivaNeto: s4(ivaNeto),
       retencionIva: s4(RI),
       retencionDncp: s4(RD),
@@ -744,6 +867,7 @@ function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): Resulta
       retenciones: { iva: s4(RI), renta: s4(RR), dncp: s4(RD), otras: s4(retOtrasRec.add(retOtrasDef)), total: s4(totalRet) },
       egresos: {
         proveedores: s4(egresos.proveedores),
+        indirectos: s4(egresos.indirectos),
         imprevistos: s4(egresos.imprevistos),
         administracion: s4(egresos.administracion),
         polizas: s4(egresos.polizas),
@@ -768,7 +892,7 @@ function calcular(e: EntradaAnalisis, v: ParametrosValidados, pvb: Dec): Resulta
     },
     resumen: {
       costoTotal: s4(costoTotal),
-      desglose: { costoDirecto: s4(v.costoBruto), reserva: s4(v.reserva), administracion: s4(AI.add(AE)), polizas: s4(POL), otrosCostos: s4(otrosCostos) },
+      desglose: { costoDirecto: s4(v.costoBruto), gastosIndirectos: s4(indirectosTotal), reserva: s4(v.reserva), administracion: s4(AI.add(AE)), polizas: s4(POL), otrosCostos: s4(otrosCostos) },
       egresosOperativos: s4(egresosOperativos),
     },
     pasos,
@@ -855,6 +979,7 @@ function explicarImposible(e: EntradaAnalisis, v: ParametrosValidados): string {
     ...e.polizas.filter((x) => x.activa !== false && (x.modalidad === 'PCT_PRECIO_BRUTO' || x.modalidad === 'PCT_PRECIO_NETO')).map((x) => `póliza ${x.nombre}`),
     p.utilidad.criterio === 'UTILIDAD_ABSOLUTA' || p.utilidad.criterio === 'SOBRE_COSTO_ECONOMICO' ? null : `utilidad deseada ${p.utilidad.porcentaje} %`,
     p.renta.aplica ? `impuesto a la renta ${v.renta} %` : null,
+    v.pctIndPvn.isZero() ? null : `gastos indirectos ${v.pctIndPvn} % del precio neto`,
   ].filter(Boolean);
   return `Escenario imposible: con ${partes.join(', ')}, cada guaraní adicional de precio no aumenta la utilidad lo suficiente para alcanzar el objetivo (los porcentajes sobre el precio más la utilidad deseada igualan o superan el 100 % del precio neto). Reduzca los porcentajes o la utilidad deseada.`;
 }

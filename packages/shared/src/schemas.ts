@@ -5,6 +5,12 @@
  */
 import { z } from 'zod';
 import {
+  AreaIndirecto,
+  BaseDistribucionIndirecto,
+  CoberturaAdministracion,
+  CondicionTributariaIndirecto,
+  MetodoAsignacionIndirecto,
+  TipoGastoIndirecto,
   AcreditabilidadIva,
   BaseConceptoAdquisicion,
   CategoriaConceptoAdquisicion,
@@ -757,3 +763,134 @@ export const guardarEscenarioSchema = simularSchema.extend({
   nombreEscenario: txt(200),
   tipoEscenario: z.enum(TipoEscenario).default('OTRO'),
 });
+
+// ---------- Gastos indirectos por proyecto ----------
+const codigoInd = z.string().trim().toUpperCase().min(1).max(30).regex(/^[A-Z0-9_-]+$/, 'Solo letras, números, - y _');
+const horasMes = decimalStr({ min: 0, max: 744, escala: 2, positivo: true });
+const horas = decimalStr({ min: 0, max: 100_000, escala: 2 });
+const tc = () => decimalOpt({ min: 0, max: MAXIMOS.tipoCambio, escala: 4 });
+
+export const indCategoriaSchema = z.object({
+  codigo: codigoInd,
+  nombre: txt(150),
+  area: z.enum(AreaIndirecto),
+  cobertura: z.enum(CoberturaAdministracion).default('NINGUNA'),
+  descripcion: txtOpt(1000),
+  orden: z.coerce.number().int().min(1).max(999).default(1),
+  estado: z.enum(EstadoRegistro).default('ACTIVO'),
+});
+export const indConceptoSchema = z.object({
+  idCategoria: id,
+  codigo: codigoInd,
+  nombre: txt(200),
+  metodo: z.enum(MetodoAsignacionIndirecto),
+  tipoGasto: z.enum(TipoGastoIndirecto).default('ESPECIFICO'),
+  condicionDefecto: z.enum(CondicionTributariaIndirecto).default('IVA_INCLUIDO'),
+  tasaIvaDefecto: pct100Opt(),
+  descripcion: txtOpt(1000),
+  orden: z.coerce.number().int().min(1).max(999).default(1),
+  estado: z.enum(EstadoRegistro).default('ACTIVO'),
+});
+export const departamentoSchema = z.object({ codigo: codigoInd, nombre: txt(150), estado: z.enum(EstadoRegistro).default('ACTIVO') });
+export const recursoInternoSchema = z.object({
+  nombre: txt(200),
+  puesto: txtOpt(150),
+  idDepartamento: idOpt,
+  idCategoria: idOpt,
+  idComponente: idOpt,
+  observaciones: txtOpt(1000),
+  estado: z.enum(EstadoRegistro).default('ACTIVO'),
+});
+/** Costo laboral del recurso (sensible). Costo por hora = costo laboral mensual total / horas productivas. */
+export const recursoCostoSchema = z.object({
+  vigenteDesde: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha inválida (AAAA-MM-DD)'),
+  moneda: moneda.default('PYG'),
+  costoLaboralMensual: importeFin(true),
+  desglose: z.array(z.object({ concepto: txt(100), importe: importeFin() })).max(20).optional().nullable(),
+  horasProductivas: horasMes,
+  observaciones: txtOpt(1000),
+});
+export const politicaDistribucionSchema = z
+  .object({
+    idConcepto: id,
+    base: z.enum(BaseDistribucionIndirecto),
+    porcentaje: pct100Opt(),
+    montoPool: importeFinOpt(),
+    volumenTotal: importeFinOpt(),
+    importe: importeFinOpt(),
+    moneda: moneda.default('PYG'),
+    vigenteDesde: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha inválida (AAAA-MM-DD)'),
+    descripcion: txt(2000),
+    documentoSustento: txtOpt(500),
+  })
+  .superRefine((v, ctx) => {
+    const falta = (campo: 'porcentaje' | 'montoPool' | 'volumenTotal' | 'importe', msg: string) => {
+      if (v[campo] === null || v[campo] === undefined) ctx.addIssue({ code: 'custom', path: [campo], message: msg });
+    };
+    if (['POOL_PERIODO', 'COSTO_DIRECTO', 'COSTO_HORAS', 'PRECIO_VENTA_NETO'].includes(v.base)) falta('porcentaje', 'Indique el porcentaje de asignación');
+    if (v.base === 'POOL_PERIODO' || v.base === 'VOLUMEN_PROYECTOS') falta('montoPool', 'Indique el gasto general del período');
+    if (v.base === 'VOLUMEN_PROYECTOS') falta('volumenTotal', 'Indique el volumen total de proyectos del período');
+    if (v.base === 'IMPORTE_FIJO') falta('importe', 'Indique el importe fijo por proyecto');
+  });
+
+export const gastoHoraSchema = z.object({
+  idRecurso: id,
+  actividad: txt(300),
+  horas: horas,
+});
+/** Gasto indirecto estimado (etapa de oferta). El importe lo calcula el servidor según el método. */
+export const gastoIndirectoSchema = z
+  .object({
+    idConcepto: id,
+    descripcion: txt(500),
+    proveedor: txtOpt(200),
+    responsable: txtOpt(200),
+    moneda: moneda.default('PYG'),
+    tipoCambio: tc(),
+    condicionTributaria: z.enum(CondicionTributariaIndirecto).optional(),
+    tasaIva: pct100Opt(),
+    porcentajeAcreditable: pct100Opt(),
+    cantidad: decimalOpt({ min: 0, max: MAXIMOS.cantidad, escala: 4 }),
+    precioUnitario: importeFinOpt(),
+    monto: importeFinOpt(),
+    horas: z.array(gastoHoraSchema).max(100).optional(),
+    idPolitica: idOpt,
+    /** Distribución manual (base MANUAL) o sin política: importe y su justificación. */
+    justificacion: txtOpt(2000),
+    observaciones: txtOpt(2000),
+  });
+export const gastoEditarSchema = gastoIndirectoSchema.partial().extend({ version: z.coerce.number().int().min(0) });
+
+/** Registro del gasto real (etapa de cierre). */
+export const gastoRealSchema = z.object({
+  version: z.coerce.number().int().min(0),
+  fecha: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha inválida (AAAA-MM-DD)'),
+  tipoCambio: tc(),
+  cantidad: decimalOpt({ min: 0, max: MAXIMOS.cantidad, escala: 4 }),
+  precioUnitario: importeFinOpt(),
+  monto: importeFinOpt(),
+  /** Horas reales por línea (id de la línea de horas o recurso + actividad para una línea nueva). */
+  horas: z
+    .array(z.object({ idLinea: idOpt, idRecurso: idOpt, actividad: txtOpt(300), horas: horas }))
+    .max(100)
+    .optional(),
+  /** true: costo por hora vigente a la fecha real; false: conserva el costo por hora de la estimación. */
+  usarCostoVigente: z.boolean().default(true),
+  justificacion: txtOpt(2000),
+  observaciones: txtOpt(2000),
+});
+/** Gasto no previsto (sin estimación): se registra directamente en la etapa real. */
+export const gastoNoPrevistoSchema = gastoIndirectoSchema.extend({
+  fecha: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha inválida (AAAA-MM-DD)'),
+  justificacion: txt(2000),
+});
+export const gastoNoEjecutadoSchema = z.object({ version: z.coerce.number().int().min(0), justificacion: txt(2000) });
+export const revisionDuplicadoSchema = z.object({ comentario: txt(2000) });
+export const documentoIndirectoSchema = z.object({
+  etapa: z.enum(['ESTIMACION', 'REAL']),
+  tipo: txt(60),
+  numero: txtOpt(60),
+  fecha: fechaOpt,
+});
+export const reaperturaIndirectosSchema = z.object({ motivo: txt(1000) });
+export type GastoIndirectoInput = z.input<typeof gastoIndirectoSchema>;

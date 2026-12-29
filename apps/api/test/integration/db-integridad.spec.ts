@@ -354,16 +354,24 @@ describe('Historial y auditoría inmutables', () => {
 });
 
 describe('Seguridad: datos semilla', () => {
-  it('existen los 5 roles, el administrador tiene todos los permisos y el preventa no aprueba', async () => {
+  it('existen los 7 roles, el administrador tiene todos los permisos y el preventa no aprueba', async () => {
     const roles = await prisma.rol.findMany({ include: { permisos: { include: { permiso: true } } } });
     const total = await prisma.permiso.count();
     const porCodigo = new Map(roles.map((r) => [r.codigo, r.permisos.map((p) => p.permiso.codigo)]));
     expect([...porCodigo.keys()].sort()).toEqual(
-      ['ADMINISTRADOR', 'ASESOR_COMERCIAL', 'COORDINADOR_PROYECTO', 'GERENCIA', 'INGENIERO_PREVENTA'].sort(),
+      ['ADMINISTRACION', 'ADMINISTRADOR', 'ASESOR_COMERCIAL', 'COORDINADOR_PROYECTO', 'GERENCIA', 'INGENIERO_PREVENTA', 'LEGAL'].sort(),
     );
     expect(porCodigo.get('ADMINISTRADOR')).toHaveLength(total);
     expect(porCodigo.get('INGENIERO_PREVENTA')).not.toContain('costeo.planilla.aprobar');
     expect(porCodigo.get('GERENCIA')).toContain('costeo.planilla.aprobar');
+    // Gastos indirectos (§11): cada área registra lo suyo; el costo laboral solo lo ve gerencia
+    expect(porCodigo.get('LEGAL')).toEqual(expect.arrayContaining(['indirectos.ver', 'indirectos.registrar.legal']));
+    expect(porCodigo.get('LEGAL')).not.toContain('indirectos.registrar.preventa');
+    expect(porCodigo.get('ADMINISTRACION')).toEqual(expect.arrayContaining(['indirectos.registrar.administracion', 'indirectos.registrar.estructura']));
+    expect(porCodigo.get('INGENIERO_PREVENTA')).toContain('indirectos.registrar.preventa');
+    expect(porCodigo.get('ASESOR_COMERCIAL')).not.toContain('indirectos.registrar.preventa');
+    expect(porCodigo.get('GERENCIA')).toContain('indirectos.costo_laboral.ver');
+    expect(porCodigo.get('COORDINADOR_PROYECTO')).not.toContain('indirectos.costo_laboral.ver');
   });
 
   it('las 8 entidades licitantes iniciales están cargadas', async () => {

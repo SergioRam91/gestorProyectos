@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-12-04T20:10:14.653Z",
+  "fecha": "2026-12-29T14:58:05.037Z",
   "casos": [
     {
       "id": "AD01",
@@ -11,7 +11,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 272,
+      "ms": 366,
       "verificaciones": [
         {
           "ok": true,
@@ -29,7 +29,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1178,
+      "ms": 1509,
       "verificaciones": [
         {
           "ok": true,
@@ -47,7 +47,7 @@
       "estado": "APROBADO",
       "evidencia": "La UI mantiene en caché el perfil 60 s (los botones pueden verse hasta refrescar), pero el backend rechaza de inmediato.",
       "defectos": [],
-      "ms": 393,
+      "ms": 485,
       "verificaciones": [
         {
           "ok": true,
@@ -65,7 +65,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1741,
+      "ms": 1746,
       "verificaciones": [
         {
           "ok": true,
@@ -81,9 +81,9 @@
       "esperado": "Sin duplicados",
       "obtenido": "ítems duplicados: 1; componentes: 1; planillas: 1; códigos de serie únicos: t",
       "estado": "APROBADO",
-      "evidencia": "respuestas ítems 201/409. Mismo defecto de raíz que D-AD04 (sin idempotencia). La UI deshabilita botones mientras guarda (ver UI-DOBLE).",
+      "evidencia": "respuestas ítems 409/201. Mismo defecto de raíz que D-AD04 (sin idempotencia). La UI deshabilita botones mientras guarda (ver UI-DOBLE).",
       "defectos": [],
-      "ms": 482,
+      "ms": 496,
       "verificaciones": [
         {
           "ok": true,
@@ -101,7 +101,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 624,
+      "ms": 639,
       "verificaciones": [
         {
           "ok": true,
@@ -127,7 +127,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 469,
+      "ms": 513,
       "verificaciones": [
         {
           "ok": true,
@@ -149,7 +149,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 547,
+      "ms": 595,
       "verificaciones": [
         {
           "ok": true,
@@ -167,7 +167,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 545,
+      "ms": 698,
       "verificaciones": [
         {
           "ok": true,
@@ -189,7 +189,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 655,
+      "ms": 879,
       "verificaciones": [
         {
           "ok": true,
@@ -207,7 +207,7 @@
       "estado": "APROBADO",
       "evidencia": "componentes 10024 → 10024",
       "defectos": [],
-      "ms": 3128,
+      "ms": 2293,
       "verificaciones": [
         {
           "ok": true,
@@ -237,7 +237,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 415,
+      "ms": 575,
       "verificaciones": [
         {
           "ok": true,
@@ -255,7 +255,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 194,
+      "ms": 239,
       "verificaciones": [
         {
           "ok": true,
@@ -273,7 +273,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 62666,
+      "ms": 63016,
       "verificaciones": [
         {
           "ok": true,
@@ -291,7 +291,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 149,
+      "ms": 208,
       "verificaciones": [
         {
           "ok": true,
@@ -313,7 +313,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 312,
+      "ms": 480,
       "verificaciones": [
         {
           "ok": true,
@@ -331,7 +331,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 112,
+      "ms": 184,
       "verificaciones": [
         {
           "ok": true,
@@ -349,7 +349,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 49,
+      "ms": 79,
       "verificaciones": [
         {
           "ok": true,

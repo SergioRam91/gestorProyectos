@@ -1,5 +1,5 @@
 {
-  "fecha": "2026-12-04T20:11:55.508Z",
+  "fecha": "2026-12-29T14:59:50.267Z",
   "casos": [
     {
       "id": "E2E-1",
@@ -11,7 +11,7 @@
       "estado": "APROBADO",
       "evidencia": "auditoria/evidencias/ui/E2E-1-equipo.png",
       "defectos": [],
-      "ms": 4035,
+      "ms": 4818,
       "verificaciones": [
         {
           "ok": true,
@@ -33,7 +33,7 @@
       "estado": "APROBADO",
       "evidencia": "auditoria/evidencias/ui/E2E-2-ficha-licitacion.png",
       "defectos": [],
-      "ms": 2528,
+      "ms": 2713,
       "verificaciones": [
         {
           "ok": true,
@@ -55,7 +55,7 @@
       "estado": "APROBADO",
       "evidencia": "auditoria/evidencias/ui/E2E-3-planilla.png, ui/E2E-3-analisis.png",
       "defectos": [],
-      "ms": 6724,
+      "ms": 7737,
       "verificaciones": [
         {
           "ok": true,
@@ -89,7 +89,7 @@
       "estado": "APROBADO",
       "evidencia": "auditoria/evidencias/ui/E2E-4-preventa.png",
       "defectos": [],
-      "ms": 3281,
+      "ms": 3793,
       "verificaciones": [
         {
           "ok": true,
@@ -111,7 +111,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1504,
+      "ms": 1654,
       "verificaciones": [
         {
           "ok": true,
@@ -129,7 +129,7 @@
       "estado": "APROBADO",
       "evidencia": "ui/UI-CALC-tc1.png, ui/UI-CALC-tc7350.png",
       "defectos": [],
-      "ms": 908,
+      "ms": 1039,
       "verificaciones": [
         {
           "ok": true,
@@ -155,7 +155,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1142,
+      "ms": 1332,
       "verificaciones": [
         {
           "ok": true,
@@ -173,7 +173,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1231,
+      "ms": 1314,
       "verificaciones": [
         {
           "ok": true,
@@ -191,7 +191,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 467,
+      "ms": 610,
       "verificaciones": [
         {
           "ok": true,
@@ -209,7 +209,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1745,
+      "ms": 1757,
       "verificaciones": [
         {
           "ok": true,
@@ -227,7 +227,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1792,
+      "ms": 1848,
       "verificaciones": [
         {
           "ok": true,
@@ -245,7 +245,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 911,
+      "ms": 927,
       "verificaciones": [
         {
           "ok": true,
@@ -263,7 +263,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1414,
+      "ms": 1678,
       "verificaciones": [
         {
           "ok": true,
@@ -281,7 +281,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 3101,
+      "ms": 3339,
       "verificaciones": [
         {
           "ok": true,
@@ -295,11 +295,11 @@
       "requisito": "Estados vacíos y carga",
       "descripcion": "Usuario sin proyectos ve estados vacíos claros (no errores)",
       "esperado": "Mensaje \"No hay proyectos\"; sin errores JS",
-      "obtenido": "dashboard: \"Buenas noches, Sin  Estado comercial y de costeo de los proyectos que usted pued\"; proyectos: \"Proyectos  Núcleo del sistema: cada proyecto pertenece a una empresa y puede estar asociado a una venta o licitación.  E\"",
+      "obtenido": "dashboard: \"Buenas tardes, Sin  Estado comercial y de costeo de los proyectos que usted pued\"; proyectos: \"Proyectos  Núcleo del sistema: cada proyecto pertenece a una empresa y puede estar asociado a una venta o licitación.  E\"",
       "estado": "APROBADO",
       "evidencia": "ui/UI-VACIO-sin-roles.png (usuario sin roles: la API responde 403; la UI muestra notificación de permiso)",
       "defectos": [],
-      "ms": 2193,
+      "ms": 2312,
       "verificaciones": [
         {
           "ok": true,
@@ -317,7 +317,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 1087,
+      "ms": 1226,
       "verificaciones": [
         {
           "ok": true,
@@ -335,7 +335,7 @@
       "estado": "APROBADO",
       "evidencia": "",
       "defectos": [],
-      "ms": 832,
+      "ms": 778,
       "verificaciones": [
         {
           "ok": true,

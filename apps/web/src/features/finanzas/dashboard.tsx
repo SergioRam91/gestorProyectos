@@ -90,6 +90,7 @@ export function DashboardProyectado({ analisis: a, r }: { analisis: Analisis; r:
         </Indicador>
         <Indicador titulo="Costo total del proyecto" valor={rs.costoTotal} moneda={m} icono={Wallet} acento="border-l-slate-400">
           <p className="flex justify-between gap-2"><span>Costo directo</span><Monto valor={rs.desglose.costoDirecto} moneda={m} /></p>
+          {!cero(rs.desglose.gastosIndirectos) && <p className="flex justify-between gap-2"><span>Gastos indirectos</span><Monto valor={rs.desglose.gastosIndirectos} moneda={m} /></p>}
           {!cero(rs.desglose.reserva) && <p className="flex justify-between gap-2"><span>Reserva de imprevistos</span><Monto valor={rs.desglose.reserva} moneda={m} /></p>}
           <p className="flex justify-between gap-2"><span>Administración y pólizas</span><Monto valor={(Number(rs.desglose.administracion) + Number(rs.desglose.polizas)).toFixed(4)} moneda={m} /></p>
           {!cero(rs.desglose.otrosCostos) && <p className="flex justify-between gap-2"><span>Otros costos</span><Monto valor={rs.desglose.otrosCostos} moneda={m} /></p>}
@@ -126,10 +127,20 @@ export function DashboardProyectado({ analisis: a, r }: { analisis: Analisis; r:
             { k: 'Servicios', v: g?.servicios, oculta: !g },
             { k: 'Otros costos directos', v: g?.otros, oculta: !g },
             { k: 'Costo directo del proyecto', v: c.costoProyecto, signo: '=', fuerte: true, formula: `Consolidado de la planilla ${a.planilla.codigoPlanilla} v${a.planilla.version} (IVA contenido incluido)` },
+            { k: 'Gastos indirectos del proyecto', v: c.gastosIndirectos, signo: '+', formula: 'Administración, legal, preventa y estructura estimados en la sección del proyecto (antes de la utilidad)', oculta: cero(c.gastosIndirectos) },
+            { k: 'Costo económico base', v: c.costoBase, signo: '=', fuerte: true, formula: 'Costo directo + gastos indirectos', oculta: cero(c.gastosIndirectos) },
             { k: `Reserva de imprevistos (${ETIQUETAS_RIESGO[metodo] ?? metodo})`, v: c.reservaImprevistos, signo: '+', formula: metodo === 'PORCENTAJE' ? 'Costo directo × % de imprevistos' : metodo === 'MATRIZ_RIESGOS' ? 'Σ probabilidad × impacto de los riesgos activos' : 'Sin reserva' },
-            { k: 'Costo ajustado', v: c.costoAjustado, signo: '=', fuerte: true, formula: 'Costo directo + reserva: base de la formación del precio' },
+            { k: 'Costo ajustado', v: c.costoAjustado, signo: '=', fuerte: true, formula: cero(c.gastosIndirectos) ? 'Costo directo + reserva: base de la formación del precio' : 'Costo económico base + reserva (la reserva conserva su base: el costo directo)' },
           ]}
         >
+          {r.indirectos && (
+            <p className="border-t px-4 py-2.5 text-xs text-muted-foreground" data-testid="indicadores-indirectos">
+              Gastos indirectos: {formatPorcentaje(r.indirectos.porcentajeSobreCostoDirecto ?? '0')} del costo directo
+              {r.indirectos.porcentajeSobreCostoEconomico && <> · {formatPorcentaje(r.indirectos.porcentajeSobreCostoEconomico)} del costo económico</>}
+              {r.indirectos.porcentajeSobrePrecioNeto && <> · {formatPorcentaje(r.indirectos.porcentajeSobrePrecioNeto)} del precio neto</>}
+              {!cero(r.indirectos.excluidoPorAdministracion) && <> · <Monto valor={r.indirectos.excluidoPorAdministracion} moneda={m} /> excluidos por estar cubiertos por la administración</>}
+            </p>
+          )}
           {g && (
             <p className="border-t px-4 py-2.5 text-xs text-muted-foreground">
               Calidad del costo: confirmado {formatPorcentaje(g.porcentajeConfirmado)} · estimado {formatPorcentaje(g.porcentajeEstimado)} · pendiente {formatPorcentaje(g.porcentajePendiente)}
@@ -147,6 +158,7 @@ export function DashboardProyectado({ analisis: a, r }: { analisis: Analisis; r:
             { k: 'Costo económico', v: c.costoEconomico, signo: '=', fuerte: true },
             { k: `Administración interna (${formatPorcentaje(r.administracion.interna.porcentaje)})`, v: r.administracion.interna.importe, signo: '+', formula: 'Precio de venta bruto × %', oculta: !r.administracion.interna.activo },
             { k: `Administración externa (${formatPorcentaje(r.administracion.externa.porcentaje)})`, v: r.administracion.externa.importe, signo: '+', formula: 'Precio de venta neto × %', oculta: !r.administracion.externa.activo },
+            { k: 'Gastos indirectos sobre el precio neto', v: r.indirectos?.sobrePrecioNeto, signo: '+', formula: 'Distribución con base en el precio de venta neto', oculta: !r.indirectos || cero(r.indirectos.sobrePrecioNeto) },
             { k: 'Pólizas', v: r.costoPolizas, signo: '+', oculta: cero(r.costoPolizas) },
             { k: 'Otros costos definitivos', v: rs.desglose.otrosCostos, signo: '+', oculta: cero(rs.desglose.otrosCostos) },
             { k: 'Resultado antes de impuestos', v: res.utilidadAntesImpuestos, signo: '+', formula: r.resolucion ? 'Calculado para alcanzar la utilidad deseada (cálculo inverso)' : 'Precio neto − costos (presupuesto del cliente)' },
