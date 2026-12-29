@@ -22,6 +22,7 @@ import { Conflicto, NoEncontrado, ReglaNegocio } from '../../common/errores';
 import { PrismaService, Tx } from '../../prisma/prisma.service';
 import { AuditService } from '../audit/audit.service';
 import { ProyectosService } from '../core/proyectos.service';
+import { GastosIndirectosService } from '../indirectos/gastos-indirectos.service';
 import { ConfiguracionService, datosConfiguracion } from './configuracion.service';
 
 const INCLUDE_ANALISIS = {
@@ -106,6 +107,8 @@ export function parametrosDe(c: ConfiguracionFinanciera): ParametrosFinancieros 
 interface DatosLineas {
   ivaPorRubro: { rubro: RubroCosto; iva: string }[];
   bases: BasesRiesgo;
+  /** Gastos indirectos estimados del proyecto (módulo de indirectos), en la moneda del análisis. */
+  indirectos: Awaited<ReturnType<GastosIndirectosService['paraAnalisis']>>;
 }
 
 /** Errores del motor que dejan el análisis guardado pero sin resultado (el usuario debe ajustar parámetros). */
@@ -118,6 +121,7 @@ export class AnalisisService {
     private readonly audit: AuditService,
     private readonly proyectos: ProyectosService,
     private readonly configuracion: ConfiguracionService,
+    private readonly indirectos: GastosIndirectosService,
   ) {}
 
   // ------------------------------------------------------------------ consultas
@@ -164,13 +168,20 @@ export class AnalisisService {
       orderBy: [{ codigoPlanilla: 'asc' }, { version: 'desc' }],
     });
     const costosDesactualizados = this.costosDesactualizados(a);
+    const indirectosDesactualizados = await this.indirectosDesactualizados(a);
+    const vinculo = this.vinculoPlanilla(a, planillas, costosDesactualizados);
+    if (indirectosDesactualizados) {
+      vinculo.motivos.push('Los gastos indirectos estimados del proyecto cambiaron desde el último cálculo');
+      vinculo.estado = 'DESACTUALIZADO';
+    }
     return {
       ...a,
       versiones,
       planillasDisponibles: planillas,
       costosDesactualizados,
+      indirectosDesactualizados,
       calidadCosto: this.calidadCosto(a),
-      vinculoPlanilla: this.vinculoPlanilla(a, planillas, costosDesactualizados),
+      vinculoPlanilla: vinculo,
     };
   }
 
@@ -252,6 +263,19 @@ export class AnalisisService {
     return nuevo;
   }
 
+  /**
+   * ¿Cambiaron los gastos indirectos estimados desde el último cálculo? Solo en borrador: un análisis aprobado conserva
+   * el snapshot de los indirectos que usó.
+   */
+  private async indirectosDesactualizados(a: AnalisisCompleto) {
+    if (a.estado !== 'BORRADOR' || !a.resultado) return false;
+    const det = a.resultado.detalle as { entrada?: { costos?: { indirectos?: { importe?: string; pctPrecioNeto?: string | null; ivaIncluido?: string } } } };
+    const previo = det.entrada?.costos?.indirectos;
+    const actual = (await this.indirectos.paraAnalisis(this.prisma, a.idProyecto, a.moneda, a.planilla.tipoCambio.toString(), this.costosEnMoneda(a).costoBruto)).indirectos;
+    const firma = (x?: { importe?: string; pctPrecioNeto?: string | null; ivaIncluido?: string }) => (x ? `${r4(x.importe ?? 0)}|${x.pctPrecioNeto ?? ''}|${r4(x.ivaIncluido ?? 0)}` : '');
+    return firma(previo) !== firma(actual);
+  }
+
   /** ¿La planilla de referencia cambió desde el último cálculo? (solo informativo en borrador) */
   private costosDesactualizados(a: AnalisisCompleto) {
     if (!a.resultado) return false;
@@ -281,7 +305,7 @@ export class AnalisisService {
    * IVA contenido por rubro y bases afectables por los riesgos, a partir de las líneas de los ítems ACTIVOS de la
    * planilla (las mismas que suma la planilla). Bienes / servicios / otros siguen la agrupación del costeo.
    */
-  private async datosLineas(tx: Tx | PrismaService, a: Pick<AnalisisCompleto, 'planilla' | 'moneda'>, tcSimulado?: string): Promise<DatosLineas> {
+  private async datosLineas(tx: Tx | PrismaService, a: Pick<AnalisisCompleto, 'planilla' | 'moneda' | 'idProyecto'>, tcSimulado?: string): Promise<DatosLineas> {
     const tc = tcSimulado ?? a.planilla.tipoCambio.toString();
     const local = a.moneda !== 'USD' && !tcSimulado && a.planilla.costoEjecucionLocal !== null;
     const enMoneda = (usd: Prisma.Decimal | null, loc: Prisma.Decimal | null) =>
@@ -308,7 +332,16 @@ export class AnalisisService {
       porItem[i.codigoItem] = r4(sub);
       total = total.add(sub);
     }
+    const costoDirecto = this.costosEnMoneda(a, tcSimulado).costoBruto;
+    let indirectos: DatosLineas['indirectos'];
+    try {
+      indirectos = await this.indirectos.paraAnalisis(tx, a.idProyecto, a.moneda, tc, costoDirecto);
+    } catch (err) {
+      if (err instanceof Error && 'codigo' in err) throw new ReglaNegocio(`Gastos indirectos: ${err.message}`, String((err as { codigo: string }).codigo));
+      throw err;
+    }
     return {
+      indirectos,
       ivaPorRubro: [...iva.entries()].map(([rubro, v]) => ({ rubro, iva: r4(v) })),
       bases: {
         COSTO_DIRECTO: this.costosEnMoneda(a, tcSimulado).costoBruto,
@@ -355,7 +388,7 @@ export class AnalisisService {
     return {
       moneda: a.moneda,
       fechaReferencia: hoy(),
-      costos: { ...this.costosEnMoneda(a, tcSimulado), ivaPorRubro: d.ivaPorRubro, reservaImprevistos: imp.reserva, metodoImprevistos: imp.metodo },
+      costos: { ...this.costosEnMoneda(a, tcSimulado), ivaPorRubro: d.ivaPorRubro, reservaImprevistos: imp.reserva, metodoImprevistos: imp.metodo, indirectos: d.indirectos.indirectos },
       parametros: parametrosDe(conf),
       polizas: a.polizas.map((p) => ({
         nombre: p.nombre,
@@ -375,8 +408,26 @@ export class AnalisisService {
     };
   }
 
-  private ejecutar(e: EntradaAnalisis, modo: ModoAnalisis, presupuesto: string | null, incluyeIva: boolean): ResultadoCompleto {
-    return calcularAnalisis(e, { modo, presupuesto, presupuestoIncluyeIva: incluyeIva });
+  private ejecutar(e: EntradaAnalisis, modo: ModoAnalisis, presupuesto: string | null, incluyeIva: boolean, d?: DatosLineas): ResultadoCompleto {
+    const r = calcularAnalisis(e, { modo, presupuesto, presupuestoIncluyeIva: incluyeIva });
+    if (d) r.advertencias.push(...this.advertenciasIndirectos(e, d));
+    return r;
+  }
+
+  /** Controles de duplicación entre los gastos indirectos y los demás cargos del análisis (§7.2 y §9). */
+  private advertenciasIndirectos(e: EntradaAnalisis, d: DatosLineas) {
+    const ind = d.indirectos;
+    if (!ind.indirectos) return [];
+    const adv = [...ind.advertencias];
+    const incluidos = ind.detalle.filter((x) => !x.excluido);
+    const areas = new Set(incluidos.map((x) => x.area));
+    if (e.parametros.adminInterno.activo && (areas.has('ADMINISTRACION') || areas.has('ESTRUCTURA'))) {
+      adv.push('La administración interna (% del precio bruto) está activa y el proyecto tiene gastos indirectos de administración o estructura: verifique que el porcentaje no los cubra ya. Si los cubre, marque la categoría como cubierta por la administración para excluirla.');
+    }
+    if ((e.conceptos ?? []).some((c) => c.activo !== false && c.clasificacion === 'COSTO_DEFINITIVO') && incluidos.length) {
+      adv.push('El análisis tiene gastos definitivos adicionales y además gastos indirectos del proyecto: verifique que ningún gasto figure en ambos.');
+    }
+    return adv;
   }
 
   /** Recalcula y persiste el análisis (dentro de la transacción). Devuelve el error de escenario si lo hay. */
@@ -392,7 +443,7 @@ export class AnalisisService {
     const e = this.entrada(a, a.configuracion, d, imp);
     let r: ResultadoCompleto;
     try {
-      r = this.ejecutar(e, a.modoCalculo, str(a.presupuestoCliente), a.presupuestoIncluyeIva);
+      r = this.ejecutar(e, a.modoCalculo, str(a.presupuestoCliente), a.presupuestoIncluyeIva, d);
     } catch (err) {
       if (err instanceof ErrorFinanciero && ERRORES_DE_ESCENARIO.has(err.codigo)) {
         // Se guarda el escenario sin resultado: el usuario debe ajustar los parámetros
@@ -403,16 +454,16 @@ export class AnalisisService {
           where: { id },
           data: { errorCalculo: err.message, precioVentaBruto: null, precioVentaNeto: null, utilidadCalculada: null, margenNeto: null, cumpleObjetivo: null, calculadoEn: new Date(), revision: { increment: 1 } },
         });
-        return { error: err.message };
+        return { error: err.message, pendientesIndirectos: d.indirectos.pendientes };
       }
       if (err instanceof ErrorFinanciero) throw new ReglaNegocio(err.message, err.codigo);
       throw err;
     }
-    await this.persistir(tx, a, e, r, imp);
-    return { resultado: r };
+    await this.persistir(tx, a, e, r, imp, d);
+    return { resultado: r, pendientesIndirectos: d.indirectos.pendientes };
   }
 
-  private async persistir(tx: Tx, a: AnalisisCompleto, e: EntradaAnalisis, r: ResultadoCompleto, imp: ResultadoImprevistos) {
+  private async persistir(tx: Tx, a: AnalisisCompleto, e: EntradaAnalisis, r: ResultadoCompleto, imp: ResultadoImprevistos, d: DatosLineas) {
     const res = r.resultados;
     const datosResultado = {
       precioVentaBruto: r.precio.bruto,
@@ -436,12 +487,16 @@ export class AnalisisService {
       importeCobrado: r.flujo.importeCobrado,
       flujoCaja: r.flujo.flujoCaja,
       pendienteRecuperar: r.flujo.pendienteRecuperar,
+      gastosIndirectos: r.costos.gastosIndirectos,
+      ivaIndirectos: r.costos.ivaIndirectos,
+      creditoIndirectos: r.costos.creditoIndirectos,
       precioMinimoAceptable: r.negociacion.precioMinimoAceptable,
       precioObjetivo: r.negociacion.precioObjetivo,
       metodoResolucion: r.resolucion?.metodo ?? null,
       iteraciones: r.resolucion?.iteraciones ?? null,
       // Parámetros usados + traza completa: el cálculo es reproducible
-      detalle: JSON.parse(JSON.stringify({ entrada: e, resultado: r, imprevistos: imp })) as Prisma.InputJsonValue,
+      // Snapshot de los gastos indirectos usados (cada gasto con su importe en la moneda del análisis)
+      detalle: JSON.parse(JSON.stringify({ entrada: e, resultado: r, imprevistos: imp, indirectos: d.indirectos.detalle })) as Prisma.InputJsonValue,
       calculadoEn: new Date(),
     };
     await tx.resultadoFinanciero.upsert({ where: { idAnalisis: a.id }, create: { idAnalisis: a.id, ...datosResultado }, update: datosResultado });
@@ -754,7 +809,7 @@ export class AnalisisService {
     if (modo === 'PRESUPUESTO_CLIENTE' && !presupuesto) throw new ReglaNegocio('Ingrese el presupuesto del cliente');
     try {
       const imp = this.imprevistos(a, confPersistible, d, tcSim);
-      const r = this.ejecutar(this.entrada(a, confPersistible, d, imp, tcSim), modo, presupuesto, s.presupuestoIncluyeIva ?? a.presupuestoIncluyeIva);
+      const r = this.ejecutar(this.entrada(a, confPersistible, d, imp, tcSim), modo, presupuesto, s.presupuestoIncluyeIva ?? a.presupuestoIncluyeIva, d);
       return { simulacion: true, guardado: false, configuracion: conf, resultado: r, imprevistos: imp, error: null };
     } catch (err) {
       if (err instanceof ErrorFinanciero) return { simulacion: true, guardado: false, configuracion: conf, resultado: null, error: { codigo: err.codigo, mensaje: err.message } };
@@ -813,6 +868,10 @@ export class AnalisisService {
       // Se recalcula con los datos vigentes antes de aprobar: lo aprobado es lo que se ve
       const calc = await this.calcularYGuardar(tx, id);
       if (calc.error) throw new ReglaNegocio(`No se puede aprobar: ${calc.error}`, 'ANALISIS_SIN_RESULTADO');
+      // Regla 9 (caso 7): una posible duplicación de gastos indirectos sin revisar bloquea la aprobación
+      if (calc.pendientesIndirectos) {
+        throw new ReglaNegocio(`No se puede aprobar: ${calc.pendientesIndirectos} gasto(s) indirecto(s) con posible duplicación sin revisar`, 'DUPLICACION_PENDIENTE');
+      }
       const a = await tx.analisisFinanciero.findUniqueOrThrow({ where: { id }, include: { planilla: true } });
       if (a.planilla.estado !== 'APROBADA') {
         throw new ReglaNegocio(`La planilla de costos ${a.planilla.codigoPlanilla} v${a.planilla.version} debe estar aprobada antes de aprobar el análisis`, 'PLANILLA_NO_APROBADA');

@@ -119,6 +119,12 @@ export class PermisosService {
       case 'analisisRiesgo':
         idProyecto = (await p.analisisRiesgo.findUnique({ where: { id }, select: { analisis: { select: { idProyecto: true } } } }))?.analisis.idProyecto;
         break;
+      case 'gastoIndirecto':
+        idProyecto = (await p.gastoIndirecto.findUnique({ where: { id }, select: { idProyecto: true } }))?.idProyecto;
+        break;
+      case 'documentoIndirecto':
+        idProyecto = (await p.gastoIndirectoDocumento.findUnique({ where: { id }, select: { gasto: { select: { idProyecto: true } } } }))?.gasto.idProyecto;
+        break;
     }
     if (idProyecto === undefined) throw new NoEncontrado('Recurso', id);
     return idProyecto;
